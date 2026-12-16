@@ -186,7 +186,7 @@ func (s *OpenAIGatewayService) CreateLiveCall(
 		acquired, acquireErr := liveCache.AcquireLiveLease(
 			ctx,
 			account.ID,
-			account.Concurrency,
+			account.EffectiveConcurrency(),
 			identity.UserID,
 			userMaxConcurrency,
 			identity.APIKeyID,

@@ -244,6 +244,9 @@ type Account struct {
 	RateLimitResetAt *time.Time `json:"rate_limit_reset_at"`
 	OverloadUntil    *time.Time `json:"overload_until"`
 
+	// ConcurrencySchedule 是分时段并发规则的当前求值结果，未启用时为空。
+	ConcurrencySchedule *service.AccountConcurrencyScheduleState `json:"concurrency_schedule_state,omitempty"`
+
 	TempUnschedulableUntil  *time.Time `json:"temp_unschedulable_until"`
 	TempUnschedulableReason string     `json:"temp_unschedulable_reason"`
 
@@ -372,6 +375,9 @@ type AccountListItem struct {
 	RateLimitedAt    *time.Time `json:"rate_limited_at"`
 	RateLimitResetAt *time.Time `json:"rate_limit_reset_at"`
 	OverloadUntil    *time.Time `json:"overload_until"`
+
+	// ConcurrencySchedule 是分时段并发规则的当前求值结果，未启用时为空。
+	ConcurrencySchedule *service.AccountConcurrencyScheduleState `json:"concurrency_schedule_state,omitempty"`
 
 	TempUnschedulableUntil  *time.Time `json:"temp_unschedulable_until"`
 	TempUnschedulableReason string     `json:"temp_unschedulable_reason"`

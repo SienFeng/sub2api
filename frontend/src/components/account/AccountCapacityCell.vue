@@ -1,7 +1,16 @@
 <template>
   <div class="flex flex-col gap-0.5">
     <!-- 并发槽位 -->
-    <CapacityBadge :color-class="concurrencyClass" :current="currentConcurrency" :max="account.concurrency">
+    <div v-if="scheduleState?.closed" :title="scheduleTooltip" data-testid="concurrency-schedule-closed">
+      <span class="inline-flex items-center gap-1 whitespace-nowrap rounded-md bg-amber-100 px-1.5 py-px text-[10px] font-medium leading-tight text-amber-800 dark:bg-amber-900/30 dark:text-amber-300">
+        <Icon name="clock" size="xs" />
+        {{ t('admin.accounts.capacity.schedule.closed') }}
+      </span>
+      <div v-if="nextChangeText" class="mt-0.5 whitespace-nowrap text-[10px] text-gray-500 dark:text-gray-400">
+        {{ t('admin.accounts.capacity.schedule.reopensAt', { time: nextChangeText }) }}
+      </div>
+    </div>
+    <CapacityBadge v-if="!scheduleState?.closed || currentConcurrency > 0" class="self-start" :color-class="concurrencyClass" :tooltip="scheduleTooltip" :current="currentConcurrency" :max="maxConcurrency">
       <svg class="h-2.5 w-2.5" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
         <path stroke-linecap="round" stroke-linejoin="round" d="M3.75 6A2.25 2.25 0 016 3.75h2.25A2.25 2.25 0 0110.5 6v2.25a2.25 2.25 0 01-2.25 2.25H6a2.25 2.25 0 01-2.25-2.25V6zM3.75 15.75A2.25 2.25 0 016 13.5h2.25a2.25 2.25 0 012.25 2.25V18a2.25 2.25 0 01-2.25 2.25H6A2.25 2.25 0 013.75 18v-2.25zM13.5 6a2.25 2.25 0 012.25-2.25H18A2.25 2.25 0 0120.25 6v2.25A2.25 2.25 0 0118 10.5h-2.25a2.25 2.25 0 01-2.25-2.25V6zM13.5 15.75a2.25 2.25 0 012.25-2.25H18a2.25 2.25 0 012.25 2.25V18A2.25 2.25 0 0118 20.25h-2.25A2.25 2.25 0 0113.5 18v-2.25z" />
       </svg>
@@ -40,6 +49,7 @@ import { computed } from 'vue'
 import { useI18n } from 'vue-i18n'
 import type { Account } from '@/types'
 import { supportsAccountQuota } from '@/utils/accountQuota'
+import Icon from '@/components/icons/Icon.vue'
 import CapacityBadge from '@/components/account/CapacityBadge.vue'
 import QuotaBadge from '@/components/account/QuotaBadge.vue'
 
@@ -52,9 +62,31 @@ const { t } = useI18n()
 // ====== 并发 ======
 const currentConcurrency = computed(() => props.account.current_concurrency || 0)
 
+const scheduleState = computed(() => props.account.concurrency_schedule_state ?? null)
+const maxConcurrency = computed(() => scheduleState.value?.effective_concurrency ?? props.account.concurrency)
+// 规则按服务器时区设置，后端返回的时刻也带服务器时区偏移；直接取其钟面时间，
+// 不换算为浏览器时区，避免与规则里填写的时间对不上。
+const nextChangeText = computed(() => {
+  const match = /^\d{4}-(\d{2}-\d{2})T(\d{2}:\d{2})/.exec(scheduleState.value?.next_change_at ?? '')
+  return match ? `${match[1]} ${match[2]}` : ''
+})
+const scheduleTooltip = computed(() => {
+  const state = scheduleState.value
+  if (!state) return undefined
+  const summary = state.closed
+    ? t('admin.accounts.capacity.schedule.closedTooltip')
+    : t('admin.accounts.capacity.schedule.activeTooltip', {
+        current: state.effective_concurrency,
+        base: props.account.concurrency
+      })
+  return nextChangeText.value
+    ? `${summary}\n${t('admin.accounts.capacity.schedule.nextChange', { time: nextChangeText.value })}`
+    : summary
+})
+
 const concurrencyClass = computed(() => {
   const current = currentConcurrency.value
-  const max = props.account.concurrency
+  const max = maxConcurrency.value
   if (current >= max) return 'bg-red-100 text-red-700 dark:bg-red-900/30 dark:text-red-400'
   if (current > 0) return 'bg-yellow-100 text-yellow-700 dark:bg-yellow-900/30 dark:text-yellow-400'
   return 'bg-gray-100 text-gray-600 dark:bg-gray-800 dark:text-gray-400'

@@ -1473,6 +1473,9 @@ const shouldReplaceAutoRefreshRow = (current: Account, next: Account) => {
   return (
     current.updated_at !== next.updated_at ||
     current.current_concurrency !== next.current_concurrency ||
+    current.concurrency_schedule_state?.closed !== next.concurrency_schedule_state?.closed ||
+    current.concurrency_schedule_state?.effective_concurrency !== next.concurrency_schedule_state?.effective_concurrency ||
+    current.concurrency_schedule_state?.next_change_at !== next.concurrency_schedule_state?.next_change_at ||
     current.current_window_cost !== next.current_window_cost ||
     current.active_sessions !== next.active_sessions ||
     current.schedulable !== next.schedulable ||

@@ -184,7 +184,7 @@ func (s *OpsService) GetConcurrencyStats(
 				GroupID:        displayGroupID,
 				GroupName:      displayGroupName,
 				CurrentInUse:   currentInUse,
-				MaxCapacity:    int64(acc.Concurrency),
+				MaxCapacity:    int64(acc.ScheduledCapacity()),
 				WaitingInQueue: waiting,
 			}
 			if info.MaxCapacity > 0 {
@@ -201,7 +201,7 @@ func (s *OpsService) GetConcurrencyStats(
 				}
 			}
 			p := platform[acc.Platform]
-			p.MaxCapacity += int64(acc.Concurrency)
+			p.MaxCapacity += int64(acc.ScheduledCapacity())
 			p.CurrentInUse += currentInUse
 			p.WaitingInQueue += waiting
 		}
@@ -224,7 +224,7 @@ func (s *OpsService) GetConcurrencyStats(
 				// Groups are expected to be platform-scoped. If mismatch is observed, avoid misleading labels.
 				g.Platform = ""
 			}
-			g.MaxCapacity += int64(acc.Concurrency)
+			g.MaxCapacity += int64(acc.ScheduledCapacity())
 			g.CurrentInUse += currentInUse
 			g.WaitingInQueue += waiting
 		} else {
@@ -247,7 +247,7 @@ func (s *OpsService) GetConcurrencyStats(
 					// Groups are expected to be platform-scoped. If mismatch is observed, avoid misleading labels.
 					g.Platform = ""
 				}
-				g.MaxCapacity += int64(acc.Concurrency)
+				g.MaxCapacity += int64(acc.ScheduledCapacity())
 				g.CurrentInUse += currentInUse
 				g.WaitingInQueue += waiting
 			}

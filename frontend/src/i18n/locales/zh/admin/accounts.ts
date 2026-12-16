@@ -254,6 +254,13 @@ export default {
       subscriptionExpires: '到期',
       // 容量状态提示
       capacity: {
+        schedule: {
+          closed: '时段关闭',
+          reopensAt: '{time} 开启',
+          closedTooltip: '当前处于关闭时段，不接收新请求',
+          activeTooltip: '分时段并发：当前上限 {current}，账号并发数 {base}',
+          nextChange: '下次变更 {time}（服务器时间）'
+        },
         windowCost: {
           blocked: '5h窗口费用超限，账号暂停调度',
           stickyOnly: '5h窗口费用达阈值，仅允许粘性会话',
@@ -1330,6 +1337,33 @@ export default {
       proxy: '代理',
       noProxy: '无代理',
       concurrency: '并发数',
+      concurrencySchedule: {
+        title: '分时段并发',
+        managedHint: '已由下方分时段并发自动控制，此处仅作为上限',
+        hint: '按星期和时间自动切换并发数或关闭账号，保存后到点自动生效。',
+        timezone: '按服务器时区 {timezone} 计算',
+        ruleLabel: '时段 {index}',
+        removeRule: '删除时段 {index}',
+        addRule: '添加时段',
+        allDay: '全天',
+        start: '开始时间',
+        end: '结束时间',
+        mode: '时段动作',
+        modeLimit: '限制并发',
+        modeClosed: '关闭账号',
+        fallback: '其余时间',
+        fallbackHint: '未落入以上时段时生效',
+        invalid: '分时段并发设置有误，请修正标红的时段',
+        weekdays: { 0: '周日', 1: '周一', 2: '周二', 3: '周三', 4: '周四', 5: '周五', 6: '周六' },
+        errors: {
+          days: '请至少选择一天',
+          time: '请填写开始和结束时间',
+          order: '结束时间必须晚于开始时间。跨夜时段请拆成两段，或使用“其余时间”',
+          overlap: '与前面的时段重叠，请调整星期或时间',
+          concurrency: '并发数须为不小于 1 的整数',
+          exceeds: '不能超过账号并发数 {max}，如需更高请先调大账号并发数'
+        }
+      },
       loadFactor: '负载因子',
       loadFactorHint: '提高负载因子可以提高对账号的调度频率',
       priority: '优先级',

@@ -1965,6 +1965,9 @@
           <label class="input-label">{{ t('admin.accounts.concurrency') }}</label>
           <input v-model.number="form.concurrency" type="number" min="1" class="input"
             @input="form.concurrency = Math.max(1, form.concurrency || 1)" />
+          <p v-if="concurrencySchedule.enabled" class="input-hint" data-testid="concurrency-schedule-managed-hint">
+            {{ t('admin.accounts.concurrencySchedule.managedHint') }}
+          </p>
         </div>
         <div>
           <label class="input-label">{{ t('admin.accounts.loadFactor') }}</label>
@@ -2025,6 +2028,7 @@
           </div>
         </div>
       </div>
+      <AccountConcurrencyScheduleField v-model="concurrencySchedule" :base-concurrency="form.concurrency" />
       <div class="border-t border-gray-200 pt-4 dark:border-dark-600">
         <label class="input-label">{{ t('admin.accounts.expiresAt') }}</label>
         <input v-model="expiresAtInput" type="datetime-local" class="input" />
@@ -3548,6 +3552,16 @@ import HelpTooltip from '@/components/common/HelpTooltip.vue'
 import UpstreamRequestIdHeaderField from '@/components/account/UpstreamRequestIdHeaderField.vue'
 import UpstreamGroupSyncButton from '@/components/account/UpstreamGroupSyncButton.vue'
 import OpenAIImageSizeTiersField from '@/components/account/OpenAIImageSizeTiersField.vue'
+import AccountConcurrencyScheduleField from '@/components/account/AccountConcurrencyScheduleField.vue'
+import {
+  CONCURRENCY_SCHEDULE_EXTRA_KEY,
+  concurrencySchedulePayload,
+  createDefaultSchedule,
+  hasScheduleErrors,
+  readConcurrencySchedule,
+  validateConcurrencySchedule,
+  type ScheduleForm
+} from '@/components/account/accountConcurrencySchedule'
 import {
   OPENAI_IMAGE_SIZE_TIERS,
   applyOpenAIImageSizeTiersToExtra,
@@ -4338,6 +4352,7 @@ const openAICompactMode = ref<OpenAICompactMode>('auto')
 const openAIResponsesMode = ref<OpenAIResponsesMode>('auto')
 // Images 非流式响应缺 b64_json 时由网关下载 url 回填（仅 OpenAI API Key）。
 const openAIImagesUrlToB64JsonEnabled = ref(false)
+const concurrencySchedule = ref<ScheduleForm>(createDefaultSchedule(1))
 const openAIImageSizeTiers = ref<OpenAIImageSizeTier[]>([...OPENAI_IMAGE_SIZE_TIERS])
 const openAIEndpointCapabilities = ref<OpenAIEndpointCapability[]>(['chat_completions', 'embeddings'])
 const openaiOAuthResponsesWebSocketV2Mode = ref<OpenAIWSMode>(OPENAI_WS_MODE_OFF)
@@ -4835,6 +4850,7 @@ const syncFormFromAccount = (newAccount: Account | null) => {
 	mixedScheduling.value = extra?.mixed_scheduling === true
 	allowOverages.value = extra?.allow_overages === true
 	upstreamRequestIdHeader.value = readUpstreamRequestIdHeader(extra)
+	concurrencySchedule.value = readConcurrencySchedule(extra, newAccount.concurrency)
 	openAIImagesUrlToB64JsonEnabled.value = extra?.images_url_to_b64_json === true
 	openAIImageSizeTiers.value = readOpenAIImageSizeTiers(extra)
 	autoPause5hThreshold.value = typeof extra?.auto_pause_5h_threshold === 'number' ? extra.auto_pause_5h_threshold * 100 : null
@@ -5882,6 +5898,13 @@ const handleSubmit = async () => {
     return
   }
   if (
+    concurrencySchedule.value.enabled &&
+    hasScheduleErrors(validateConcurrencySchedule(concurrencySchedule.value, form.concurrency))
+  ) {
+    appStore.showError(t('admin.accounts.concurrencySchedule.invalid'))
+    return
+  }
+  if (
     props.account.platform === 'openai' &&
     props.account.type === 'oauth' &&
     !isSparkShadow.value &&
@@ -6694,6 +6717,23 @@ const handleSubmit = async () => {
       }
       // Quota notify config
       writeQuotaNotifyToExtra(newExtra, 'update')
+      updatePayload.extra = newExtra
+    }
+
+    // 分时段并发只在改动时写回 extra，理由同下。
+    const savedSchedule = (props.account.extra as Record<string, unknown> | undefined)?.[CONCURRENCY_SCHEDULE_EXTRA_KEY] ?? null
+    const nextSchedule = concurrencySchedulePayload(concurrencySchedule.value, savedSchedule !== null)
+    const savedPayload = savedSchedule === null
+      ? null
+      : concurrencySchedulePayload(readConcurrencySchedule(props.account.extra, form.concurrency), true)
+    if (JSON.stringify(nextSchedule) !== JSON.stringify(savedPayload)) {
+      const currentExtra = (updatePayload.extra as Record<string, unknown>) || (props.account.extra as Record<string, unknown>) || {}
+      const newExtra: Record<string, unknown> = { ...currentExtra }
+      if (nextSchedule) {
+        newExtra[CONCURRENCY_SCHEDULE_EXTRA_KEY] = nextSchedule
+      } else {
+        delete newExtra[CONCURRENCY_SCHEDULE_EXTRA_KEY]
+      }
       updatePayload.extra = newExtra
     }
 

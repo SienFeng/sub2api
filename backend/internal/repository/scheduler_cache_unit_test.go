@@ -1324,3 +1324,29 @@ func TestBuildSchedulerMetadataAccount_KeepsRPMFieldsForRPMGate(t *testing.T) {
 			"投影裁掉 rpm_strategy 会让粘性豁免账号退回三区判定")
 	})
 }
+
+func TestSchedulerCachePayloadsKeepConcurrencySchedule(t *testing.T) {
+	account := service.Account{
+		ID: 42, Status: service.StatusActive, Schedulable: true, Concurrency: 2,
+		Extra: map[string]any{
+			service.AccountConcurrencyScheduleExtraKey: map[string]any{
+				"enabled": true,
+				"rules": []any{map[string]any{
+					"days": []any{0, 1, 2, 3, 4, 5, 6}, "start": "00:00", "end": "24:00", "closed": true,
+				}},
+				"fallback": map[string]any{"concurrency": 1},
+			},
+		},
+	}
+	meta, err := json.Marshal(buildSchedulerMetadataAccount(account))
+	require.NoError(t, err)
+	full, err := json.Marshal(account)
+	require.NoError(t, err)
+
+	for name, payload := range map[string][]byte{"metadata": meta, "full": full} {
+		decoded, err := decodeCachedAccount(string(payload))
+		require.NoError(t, err, name)
+		require.True(t, decoded.IsClosedByConcurrencySchedule(), name)
+		require.False(t, decoded.IsSchedulable(), name)
+	}
+}

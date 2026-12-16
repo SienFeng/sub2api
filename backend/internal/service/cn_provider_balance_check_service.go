@@ -332,7 +332,7 @@ func (s *CNProviderBalanceCheckService) applyBalanceResult(ctx context.Context, 
 	low := !result.Available || allCNBalancesBelowThreshold(result, threshold)
 	if low {
 		// 已被（任何来源）停调时不覆盖其 reason。
-		if !account.IsSchedulable() {
+		if !account.isSchedulableIgnoringConcurrencySchedule() {
 			return cnBalanceNoChange
 		}
 		reason := cnBalanceLowReason(fmt.Sprintf("余额 %.4g %s 低于阈值 %.2f", result.Balance, result.Currency, threshold))

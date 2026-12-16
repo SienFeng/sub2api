@@ -472,7 +472,7 @@ func (s *OpenAIGatewayService) validateCurrentGrokCredentialFailure(
 		}
 		return "", fmt.Errorf("%w: %v", errOAuthRefreshAccountRereadFailed, err)
 	}
-	if latest == nil || !latest.IsGrokOAuth() || !latest.IsSchedulable() || s.isOpenAIAccountRuntimeBlocked(latest) {
+	if latest == nil || !latest.IsGrokOAuth() || !latest.isSchedulableIgnoringConcurrencySchedule() || s.isOpenAIAccountRuntimeBlocked(latest) {
 		return "", errOAuthRefreshAccountStateChanged
 	}
 	latestSnapshot := grokCredentialMutationSnapshot(latest)
@@ -620,7 +620,7 @@ func (s *OpenAIGatewayService) grokCredentialConcurrentlyRefreshedToken(ctx cont
 	}
 	latestSnapshot := grokCredentialMutationSnapshot(latest)
 	if !grokCredentialProxyIDsEqual(latestSnapshot.ProxyID, baseline.ProxyID) ||
-		latestSnapshot.CredentialsJSON == baseline.CredentialsJSON || !latest.IsSchedulable() ||
+		latestSnapshot.CredentialsJSON == baseline.CredentialsJSON || !latest.isSchedulableIgnoringConcurrencySchedule() ||
 		(latest.ProxyID != nil && latest.Proxy == nil) || s.isOpenAIAccountRuntimeBlocked(latest) {
 		return "", false
 	}

@@ -1328,6 +1328,12 @@ export interface Account {
   concurrency: number
   load_factor?: number | null
   current_concurrency?: number // Real-time concurrency count from Redis
+  // 分时段并发规则的当前求值结果；未启用时为空。关闭时段 effective_concurrency 为 0。
+  concurrency_schedule_state?: {
+    closed: boolean
+    effective_concurrency: number
+    next_change_at?: string
+  } | null
   scheduler_score?: {
     base_score: number
     sticky_score?: number

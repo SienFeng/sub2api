@@ -191,7 +191,7 @@ func (s *RateLimitService) ApplyAccountSchedulingThreshold(ctx context.Context, 
 	if accountHasSameSchedulingThresholdPause(account, *decision.Until, reason) {
 		return true
 	}
-	if !account.IsSchedulable() {
+	if !account.isSchedulableIgnoringConcurrencySchedule() {
 		return false
 	}
 

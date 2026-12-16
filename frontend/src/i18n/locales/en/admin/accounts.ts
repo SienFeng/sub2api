@@ -410,6 +410,13 @@ export default {
       subscriptionExpires: 'Expires',
       // Capacity status tooltips
       capacity: {
+        schedule: {
+          closed: 'Closed',
+          reopensAt: 'Opens {time}',
+          closedTooltip: 'In a scheduled closed period; no new requests are accepted',
+          activeTooltip: 'Scheduled concurrency: limit is now {current}, account concurrency is {base}',
+          nextChange: 'Next change {time} (server time)'
+        },
         windowCost: {
           blocked: '5h window cost exceeded, account scheduling paused',
           stickyOnly: '5h window cost at threshold, only sticky sessions allowed',
@@ -1217,6 +1224,33 @@ export default {
       proxy: 'Proxy',
       noProxy: 'No Proxy',
       concurrency: 'Concurrency',
+      concurrencySchedule: {
+        title: 'Scheduled concurrency',
+        managedHint: 'Controlled by scheduled concurrency below; this value is only the cap',
+        hint: 'Automatically change concurrency or close the account by weekday and time. Takes effect on time once saved.',
+        timezone: 'Uses server timezone {timezone}',
+        ruleLabel: 'Period {index}',
+        removeRule: 'Delete period {index}',
+        addRule: 'Add period',
+        allDay: 'All day',
+        start: 'Start time',
+        end: 'End time',
+        mode: 'Action',
+        modeLimit: 'Limit',
+        modeClosed: 'Close',
+        fallback: 'All other times',
+        fallbackHint: 'Applies outside the periods above',
+        invalid: 'Scheduled concurrency is invalid. Fix the highlighted periods.',
+        weekdays: { 0: 'Sun', 1: 'Mon', 2: 'Tue', 3: 'Wed', 4: 'Thu', 5: 'Fri', 6: 'Sat' },
+        errors: {
+          days: 'Select at least one day',
+          time: 'Enter a start and end time',
+          order: 'End must be later than start. Split overnight periods in two, or use "All other times"',
+          overlap: 'Overlaps an earlier period. Change the days or times',
+          concurrency: 'Concurrency must be a whole number of at least 1',
+          exceeds: 'Cannot exceed the account concurrency of {max}. Raise the account concurrency first'
+        }
+      },
       loadFactor: 'Load Factor',
       loadFactorHint: 'Higher load factor increases scheduling frequency',
       priority: 'Priority',

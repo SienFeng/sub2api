@@ -174,7 +174,7 @@ func (s *GroupCapacityService) getGroupCapacitiesBatch(ctx context.Context, grou
 			SessionWindowStatus: row.SessionWindowStatus,
 		}
 
-		results[idx].ConcurrencyMax += acc.Concurrency
+		results[idx].ConcurrencyMax += acc.ScheduledCapacity()
 
 		if maxSessions := acc.GetMaxSessions(); maxSessions > 0 {
 			results[idx].SessionsMax += maxSessions
@@ -262,7 +262,7 @@ func (s *GroupCapacityService) getGroupCapacity(ctx context.Context, groupID int
 	for i := range accounts {
 		acc := &accounts[i]
 		accountIDs = append(accountIDs, acc.ID)
-		concurrencyMax += acc.Concurrency
+		concurrencyMax += acc.ScheduledCapacity()
 
 		if ms := acc.GetMaxSessions(); ms > 0 {
 			sessionsMax += ms

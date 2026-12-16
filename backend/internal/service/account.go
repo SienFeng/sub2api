@@ -212,13 +212,20 @@ func (a *Account) EffectiveLoadFactor() int {
 	if a.LoadFactor != nil && *a.LoadFactor > 0 {
 		return *a.LoadFactor
 	}
-	if a.Concurrency > 0 {
-		return a.Concurrency
+	if concurrency := a.EffectiveConcurrency(); concurrency > 0 {
+		return concurrency
 	}
 	return 1
 }
 
+// IsSchedulable 报告账号此刻能否接收新请求，包含分时段并发规则的关闭时段。
 func (a *Account) IsSchedulable() bool {
+	return a.isSchedulableIgnoringConcurrencySchedule() && !a.IsClosedByConcurrencySchedule()
+}
+
+// isSchedulableIgnoringConcurrencySchedule 供凭据刷新、余额检查等维护逻辑使用：
+// 时段关闭只停止接收新请求，不应连带停掉账号维护。
+func (a *Account) isSchedulableIgnoringConcurrencySchedule() bool {
 	if !a.IsActive() || !a.Schedulable {
 		return false
 	}

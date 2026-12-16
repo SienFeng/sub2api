@@ -360,6 +360,42 @@ describe('EditAccountModal', () => {
     wrapper.unmount()
   })
 
+  it('saves the concurrency schedule without dropping other extra fields', async () => {
+    const account = buildAccount()
+    account.concurrency = 2
+    account.extra = { ...account.extra, custom_marker: 'keep' }
+    updateAccountMock.mockReset().mockResolvedValue(account)
+    checkMixedChannelRiskMock.mockReset().mockResolvedValue({ has_risk: false })
+    const wrapper = mountModal(account)
+
+    expect(wrapper.find('[data-testid="concurrency-schedule-managed-hint"]').exists()).toBe(false)
+    await wrapper.get('[data-testid="concurrency-schedule-toggle"]').trigger('click')
+    expect(wrapper.find('[data-testid="concurrency-schedule-managed-hint"]').exists()).toBe(true)
+    await wrapper.get('form#edit-account-form').trigger('submit.prevent')
+
+    const extra = updateAccountMock.mock.calls[0]?.[1].extra
+    expect(extra.custom_marker).toBe('keep')
+    expect(extra.concurrency_schedule).toEqual({
+      enabled: true,
+      rules: [{ days: [1, 2, 3, 4, 5], start: '09:00', end: '22:00', concurrency: 2 }],
+      fallback: { concurrency: 1 }
+    })
+    wrapper.unmount()
+  })
+
+  it('blocks saving an invalid concurrency schedule', async () => {
+    const account = buildAccount()
+    account.concurrency = 1
+    account.extra = {
+      concurrency_schedule: { enabled: true, rules: [], fallback: { concurrency: 5 } }
+    }
+    updateAccountMock.mockReset().mockResolvedValue(account)
+    const wrapper = mountModal(account)
+    await wrapper.get('form#edit-account-form').trigger('submit.prevent')
+    expect(updateAccountMock).not.toHaveBeenCalled()
+    wrapper.unmount()
+  })
+
   it.each(['apikey', 'oauth'])('can opt a passthrough %s account into model filtering without changing groups', async (type) => {
     const account = buildAccount()
     account.type = type
