@@ -51,6 +51,10 @@ type contentModerationConfigRequest struct {
 	// cyber_policy 命中是否排除出自动封号计数；前端 RiskControlView 已发送该字段，
 	// service.UpdateContentModerationConfigInput 已支持，此前 handler 层缺透传导致开关静默失效。
 	CyberPolicyExcludeFromBanCount *bool                                 `json:"cyber_policy_exclude_from_ban_count"`
+	KeywordBanEnabled              *bool                                 `json:"keyword_ban_enabled"`
+	AuditAPIBanEnabled             *bool                                 `json:"audit_api_ban_enabled"`
+	PromptRecordEnabled            *bool                                 `json:"prompt_record_enabled"`
+	PromptRecordRetentionDays      *int                                  `json:"prompt_record_retention_days"`
 	RetryCount                     *int                                  `json:"retry_count"`
 	HitRetentionDays               *int                                  `json:"hit_retention_days"`
 	NonHitRetentionDays            *int                                  `json:"non_hit_retention_days"`
@@ -119,6 +123,10 @@ func (h *ContentModerationHandler) UpdateConfig(c *gin.Context) {
 		BanThreshold:                   req.BanThreshold,
 		ViolationWindowHours:           req.ViolationWindowHours,
 		CyberPolicyExcludeFromBanCount: req.CyberPolicyExcludeFromBanCount,
+		KeywordBanEnabled:              req.KeywordBanEnabled,
+		AuditAPIBanEnabled:             req.AuditAPIBanEnabled,
+		PromptRecordEnabled:            req.PromptRecordEnabled,
+		PromptRecordRetentionDays:      req.PromptRecordRetentionDays,
 		RetryCount:                     req.RetryCount,
 		HitRetentionDays:               req.HitRetentionDays,
 		NonHitRetentionDays:            req.NonHitRetentionDays,
@@ -211,6 +219,64 @@ func (h *ContentModerationHandler) ListLogs(c *gin.Context) {
 		return
 	}
 	response.Paginated(c, items, pageResult.Total, pageResult.Page, pageResult.PageSize)
+}
+
+// GetLogPrompt 返回单条风控记录留存的完整提示词。
+func (h *ContentModerationHandler) GetLogPrompt(c *gin.Context) {
+	id, err := strconv.ParseInt(strings.TrimSpace(c.Param("id")), 10, 64)
+	if err != nil || id <= 0 {
+		response.BadRequest(c, "Invalid id")
+		return
+	}
+	result, err := h.service.GetLogPrompt(c.Request.Context(), id)
+	if err != nil {
+		response.ErrorFrom(c, err)
+		return
+	}
+	response.Success(c, result)
+}
+
+// ListPromptRecords 分页查询用户输入记录；日期为服务器时区的 YYYY-MM-DD，含首尾两天。
+func (h *ContentModerationHandler) ListPromptRecords(c *gin.Context) {
+	page, pageSize := response.ParsePagination(c)
+	filter := service.UserPromptRecordFilter{
+		Pagination: pagination.PaginationParams{Page: page, PageSize: pageSize},
+		Search:     strings.TrimSpace(c.Query("search")),
+	}
+	for _, item := range []struct {
+		name   string
+		target *string
+	}{{"date_from", &filter.DateFrom}, {"date_to", &filter.DateTo}} {
+		raw := strings.TrimSpace(c.Query(item.name))
+		if raw == "" {
+			continue
+		}
+		if _, err := time.Parse(time.DateOnly, raw); err != nil {
+			response.BadRequest(c, "Invalid "+item.name)
+			return
+		}
+		*item.target = raw
+	}
+	items, pageResult, err := h.service.ListPromptRecords(c.Request.Context(), filter)
+	if err != nil {
+		response.ErrorFrom(c, err)
+		return
+	}
+	response.Paginated(c, items, pageResult.Total, pageResult.Page, pageResult.PageSize)
+}
+
+func (h *ContentModerationHandler) GetPromptRecord(c *gin.Context) {
+	id, err := strconv.ParseInt(strings.TrimSpace(c.Param("id")), 10, 64)
+	if err != nil || id <= 0 {
+		response.BadRequest(c, "Invalid id")
+		return
+	}
+	record, err := h.service.GetPromptRecord(c.Request.Context(), id)
+	if err != nil {
+		response.ErrorFrom(c, err)
+		return
+	}
+	response.Success(c, record)
 }
 
 func (h *ContentModerationHandler) UnbanUser(c *gin.Context) {

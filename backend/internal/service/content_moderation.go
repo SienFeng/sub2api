@@ -175,6 +175,14 @@ type ContentModerationConfig struct {
 	// 当次不判定封号，且历史 cyber 行在 CountFlaggedByUserSince 中被排除。
 	// 默认 false（计入，与历史行为一致；旧配置 JSON 无此字段时反序列化为 false）。
 	CyberPolicyExcludeFromBanCount bool `json:"cyber_policy_exclude_from_ban_count"`
+	// KeywordBanEnabled / AuditAPIBanEnabled 为 true 时，对应的本地命中也计入自动封号。
+	// 默认 false：仅拦截当次请求，不封号（旧配置 JSON 无此字段时同为 false）。
+	KeywordBanEnabled  bool `json:"keyword_ban_enabled"`
+	AuditAPIBanEnabled bool `json:"audit_api_ban_enabled"`
+	// PromptRecordEnabled 为 true 时记录所有用户的最新输入，与内容审计自身的
+	// Enabled/Mode/分组/模型/采样范围无关；PromptRecordRetentionDays 到期自动删除。
+	PromptRecordEnabled       bool `json:"prompt_record_enabled"`
+	PromptRecordRetentionDays int  `json:"prompt_record_retention_days"`
 }
 
 type ContentModerationConfigView struct {
@@ -214,6 +222,10 @@ type ContentModerationConfigView struct {
 	KeywordBlockingMode            string                                  `json:"keyword_blocking_mode"`
 	ModelFilter                    ContentModerationModelFilter            `json:"model_filter"`
 	CyberPolicyExcludeFromBanCount bool                                    `json:"cyber_policy_exclude_from_ban_count"`
+	KeywordBanEnabled              bool                                    `json:"keyword_ban_enabled"`
+	AuditAPIBanEnabled             bool                                    `json:"audit_api_ban_enabled"`
+	PromptRecordEnabled            bool                                    `json:"prompt_record_enabled"`
+	PromptRecordRetentionDays      int                                     `json:"prompt_record_retention_days"`
 }
 
 type ContentModerationAPIKeyStatus struct {
@@ -312,6 +324,10 @@ type UpdateContentModerationConfigInput struct {
 	KeywordBlockingMode            *string                       `json:"keyword_blocking_mode"`
 	ModelFilter                    *ContentModerationModelFilter `json:"model_filter"`
 	CyberPolicyExcludeFromBanCount *bool                         `json:"cyber_policy_exclude_from_ban_count"`
+	KeywordBanEnabled              *bool                         `json:"keyword_ban_enabled"`
+	AuditAPIBanEnabled             *bool                         `json:"audit_api_ban_enabled"`
+	PromptRecordEnabled            *bool                         `json:"prompt_record_enabled"`
+	PromptRecordRetentionDays      *int                          `json:"prompt_record_retention_days"`
 }
 
 type ContentModerationModelFilter struct {
@@ -422,6 +438,9 @@ type ContentModerationLog struct {
 	UserStatus        string                       `json:"user_status"`
 	QueueDelayMS      *int                         `json:"queue_delay_ms,omitempty"`
 	CreatedAt         time.Time                    `json:"created_at"`
+	// PromptEvidence 只在写入时携带；列表仅返回 HasPromptEvidence，全文走单条详情接口。
+	PromptEvidence    PromptText `json:"-"`
+	HasPromptEvidence bool       `json:"has_prompt_evidence"`
 }
 
 type ContentModerationLogFilter struct {
@@ -471,6 +490,7 @@ type ContentModerationRuntimeStatus struct {
 	LastCleanupAt                *time.Time                      `json:"last_cleanup_at,omitempty"`
 	LastCleanupDeletedHit        int64                           `json:"last_cleanup_deleted_hit"`
 	LastCleanupDeletedNonHit     int64                           `json:"last_cleanup_deleted_non_hit"`
+	PromptRecord                 UserPromptRecordStatus          `json:"prompt_record"`
 }
 
 type ContentModerationUnbanUserResult struct {
@@ -487,12 +507,40 @@ type ContentModerationClearHashesResult struct {
 	Deleted int64 `json:"deleted"`
 }
 
+// ContentModerationBanScope 描述哪些命中类别参与自动封号。hash_block、image_safety
+// 与白名单留痕始终不参与。
+type ContentModerationBanScope struct {
+	CyberPolicy  bool // 上游 cyber_policy
+	KeywordBlock bool // 本地关键词拦截
+	AuditAPI     bool // 审计接口命中（拦截 block，或观察模式下放行的 allow）
+}
+
+func (cfg *ContentModerationConfig) banScope() ContentModerationBanScope {
+	return ContentModerationBanScope{
+		CyberPolicy:  !cfg.CyberPolicyExcludeFromBanCount,
+		KeywordBlock: cfg.KeywordBanEnabled,
+		AuditAPI:     cfg.AuditAPIBanEnabled,
+	}
+}
+
+func (scope ContentModerationBanScope) includes(action string) bool {
+	switch action {
+	case ContentModerationActionCyberPolicy:
+		return scope.CyberPolicy
+	case ContentModerationActionKeywordBlock:
+		return scope.KeywordBlock
+	case ContentModerationActionBlock, ContentModerationActionAllow:
+		return scope.AuditAPI
+	default:
+		return false
+	}
+}
+
 type ContentModerationRepository interface {
 	CreateLog(ctx context.Context, log *ContentModerationLog) error
 	ListLogs(ctx context.Context, filter ContentModerationLogFilter) ([]ContentModerationLog, *pagination.PaginationResult, error)
-	// CountFlaggedByUserSince 统计窗口内计入封号的违规次数（排除 hash_block；
-	// excludeCyberPolicy 为 true 时额外排除 cyber_policy 行）。
-	CountFlaggedByUserSince(ctx context.Context, userID int64, since time.Time, excludeCyberPolicy bool) (int, error)
+	// CountFlaggedByUserSince 统计窗口内计入封号的违规次数，仅累计 scope 启用的命中类别。
+	CountFlaggedByUserSince(ctx context.Context, userID int64, since time.Time, scope ContentModerationBanScope) (int, error)
 	CleanupExpiredLogs(ctx context.Context, hitBefore time.Time, nonHitBefore time.Time) (*ContentModerationCleanupResult, error)
 	// UpdateLogEmailSent 回写邮件发送结果（F7：CreateLog 先行后补 EmailSent）。
 	UpdateLogEmailSent(ctx context.Context, id int64, sent bool) error
@@ -550,6 +598,7 @@ type ContentModerationService struct {
 	cleanCache               atomic.Pointer[moderationCleanCache]
 	cleanCacheTTL            time.Duration
 	inflightSync             singleflight.Group
+	promptRecorder           *userPromptRecorder
 	// stopCh is closed by Stop; workers tracks the goroutines started by
 	// NewContentModerationService so Stop can wait for them to exit.
 	stopCh   chan struct{}
@@ -623,7 +672,9 @@ func NewContentModerationService(
 		keyHealth:            make(map[string]*contentModerationKeyHealth),
 		stopCh:               make(chan struct{}),
 	}
+	svc.promptRecorder = newUserPromptRecorder(repo)
 	if settingRepo != nil && repo != nil {
+		svc.startPromptRecorder()
 		svc.workers.Add(svc.workerCount + 1)
 		for i := 0; i < svc.workerCount; i++ {
 			go func(id int) {
@@ -767,6 +818,22 @@ func (s *ContentModerationService) UpdateConfig(ctx context.Context, input Updat
 	}
 	if input.CyberPolicyExcludeFromBanCount != nil {
 		cfg.CyberPolicyExcludeFromBanCount = *input.CyberPolicyExcludeFromBanCount
+	}
+	if input.KeywordBanEnabled != nil {
+		cfg.KeywordBanEnabled = *input.KeywordBanEnabled
+	}
+	if input.AuditAPIBanEnabled != nil {
+		cfg.AuditAPIBanEnabled = *input.AuditAPIBanEnabled
+	}
+	if input.PromptRecordEnabled != nil {
+		cfg.PromptRecordEnabled = *input.PromptRecordEnabled
+	}
+	if input.PromptRecordRetentionDays != nil {
+		days := *input.PromptRecordRetentionDays
+		if days < 1 || days > maxContentModerationRetentionDays {
+			return nil, infraerrors.BadRequest("INVALID_PROMPT_RECORD_RETENTION_DAYS", fmt.Sprintf("提示词记录保留天数必须在 1 到 %d 之间", maxContentModerationRetentionDays))
+		}
+		cfg.PromptRecordRetentionDays = days
 	}
 	// Legacy flat updates target the selected engine; explicit profiles preserve both drafts.
 	if err := s.updateEngineProfile(ctx, cfg, cfg.Engine, UpdateContentModerationEngineInput{
@@ -1739,6 +1806,7 @@ func (s *ContentModerationService) GetStatus(ctx context.Context) (*ContentModer
 		LastCleanupAt:                lastCleanupAt,
 		LastCleanupDeletedHit:        s.lastCleanupDeletedHit.Load(),
 		LastCleanupDeletedNonHit:     s.lastCleanupDeletedNonHit.Load(),
+		PromptRecord:                 s.promptRecorder.status(),
 	}, nil
 }
 
@@ -2262,14 +2330,21 @@ func (s *ContentModerationService) persistContentModerationLog(ctx context.Conte
 	}
 }
 
+// applyFlaggedAccountSideEffects 累计违规次数并在达到阈值时封禁用户。
+// 默认只有上游返回的 cyber_policy 参与封禁；关键词与审计接口命中仅在对应开关打开时
+// 参与，否则 ViolationCount 保持 0（前端显示「未计入封号」）。
 func (s *ContentModerationService) applyFlaggedAccountSideEffects(ctx context.Context, cfg *ContentModerationConfig, log *ContentModerationLog) bool {
 	if s == nil || cfg == nil || log == nil || !log.Flagged || log.UserID == nil || *log.UserID <= 0 {
+		return false
+	}
+	scope := cfg.banScope()
+	if !scope.includes(log.Action) {
 		return false
 	}
 	count := 1
 	if s.repo != nil && cfg.ViolationWindowHours > 0 {
 		since := time.Now().Add(-time.Duration(cfg.ViolationWindowHours) * time.Hour)
-		if n, err := s.repo.CountFlaggedByUserSince(ctx, *log.UserID, since, cfg.CyberPolicyExcludeFromBanCount); err == nil {
+		if n, err := s.repo.CountFlaggedByUserSince(ctx, *log.UserID, since, scope); err == nil {
 			count = n + 1
 		}
 	}
@@ -2288,6 +2363,10 @@ func (s *ContentModerationService) applyFlaggedAccountSideEffects(ctx context.Co
 		}
 		if user.Status != StatusDisabled {
 			user.Status = StatusDisabled
+			user.DisabledReason = UserDisabledReasonContentModeration
+			if log.Action == ContentModerationActionCyberPolicy {
+				user.DisabledReason = UserDisabledReasonCyberPolicy
+			}
 			if err := s.userRepo.Update(ctx, user, UserUpdateFields{Status: true}); err != nil {
 				slog.Warn("content_moderation.ban_update_user_failed", "user_id", *log.UserID, "error", err)
 				return false
@@ -2462,6 +2541,7 @@ func defaultContentModerationConfig() *ContentModerationConfig {
 			Models: []string{},
 		},
 		CyberPolicyExcludeFromBanCount: false,
+		PromptRecordRetentionDays:      defaultPromptRecordRetentionDays,
 	}
 }
 
@@ -2562,6 +2642,12 @@ func (cfg *ContentModerationConfig) normalize() {
 	}
 	if cfg.NonHitRetentionDays > maxContentModerationNonHitRetentionDays {
 		cfg.NonHitRetentionDays = maxContentModerationNonHitRetentionDays
+	}
+	if cfg.PromptRecordRetentionDays <= 0 {
+		cfg.PromptRecordRetentionDays = defaultPromptRecordRetentionDays
+	}
+	if cfg.PromptRecordRetentionDays > maxContentModerationRetentionDays {
+		cfg.PromptRecordRetentionDays = maxContentModerationRetentionDays
 	}
 	cfg.GroupIDs = normalizeInt64IDs(cfg.GroupIDs)
 	cfg.ExcludedAccountIDs = normalizeExcludedAccountIDs(cfg.ExcludedAccountIDs)
@@ -2823,6 +2909,10 @@ func (s *ContentModerationService) configView(cfg *ContentModerationConfig) *Con
 		KeywordBlockingMode:            cfg.KeywordBlockingMode,
 		ModelFilter:                    cloneContentModerationModelFilter(cfg.ModelFilter),
 		CyberPolicyExcludeFromBanCount: cfg.CyberPolicyExcludeFromBanCount,
+		KeywordBanEnabled:              cfg.KeywordBanEnabled,
+		AuditAPIBanEnabled:             cfg.AuditAPIBanEnabled,
+		PromptRecordEnabled:            cfg.PromptRecordEnabled,
+		PromptRecordRetentionDays:      cfg.PromptRecordRetentionDays,
 	}
 }
 
@@ -3371,6 +3461,8 @@ type CyberPolicyRecordInput struct {
 	UpstreamStatus  int
 	UpstreamInTok   int
 	UpstreamOutTok  int
+	// Prompt 是触发命中的完整对话文本（见 ExtractFullPromptText），随命中日志保留。
+	Prompt PromptText
 }
 
 // RecordCyberPolicyEvent 把一次 cyber_policy 硬阻断写入风控中心日志、计入违规计数、
@@ -3427,9 +3519,10 @@ func (s *ContentModerationService) RecordCyberPolicyEvent(ctx context.Context, i
 		HighestScore:    1.0,
 		Error:           trimRunes(redactContentModerationSecrets(errBody), maxModerationExcerptRunes*4),
 		CreatedAt:       time.Now(),
+		PromptEvidence:  in.Prompt,
 	}
 	// 开关开时 cyber_policy 不参与封号计数：当次不判定（此处跳过），
-	// 历史行由 CountFlaggedByUserSince 的 excludeCyberPolicy 排除。
+	// 历史行由 CountFlaggedByUserSince 的 scope 排除。
 	autoBanned := false
 	if in.LogOnly {
 		log.Mode = ContentModerationModeCyberLogOnly

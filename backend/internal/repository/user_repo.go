@@ -316,7 +316,12 @@ func (r *userRepository) Update(ctx context.Context, userIn *service.User, field
 		updateOp = updateOp.SetRpmLimit(userIn.RPMLimit)
 	}
 	if fields.Status {
-		updateOp = updateOp.SetStatus(userIn.Status)
+		// 恢复启用时统一清空停用原因，避免之后的人工停用沿用旧的封禁提示。
+		disabledReason := userIn.DisabledReason
+		if userIn.Status == service.StatusActive {
+			disabledReason = ""
+		}
+		updateOp = updateOp.SetStatus(userIn.Status).SetDisabledReason(disabledReason)
 	}
 	if fields.RestrictPublicGroups {
 		updateOp = updateOp.SetRestrictPublicGroups(userIn.RestrictPublicGroups)

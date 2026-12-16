@@ -94,15 +94,12 @@ func (r *contentModerationTestRepo) ListLogs(ctx context.Context, filter Content
 	return nil, nil, nil
 }
 
-func (r *contentModerationTestRepo) CountFlaggedByUserSince(ctx context.Context, userID int64, since time.Time, excludeCyberPolicy bool) (int, error) {
+func (r *contentModerationTestRepo) CountFlaggedByUserSince(ctx context.Context, userID int64, since time.Time, scope ContentModerationBanScope) (int, error) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	count := 0
 	for _, log := range r.logs {
-		if log.UserID == nil || *log.UserID != userID || !log.Flagged || log.Action == ContentModerationActionHashBlock {
-			continue
-		}
-		if excludeCyberPolicy && log.Action == ContentModerationActionCyberPolicy {
+		if log.UserID == nil || *log.UserID != userID || !log.Flagged || !scope.includes(log.Action) {
 			continue
 		}
 		if log.CreatedAt.IsZero() || log.CreatedAt.Before(since) {
@@ -1544,7 +1541,90 @@ func TestContentModerationCheck_HashBlockLogsDoNotIncreaseNextViolationCount(t *
 	logs := requireContentModerationLogCount(t, repo, 2)
 	require.Equal(t, ContentModerationActionHashBlock, logs[0].Action)
 	require.Equal(t, ContentModerationActionBlock, logs[1].Action)
-	require.Equal(t, 1, logs[1].ViolationCount)
+	require.Zero(t, logs[1].ViolationCount, "审计接口命中不计入封号")
+
+	svc.RecordCyberPolicyEvent(context.Background(), CyberPolicyRecordInput{UserID: userID, Model: "gpt-5"})
+	logs = requireContentModerationLogCount(t, repo, 3)
+	require.Equal(t, 1, logs[2].ViolationCount, "hash_block 与审计接口的历史行不得累计")
+}
+
+// 关键词与审计接口等本地命中只拦截，不封禁；其历史行也不会让后续 cyber_policy 提前达到阈值。
+func TestContentModerationAutoBanOnlyCountsCyberPolicy(t *testing.T) {
+	for _, action := range []string{
+		ContentModerationActionKeywordBlock,
+		ContentModerationActionBlock,
+		ContentModerationActionAllow, // 观察模式下审计接口命中的 action
+	} {
+		t.Run(action, func(t *testing.T) {
+			cfg := defaultContentModerationConfig()
+			cfg.BanThreshold = 1
+			cfg.ViolationWindowHours = 24
+
+			userID := int64(1001)
+			repo := &contentModerationTestRepo{}
+			userRepo := &contentModerationTestUserRepo{user: &User{ID: userID, Role: RoleUser, Status: StatusActive}}
+			svc := NewContentModerationService(nil, repo, nil, nil, userRepo, nil, nil, nil)
+			t.Cleanup(svc.Stop)
+
+			local := newContentModerationFlaggedLog(userID)
+			local.Action = action
+			svc.persistContentModerationLog(context.Background(), cfg, local, "", false, true)
+			require.Equal(t, StatusActive, userRepo.user.Status)
+			require.Empty(t, userRepo.updated)
+
+			cfg.BanThreshold = 2
+			svc.persistContentModerationLog(context.Background(), cfg, newContentModerationFlaggedLog(userID), "", false, true)
+			require.Equal(t, StatusActive, userRepo.user.Status, "本地命中的历史行不得累计")
+
+			svc.persistContentModerationLog(context.Background(), cfg, newContentModerationFlaggedLog(userID), "", false, true)
+			require.Equal(t, StatusDisabled, userRepo.user.Status)
+			require.Equal(t, UserDisabledReasonCyberPolicy, userRepo.user.DisabledReason)
+
+			logs := requireContentModerationLogCount(t, repo, 3)
+			require.Zero(t, logs[0].ViolationCount)
+			require.False(t, logs[0].AutoBanned)
+			require.Equal(t, 1, logs[1].ViolationCount)
+			require.Equal(t, 2, logs[2].ViolationCount)
+		})
+	}
+}
+
+// 打开开关后，对应类别按次数参与封号，且不牵连另一类别。
+func TestContentModerationLocalHitBanSwitches(t *testing.T) {
+	tests := []struct {
+		name    string
+		enable  func(*ContentModerationConfig)
+		action  string
+		ignored string
+	}{
+		{"keyword", func(cfg *ContentModerationConfig) { cfg.KeywordBanEnabled = true }, ContentModerationActionKeywordBlock, ContentModerationActionBlock},
+		{"audit api block", func(cfg *ContentModerationConfig) { cfg.AuditAPIBanEnabled = true }, ContentModerationActionBlock, ContentModerationActionKeywordBlock},
+		{"audit api observe", func(cfg *ContentModerationConfig) { cfg.AuditAPIBanEnabled = true }, ContentModerationActionAllow, ContentModerationActionHashBlock},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			cfg := defaultContentModerationConfig()
+			cfg.BanThreshold = 2
+			tt.enable(cfg)
+			userID := int64(1001)
+			userRepo := &contentModerationTestUserRepo{user: &User{ID: userID, Role: RoleUser, Status: StatusActive}}
+			svc := NewContentModerationService(nil, &contentModerationTestRepo{}, nil, nil, userRepo, nil, nil, nil)
+			t.Cleanup(svc.Stop)
+
+			for _, action := range []string{tt.ignored, tt.ignored, tt.action} {
+				log := newContentModerationFlaggedLog(userID)
+				log.Action = action
+				svc.persistContentModerationLog(context.Background(), cfg, log, "", false, true)
+				require.Equal(t, StatusActive, userRepo.user.Status, action)
+			}
+			log := newContentModerationFlaggedLog(userID)
+			log.Action = tt.action
+			svc.persistContentModerationLog(context.Background(), cfg, log, "", false, true)
+			require.Equal(t, StatusDisabled, userRepo.user.Status)
+			require.Equal(t, UserDisabledReasonContentModeration, userRepo.user.DisabledReason)
+			require.Contains(t, userRepo.user.InactiveMessage(), "内容安全规则")
+		})
+	}
 }
 
 func TestContentModerationAutoBanSkipsAdminAccount(t *testing.T) {
@@ -1627,10 +1707,10 @@ func TestContentModerationAdminBelowBanThresholdRecordsViolationOnly(t *testing.
 func newContentModerationFlaggedLog(userID int64) *ContentModerationLog {
 	return &ContentModerationLog{
 		UserID:          &userID,
-		Action:          ContentModerationActionBlock,
+		Action:          ContentModerationActionCyberPolicy,
 		Flagged:         true,
-		HighestCategory: "sexual",
-		HighestScore:    0.9,
+		HighestCategory: "cyber_policy",
+		HighestScore:    1,
 		CreatedAt:       time.Now(),
 	}
 }

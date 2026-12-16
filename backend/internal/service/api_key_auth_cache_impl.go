@@ -14,7 +14,7 @@ import (
 	"github.com/dgraph-io/ristretto"
 )
 
-const apiKeyAuthSnapshotVersion = 28 // v28: group force_openai_ultrafast (OpenAI gateway reads it from ctx)
+const apiKeyAuthSnapshotVersion = 29 // v29: user disabled_reason (auth middleware reads it for the ban message)
 
 type apiKeyAuthCacheConfig struct {
 	l1Size        int
@@ -353,6 +353,7 @@ func (s *APIKeyService) snapshotFromAPIKey(ctx context.Context, apiKey *APIKey) 
 		User: APIKeyAuthUserSnapshot{
 			ID:                         apiKey.User.ID,
 			Status:                     apiKey.User.Status,
+			DisabledReason:             apiKey.User.DisabledReason,
 			Role:                       apiKey.User.Role,
 			Balance:                    apiKey.User.Balance,
 			Concurrency:                apiKey.User.Concurrency,
@@ -466,6 +467,7 @@ func (s *APIKeyService) snapshotToAPIKey(key string, snapshot *APIKeyAuthSnapsho
 		User: &User{
 			ID:                          snapshot.User.ID,
 			Status:                      snapshot.User.Status,
+			DisabledReason:              snapshot.User.DisabledReason,
 			Role:                        snapshot.User.Role,
 			Balance:                     snapshot.User.Balance,
 			Concurrency:                 snapshot.User.Concurrency,

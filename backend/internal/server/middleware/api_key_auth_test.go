@@ -1874,3 +1874,45 @@ func (r *stubUserSubscriptionRepo) IncrementUsage(ctx context.Context, id int64,
 func (r *stubUserSubscriptionRepo) BatchUpdateExpiredStatus(ctx context.Context) (int64, error) {
 	return 0, errors.New("not implemented")
 }
+
+func TestAPIKeyAuthInactiveUserMessage(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+
+	for _, tt := range []struct {
+		name, reason, want string
+	}{
+		{name: "manually disabled", want: "User account is not active"},
+		{name: "banned by cyber policy", reason: service.UserDisabledReasonCyberPolicy, want: "您的账号因触发网络安全策略（cyber_policy）已被封禁"},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			lookups := 0
+			repo := &stubApiKeyRepo{getByKey: func(_ context.Context, key string) (*service.APIKey, error) {
+				lookups++
+				return &service.APIKey{ID: 1, UserID: 7, Key: key, Status: service.StatusActive, User: &service.User{
+					ID: 7, Role: service.RoleUser, Status: service.StatusDisabled, DisabledReason: tt.reason,
+				}}, nil
+			}}
+			// 开启 L1 认证缓存，覆盖快照往返后仍能取到停用原因。
+			cfg := &config.Config{RunMode: config.RunModeStandard}
+			cfg.APIKeyAuth.L1Size = 100
+			cfg.APIKeyAuth.L1TTLSeconds = 60
+			svc := service.NewAPIKeyService(repo, nil, nil, nil, nil, nil, cfg)
+
+			router := gin.New()
+			router.GET("/v1/t", gin.HandlerFunc(NewAPIKeyAuthMiddleware(svc, nil, cfg)))
+			router.GET("/v1beta/t", APIKeyAuthWithSubscriptionGoogle(svc, nil, cfg))
+
+			for _, path := range []string{"/v1/t", "/v1beta/t", "/v1/t", "/v1beta/t"} {
+				w := httptest.NewRecorder()
+				req := httptest.NewRequest(http.MethodGet, path, nil)
+				req.Header.Set("x-goog-api-key", "test-key")
+				router.ServeHTTP(w, req)
+				require.Equal(t, http.StatusUnauthorized, w.Code, path)
+				require.Contains(t, w.Body.String(), tt.want, path)
+				// ristretto 异步写入，等待落盘后下一次请求才稳定命中缓存。
+				time.Sleep(20 * time.Millisecond)
+			}
+			require.Equal(t, 1, lookups, "后续请求应命中认证缓存")
+		})
+	}
+}

@@ -76,6 +76,8 @@ func runSecurityAudit(c *gin.Context, reqLog *zap.Logger, coordinator *securitya
 		}
 	}
 	legacyInput := buildContentModerationInput(c, apiKey, subject, protocol, model, body)
+	// 必须先于任何拦截判定，被拦截的请求同样需要留下输入记录。
+	legacy.RecordUserPrompt(c.Request.Context(), legacyInput)
 	if strings.TrimSpace(stage) == "subsequent_turn" {
 		legacyInput.AccountID = boundAccountIDFromGinContext(c)
 	}

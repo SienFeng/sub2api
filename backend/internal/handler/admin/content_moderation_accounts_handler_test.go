@@ -139,3 +139,33 @@ func TestContentModerationHandler_ExcludedAccountsConfigAndSearch(t *testing.T) 
 	require.Equal(t, "Claude-OAuth-A", resp.Data.ExcludedAccounts[0].Name)
 	require.Equal(t, "OpenAI-Key-B", resp.Data.ExcludedAccounts[1].Name)
 }
+
+// handler 漏透传字段会让后台开关静默失效，因此逐字段走 HTTP 往返。
+func TestContentModerationHandler_BanAndPromptRecordConfigRoundTrip(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	svc := service.NewContentModerationService(&moderationAccountsHandlerSettingRepo{values: map[string]string{}},
+		&moderationAccountsHandlerStubRepo{}, nil, nil, nil, nil, nil, nil)
+	t.Cleanup(svc.Stop)
+	router := gin.New()
+	router.PUT("/config", NewContentModerationHandler(svc).UpdateConfig)
+
+	put := func(body string) *httptest.ResponseRecorder {
+		rec := httptest.NewRecorder()
+		req := httptest.NewRequest(http.MethodPut, "/config", bytes.NewReader([]byte(body)))
+		req.Header.Set("Content-Type", "application/json")
+		router.ServeHTTP(rec, req)
+		return rec
+	}
+	rec := put(`{"keyword_ban_enabled":true,"audit_api_ban_enabled":true,"prompt_record_enabled":true,"prompt_record_retention_days":15}`)
+	require.Equal(t, http.StatusOK, rec.Code)
+	var resp struct {
+		Data service.ContentModerationConfigView `json:"data"`
+	}
+	require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &resp))
+	require.True(t, resp.Data.KeywordBanEnabled)
+	require.True(t, resp.Data.AuditAPIBanEnabled)
+	require.True(t, resp.Data.PromptRecordEnabled)
+	require.Equal(t, 15, resp.Data.PromptRecordRetentionDays)
+
+	require.Equal(t, http.StatusBadRequest, put(`{"prompt_record_retention_days":0}`).Code)
+}

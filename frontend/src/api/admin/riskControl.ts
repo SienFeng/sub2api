@@ -67,6 +67,10 @@ export interface ContentModerationConfig {
   keyword_blocking_mode: KeywordBlockingMode
   model_filter: ContentModerationModelFilter
   cyber_policy_exclude_from_ban_count: boolean
+  keyword_ban_enabled: boolean
+  audit_api_ban_enabled: boolean
+  prompt_record_enabled: boolean
+  prompt_record_retention_days: number
 }
 
 export type ContentModerationAPIKeyStatusValue = 'unknown' | 'ok' | 'error' | 'frozen'
@@ -153,6 +157,10 @@ export interface UpdateContentModerationConfig {
   keyword_blocking_mode?: KeywordBlockingMode
   model_filter?: ContentModerationModelFilter
   cyber_policy_exclude_from_ban_count?: boolean
+  keyword_ban_enabled?: boolean
+  audit_api_ban_enabled?: boolean
+  prompt_record_enabled?: boolean
+  prompt_record_retention_days?: number
 }
 
 export interface ContentModerationRuntimeStatus {
@@ -186,6 +194,58 @@ export interface ContentModerationRuntimeStatus {
   last_cleanup_at?: string
   last_cleanup_deleted_hit: number
   last_cleanup_deleted_non_hit: number
+  prompt_record: UserPromptRecordStatus
+}
+
+export interface UserPromptRecordStatus {
+  written: number
+  dropped: number
+  errors: number
+  last_cleanup_at?: string
+  last_cleanup_deleted: number
+}
+
+export interface UserPromptRecord {
+  id: number
+  user_id: number
+  user_email: string
+  api_key_id: number
+  api_key_name: string
+  group_name: string
+  endpoint: string
+  provider: string
+  model: string
+  request_id: string
+  record_date: string
+  /** 仅详情接口返回 */
+  content?: string
+  content_bytes: number
+  truncated: boolean
+  preview: string
+  hit_count: number
+  created_at: string
+  last_seen_at: string
+}
+
+export interface ListUserPromptRecordsParams {
+  page?: number
+  page_size?: number
+  search?: string
+  date_from?: string
+  date_to?: string
+}
+
+export interface UserPromptRecordsResponse {
+  items: UserPromptRecord[]
+  total: number
+  page: number
+  page_size: number
+  pages: number
+}
+
+export interface ContentModerationLogPrompt {
+  content: string
+  truncated: boolean
 }
 
 export interface ContentModerationAPIKeyLoad {
@@ -232,6 +292,7 @@ export interface ContentModerationLog {
   user_status: string
   queue_delay_ms: number | null
   created_at: string
+  has_prompt_evidence?: boolean
 }
 
 export type UpdateModerationEngineConfig = Pick<UpdateContentModerationConfig,
@@ -269,6 +330,21 @@ export interface DeleteFlaggedHashResponse {
 
 export interface ClearFlaggedHashesResponse {
   deleted: number
+}
+
+export async function listPromptRecords(params: ListUserPromptRecordsParams = {}): Promise<UserPromptRecordsResponse> {
+  const { data } = await apiClient.get<UserPromptRecordsResponse>('/admin/risk-control/prompt-records', { params })
+  return data
+}
+
+export async function getPromptRecord(id: number): Promise<UserPromptRecord> {
+  const { data } = await apiClient.get<UserPromptRecord>(`/admin/risk-control/prompt-records/${id}`)
+  return data
+}
+
+export async function getLogPrompt(id: number): Promise<ContentModerationLogPrompt> {
+  const { data } = await apiClient.get<ContentModerationLogPrompt>(`/admin/risk-control/logs/${id}/prompt`)
+  return data
 }
 
 export async function getConfig(): Promise<ContentModerationConfig> {
@@ -347,6 +423,9 @@ export const riskControlAPI = {
   getStatus,
   testAPIKeys,
   listLogs,
+  getLogPrompt,
+  listPromptRecords,
+  getPromptRecord,
   unbanUser,
   deleteFlaggedHash,
   clearFlaggedHashes,

@@ -6,6 +6,20 @@ import (
 	"golang.org/x/crypto/bcrypt"
 )
 
+// UserDisabledReasonCyberPolicy 表示用户因上游 cyber_policy 命中被风控自动封禁。
+const UserDisabledReasonCyberPolicy = "cyber_policy"
+
+// UserDisabledReasonContentModeration 表示用户因本站内容审计（关键词或审计接口）命中被自动封禁。
+const UserDisabledReasonContentModeration = "content_moderation"
+
+const (
+	userInactiveMessage          = "User account is not active"
+	userBannedCyberPolicyMessage = "您的账号因触发网络安全策略（cyber_policy）已被封禁，如有疑问请联系管理员。" +
+		" / Your account has been banned for violating the cybersecurity policy. Please contact the administrator."
+	userBannedContentModerationMessage = "您的账号因多次触发内容安全规则已被封禁，如有疑问请联系管理员。" +
+		" / Your account has been banned for repeatedly violating the content policy. Please contact the administrator."
+)
+
 type User struct {
 	ID             int64
 	Email          string
@@ -22,6 +36,9 @@ type User struct {
 	FrozenBalance  float64
 	Concurrency    int
 	Status         string
+	// DisabledReason 记录系统自动停用的原因（见 UserDisabledReason*）；
+	// 启用中或人工停用时为空。仅随 Status 一起写入，恢复启用时由仓储清空。
+	DisabledReason string
 	AllowedGroups  []int64
 	// RestrictPublicGroups narrows the public groups this user may bind to the
 	// ones listed in AllowedGroups. False keeps the default, where every public
@@ -77,6 +94,18 @@ func (u *User) IsAdmin() bool {
 
 func (u *User) IsActive() bool {
 	return u.Status == StatusActive
+}
+
+// InactiveMessage 返回停用用户请求 API 时的提示；仅风控封禁给出具体原因。
+func (u *User) InactiveMessage() string {
+	switch u.DisabledReason {
+	case UserDisabledReasonCyberPolicy:
+		return userBannedCyberPolicyMessage
+	case UserDisabledReasonContentModeration:
+		return userBannedContentModerationMessage
+	default:
+		return userInactiveMessage
+	}
 }
 
 // CanBindGroup checks whether a user can bind to a given group.

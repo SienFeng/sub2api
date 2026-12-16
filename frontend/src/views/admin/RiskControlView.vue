@@ -948,6 +948,20 @@
                 </div>
                 <Toggle v-model="configForm.cyber_policy_exclude_from_ban_count" />
               </div>
+              <div class="flex items-center justify-between gap-4 rounded-lg border border-gray-100 p-4 dark:border-dark-700">
+                <div>
+                  <p class="text-sm font-medium text-gray-900 dark:text-white">{{ t('admin.riskControl.keywordBan') }}</p>
+                  <p class="mt-1 text-xs text-gray-500 dark:text-gray-400">{{ t('admin.riskControl.keywordBanHint') }}</p>
+                </div>
+                <Toggle v-model="configForm.keyword_ban_enabled" :aria-label="t('admin.riskControl.keywordBan')" data-test="keyword_ban_enabled" />
+              </div>
+              <div class="flex items-center justify-between gap-4 rounded-lg border border-gray-100 p-4 dark:border-dark-700">
+                <div>
+                  <p class="text-sm font-medium text-gray-900 dark:text-white">{{ t('admin.riskControl.auditApiBan') }}</p>
+                  <p class="mt-1 text-xs text-gray-500 dark:text-gray-400">{{ t('admin.riskControl.auditApiBanHint') }}</p>
+                </div>
+                <Toggle v-model="configForm.audit_api_ban_enabled" :aria-label="t('admin.riskControl.auditApiBan')" data-test="audit_api_ban_enabled" />
+              </div>
               <div>
                 <label class="input-label">{{ t('admin.riskControl.banThreshold') }}</label>
                 <input v-model.number="configForm.ban_threshold" type="number" min="1" max="1000" class="input" />
@@ -1168,6 +1182,15 @@
             </div>
             <pre class="mt-4 max-h-[420px] overflow-auto whitespace-pre-wrap break-words rounded-lg bg-gray-950 p-4 text-sm leading-6 text-gray-100 shadow-inner dark:bg-black/50">{{ inputDetailText }}</pre>
           </div>
+
+          <div v-if="inputDetailRow.has_prompt_evidence" class="rounded-xl border border-gray-100 bg-white p-4 shadow-sm dark:border-dark-700 dark:bg-dark-800" data-test="prompt-evidence">
+            <p class="text-sm font-semibold text-gray-900 dark:text-white">{{ t('admin.riskControl.promptEvidence') }}</p>
+            <p class="mt-1 text-xs text-gray-500 dark:text-gray-400">{{ t('admin.riskControl.promptEvidenceHint') }}</p>
+            <p v-if="promptEvidence?.truncated" role="status" class="mt-2 text-xs text-amber-700 dark:text-amber-300">{{ t('admin.riskControl.promptEvidenceTruncated') }}</p>
+            <p v-if="promptEvidenceError" role="alert" class="mt-4 text-sm text-red-600 dark:text-red-300">{{ promptEvidenceError }}</p>
+            <p v-else-if="!promptEvidence" class="mt-4 text-sm text-gray-500 dark:text-gray-400" aria-busy="true">{{ t('common.loading') }}</p>
+            <pre v-else tabindex="0" class="mt-4 max-h-[420px] overflow-auto whitespace-pre-wrap break-words rounded-lg bg-gray-950 p-4 text-sm leading-6 text-gray-100 shadow-inner dark:bg-black/50">{{ promptEvidence.content }}</pre>
+          </div>
         </div>
 
         <template #footer>
@@ -1199,6 +1222,7 @@ import type {
   ContentModerationConfig,
   ContentModerationExcludedAccount,
   ContentModerationLog,
+  ContentModerationLogPrompt,
   ContentModerationModelFilter,
   ContentModerationModelFilterType,
   ContentModerationRuntimeStatus,
@@ -1287,6 +1311,8 @@ const moderationTestPrompt = ref('')
 const moderationTestImages = ref<string[]>([])
 const moderationTestResult = ref<ContentModerationTestAuditResult | null>(null)
 const inputDetailRow = ref<ContentModerationLog | null>(null)
+const promptEvidence = ref<ContentModerationLogPrompt | null>(null)
+const promptEvidenceError = ref('')
 const savedEngine = ref<ModerationEngine>('openai')
 const engineOptions: SelectOption[] = [{ value: 'openai', label: 'OpenAI' }, { value: 'typesafe', label: 'TypeSafe AI' }]
 const engineLabel = (engine: ModerationEngine) => engine === 'typesafe' ? 'TypeSafe AI' : 'OpenAI'
@@ -1321,6 +1347,8 @@ const configForm = reactive({
   email_on_hit: true,
   auto_ban_enabled: true,
   cyber_policy_exclude_from_ban_count: false,
+  keyword_ban_enabled: false,
+  audit_api_ban_enabled: false,
   ban_threshold: 10,
   violation_window_hours: 720,
   hit_retention_days: 180,
@@ -1863,6 +1891,8 @@ function applyConfig(config: ContentModerationConfig) {
   configForm.email_on_hit = config.email_on_hit ?? true
   configForm.auto_ban_enabled = config.auto_ban_enabled ?? true
   configForm.cyber_policy_exclude_from_ban_count = config.cyber_policy_exclude_from_ban_count ?? false
+  configForm.keyword_ban_enabled = config.keyword_ban_enabled ?? false
+  configForm.audit_api_ban_enabled = config.audit_api_ban_enabled ?? false
   configForm.ban_threshold = config.ban_threshold || 10
   configForm.violation_window_hours = config.violation_window_hours || 720
   configForm.hit_retention_days = config.hit_retention_days || 180
@@ -1958,6 +1988,8 @@ async function saveConfig() {
       email_on_hit: configForm.email_on_hit,
       auto_ban_enabled: configForm.auto_ban_enabled,
       cyber_policy_exclude_from_ban_count: configForm.cyber_policy_exclude_from_ban_count,
+      keyword_ban_enabled: configForm.keyword_ban_enabled,
+      audit_api_ban_enabled: configForm.audit_api_ban_enabled,
       ban_threshold: Number(configForm.ban_threshold) || 10,
       violation_window_hours: Number(configForm.violation_window_hours) || 720,
       hit_retention_days: Number(configForm.hit_retention_days) || 180,
@@ -2030,8 +2062,19 @@ function inputSummaryText(row: ContentModerationLog): string {
   return row.input_excerpt || row.error || '-'
 }
 
-function openInputDetail(row: ContentModerationLog) {
+async function openInputDetail(row: ContentModerationLog) {
   inputDetailRow.value = row
+  promptEvidence.value = null
+  promptEvidenceError.value = ''
+  if (!row.has_prompt_evidence) return
+  try {
+    const prompt = await adminAPI.riskControl.getLogPrompt(row.id)
+    if (inputDetailRow.value?.id === row.id) promptEvidence.value = prompt
+  } catch (error) {
+    if (inputDetailRow.value?.id === row.id) {
+      promptEvidenceError.value = extractApiErrorMessage(error, t('admin.riskControl.promptEvidenceFailed'))
+    }
+  }
 }
 
 function closeInputDetail() {

@@ -17,7 +17,7 @@ func TestContentModerationRepositoryEngineMetaInsert(t *testing.T) {
 	for _, meta := range []*service.ContentModerationEngineMeta{nil, {Engine: "typesafe", Model: "jev-fixed", RulesVersion: "rules-v1", SkippedImages: 1}} {
 		db, mock, err := sqlmock.New()
 		require.NoError(t, err)
-		args := make([]driver.Value, 26)
+		args := make([]driver.Value, 28)
 		for i := range args {
 			args[i] = sqlmock.AnyArg()
 		}
@@ -40,12 +40,13 @@ func TestContentModerationRepositoryEngineMetaRead(t *testing.T) {
 		db, mock, err := sqlmock.New()
 		require.NoError(t, err)
 		mock.ExpectQuery("SELECT COUNT").WillReturnRows(sqlmock.NewRows([]string{"count"}).AddRow(1))
-		columns := []string{"id", "request_id", "user_id", "user_email", "api_key_id", "api_key_name", "group_id", "group_name", "endpoint", "provider", "model", "mode", "action", "flagged", "highest_category", "highest_score", "category_scores", "threshold_snapshot", "input_excerpt", "upstream_latency_ms", "error", "violation_count", "auto_banned", "email_sent", "status", "queue_delay_ms", "matched_keyword", "created_at", "engine_meta"}
-		mock.ExpectQuery("SELECT[\\s\\S]*l.engine_meta").WillReturnRows(sqlmock.NewRows(columns).AddRow(1, "req", nil, "", nil, "", nil, "", "/v1/responses", "business", "gpt-model", "observe", "allow", false, "sexual", 0.1, `{"sexual":0.1}`, `{"sexual":0.8}`, "sample", 10, "", 0, false, false, "active", nil, "", time.Now(), meta))
+		columns := []string{"id", "request_id", "user_id", "user_email", "api_key_id", "api_key_name", "group_id", "group_name", "endpoint", "provider", "model", "mode", "action", "flagged", "highest_category", "highest_score", "category_scores", "threshold_snapshot", "input_excerpt", "upstream_latency_ms", "error", "violation_count", "auto_banned", "email_sent", "status", "queue_delay_ms", "matched_keyword", "created_at", "engine_meta", "has_prompt_evidence"}
+		mock.ExpectQuery("SELECT[\\s\\S]*l.engine_meta").WillReturnRows(sqlmock.NewRows(columns).AddRow(1, "req", nil, "", nil, "", nil, "", "/v1/responses", "business", "gpt-model", "observe", "allow", false, "sexual", 0.1, `{"sexual":0.1}`, `{"sexual":0.8}`, "sample", 10, "", 0, false, false, "active", nil, "", time.Now(), meta, true))
 		logs, _, err := NewContentModerationRepository(db).ListLogs(context.Background(), service.ContentModerationLogFilter{})
 		require.NoError(t, err)
 		require.Len(t, logs, 1)
 		require.Equal(t, "gpt-model", logs[0].Model)
+		require.True(t, logs[0].HasPromptEvidence)
 		if meta == nil {
 			require.Nil(t, logs[0].EngineMeta)
 		} else {
@@ -76,42 +77,6 @@ func TestBuildContentModerationLogWhere_ErrorExcludesImageSafetyEvidence(t *test
 	require.Contains(t, sql, "l.action <> '"+service.ContentModerationActionImageSafety+"'")
 }
 
-func TestContentModerationRepositoryCountFlaggedByUserSince_ExcludesHashBlock(t *testing.T) {
-	db, mock, err := sqlmock.New()
-	require.NoError(t, err)
-	defer func() { _ = db.Close() }()
-
-	repo := NewContentModerationRepository(db)
-	since := time.Now().Add(-time.Hour)
-	mock.ExpectQuery(regexp.QuoteMeta("AND action <> 'hash_block'")).
-		WithArgs(int64(1001), since, false).
-		WillReturnRows(sqlmock.NewRows([]string{"count"}).AddRow(2))
-
-	count, err := repo.CountFlaggedByUserSince(context.Background(), 1001, since, false)
-
-	require.NoError(t, err)
-	require.Equal(t, 2, count)
-	require.NoError(t, mock.ExpectationsWereMet())
-}
-
-func TestContentModerationRepositoryCountFlaggedByUserSince_ExcludesCyberPolicyWhenRequested(t *testing.T) {
-	db, mock, err := sqlmock.New()
-	require.NoError(t, err)
-	defer func() { _ = db.Close() }()
-
-	repo := NewContentModerationRepository(db)
-	since := time.Now().Add(-time.Hour)
-	mock.ExpectQuery(regexp.QuoteMeta("AND ($3::bool IS FALSE OR action <> 'cyber_policy')")).
-		WithArgs(int64(1001), since, true).
-		WillReturnRows(sqlmock.NewRows([]string{"count"}).AddRow(3))
-
-	count, err := repo.CountFlaggedByUserSince(context.Background(), 1001, since, true)
-
-	require.NoError(t, err)
-	require.Equal(t, 3, count)
-	require.NoError(t, mock.ExpectationsWereMet())
-}
-
 func TestContentModerationRepositoryCountFlaggedByUserSince_ExcludesCyberLogOnly(t *testing.T) {
 	db, mock, err := sqlmock.New()
 	require.NoError(t, err)
@@ -119,10 +84,47 @@ func TestContentModerationRepositoryCountFlaggedByUserSince_ExcludesCyberLogOnly
 	repo := NewContentModerationRepository(db)
 	since := time.Now().Add(-time.Hour)
 	mock.ExpectQuery(regexp.QuoteMeta("AND mode <> 'cyber_log_only'\n  AND mode <> 'risk_control_log_only'")).
-		WithArgs(int64(12), since, false).
+		WithArgs(int64(12), since, true, false, false).
 		WillReturnRows(sqlmock.NewRows([]string{"count"}).AddRow(0))
-	count, err := repo.CountFlaggedByUserSince(context.Background(), 12, since, false)
+	count, err := repo.CountFlaggedByUserSince(context.Background(), 12, since, service.ContentModerationBanScope{CyberPolicy: true})
 	require.NoError(t, err)
 	require.Zero(t, count)
 	require.NoError(t, mock.ExpectationsWereMet())
+}
+
+func TestContentModerationRepositoryCountFlaggedByUserSince_AppliesBanScope(t *testing.T) {
+	for _, scope := range []service.ContentModerationBanScope{
+		{CyberPolicy: true},
+		{KeywordBlock: true},
+		{CyberPolicy: true, AuditAPI: true},
+	} {
+		db, mock, err := sqlmock.New()
+		require.NoError(t, err)
+		since := time.Now().Add(-time.Hour)
+		mock.ExpectQuery(regexp.QuoteMeta(`AND (($3::bool AND action = 'cyber_policy')
+    OR ($4::bool AND action = 'keyword_block')
+    OR ($5::bool AND action IN ('block', 'allow')))`)).
+			WithArgs(int64(1001), since, scope.CyberPolicy, scope.KeywordBlock, scope.AuditAPI).
+			WillReturnRows(sqlmock.NewRows([]string{"count"}).AddRow(2))
+		count, err := NewContentModerationRepository(db).CountFlaggedByUserSince(context.Background(), 1001, since, scope)
+		require.NoError(t, err)
+		require.Equal(t, 2, count)
+		require.NoError(t, mock.ExpectationsWereMet())
+		_ = db.Close()
+	}
+}
+
+func TestPromptTextCompressionRoundTrip(t *testing.T) {
+	empty, err := compressPromptText("")
+	require.NoError(t, err)
+	require.Nil(t, empty, "空文本写入 NULL")
+	text := strings.Repeat("第一行\n  缩进 <system-reminder>\x00", 5000)
+	data, err := compressPromptText(text)
+	require.NoError(t, err)
+	raw, ok := data.([]byte)
+	require.True(t, ok)
+	require.Less(t, len(raw), len(text)/10)
+	got, err := decompressPromptText(raw)
+	require.NoError(t, err)
+	require.Equal(t, text, got)
 }

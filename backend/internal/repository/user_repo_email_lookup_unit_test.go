@@ -225,3 +225,41 @@ func TestUserRepositoryCreateSerializesNormalizedEmailConflictsUnderConcurrency(
 	require.NoError(t, err)
 	require.Equal(t, 1, count)
 }
+
+func TestUserRepositoryUpdateStatusMaintainsDisabledReason(t *testing.T) {
+	repo, client := newUserEntRepo(t)
+	ctx := context.Background()
+	created := client.User.Create().SetEmail("ban@example.com").SetPasswordHash("hash").SaveX(ctx)
+	_, err := client.APIKey.Create().SetUserID(created.ID).SetKey("sk-ban").SetName("ban").Save(ctx)
+	require.NoError(t, err)
+	apiKeyRepo := &apiKeyRepository{client: client}
+	// 停用用户会同时吊销 MCP 授权；该表由 SQL 迁移创建，不在 ent schema 中。
+	_, err = client.ExecContext(ctx, `CREATE TABLE mcp_oauth_grants (id INTEGER PRIMARY KEY, user_id INTEGER, scope TEXT, scopes TEXT, revoked_at TIMESTAMP)`)
+	require.NoError(t, err)
+
+	setStatus := func(status, reason string) {
+		t.Helper()
+		user, err := repo.GetByID(ctx, created.ID)
+		require.NoError(t, err)
+		user.Status = status
+		if reason != "" {
+			user.DisabledReason = reason
+		}
+		require.NoError(t, repo.Update(ctx, user, service.UserUpdateFields{Status: true}))
+	}
+	reason := func() string {
+		t.Helper()
+		key, err := apiKeyRepo.GetByKeyForAuth(ctx, "sk-ban")
+		require.NoError(t, err)
+		return key.User.DisabledReason
+	}
+
+	setStatus(service.StatusDisabled, service.UserDisabledReasonCyberPolicy)
+	require.Equal(t, service.UserDisabledReasonCyberPolicy, reason())
+
+	setStatus(service.StatusActive, "")
+	require.Empty(t, reason(), "恢复启用必须清空停用原因")
+
+	setStatus(service.StatusDisabled, "")
+	require.Empty(t, reason(), "人工停用不得沿用旧的封禁原因")
+}

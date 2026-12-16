@@ -57,6 +57,10 @@ func (User) Fields() []ent.Field {
 		field.String("status").
 			MaxLen(20).
 			Default(domain.StatusActive),
+		// 系统自动停用的原因（如 cyber_policy）；启用中或人工停用时为空。
+		field.String("disabled_reason").
+			MaxLen(50).
+			Default(""),
 
 		// Optional profile fields (added later; default '' in DB migration)
 		field.String("username").

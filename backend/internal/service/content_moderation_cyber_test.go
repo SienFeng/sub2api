@@ -49,7 +49,7 @@ func (r *cyberOrderingTestRepo) ListLogs(ctx context.Context, filter ContentMode
 	return nil, nil, nil
 }
 
-func (r *cyberOrderingTestRepo) CountFlaggedByUserSince(ctx context.Context, userID int64, since time.Time, excludeCyberPolicy bool) (int, error) {
+func (r *cyberOrderingTestRepo) CountFlaggedByUserSince(ctx context.Context, userID int64, since time.Time, scope ContentModerationBanScope) (int, error) {
 	return 0, nil
 }
 
@@ -174,7 +174,7 @@ func TestRecordCyberPolicyEvent_RespectsContentModerationScope(t *testing.T) {
 		config     string
 		groupID    *int64
 		model      string
-		wantCalls  []bool
+		wantCalls  []ContentModerationBanScope
 		wantLogs   int
 		wantBanned bool
 	}{
@@ -204,7 +204,7 @@ func TestRecordCyberPolicyEvent_RespectsContentModerationScope(t *testing.T) {
 			config:     `{"enabled":false,"mode":"off","sample_rate":0,"all_groups":false,"group_ids":[7],"model_filter":{"type":"include","models":["gpt-5"]},"ban_threshold":1}`,
 			groupID:    &groupID,
 			model:      "gpt-5",
-			wantCalls:  []bool{false},
+			wantCalls:  []ContentModerationBanScope{{CyberPolicy: true}},
 			wantLogs:   1,
 			wantBanned: true,
 		},
@@ -358,29 +358,29 @@ func TestRecordCyberPolicyEvent_CreateLogBeforeEmail(t *testing.T) {
 }
 
 // banCountArgsTestRepo 在 contentModerationTestRepo 基础上记录
-// CountFlaggedByUserSince 收到的 excludeCyberPolicy 参数，供透传断言。
+// CountFlaggedByUserSince 收到的 scope 参数，供透传断言。
 type banCountArgsTestRepo struct {
 	contentModerationTestRepo
 	argsMu     sync.Mutex
-	countCalls []bool
+	countCalls []ContentModerationBanScope
 }
 
-func (r *banCountArgsTestRepo) CountFlaggedByUserSince(ctx context.Context, userID int64, since time.Time, excludeCyberPolicy bool) (int, error) {
+func (r *banCountArgsTestRepo) CountFlaggedByUserSince(ctx context.Context, userID int64, since time.Time, scope ContentModerationBanScope) (int, error) {
 	r.argsMu.Lock()
-	r.countCalls = append(r.countCalls, excludeCyberPolicy)
+	r.countCalls = append(r.countCalls, scope)
 	r.argsMu.Unlock()
-	return r.contentModerationTestRepo.CountFlaggedByUserSince(ctx, userID, since, excludeCyberPolicy)
+	return r.contentModerationTestRepo.CountFlaggedByUserSince(ctx, userID, since, scope)
 }
 
-func (r *banCountArgsTestRepo) snapshotCountCalls() []bool {
+func (r *banCountArgsTestRepo) snapshotCountCalls() []ContentModerationBanScope {
 	r.argsMu.Lock()
 	defer r.argsMu.Unlock()
-	out := make([]bool, len(r.countCalls))
+	out := make([]ContentModerationBanScope, len(r.countCalls))
 	copy(out, r.countCalls)
 	return out
 }
 
-func TestApplyFlaggedAccountSideEffects_PassesExcludeCyberFlag(t *testing.T) {
+func TestApplyFlaggedAccountSideEffects_PassesBanScope(t *testing.T) {
 	repo := &banCountArgsTestRepo{}
 	svc := NewContentModerationService(
 		&contentModerationTestSettingRepo{values: map[string]string{}},
@@ -391,13 +391,18 @@ func TestApplyFlaggedAccountSideEffects_PassesExcludeCyberFlag(t *testing.T) {
 
 	cfgExclude := defaultContentModerationConfig()
 	cfgExclude.CyberPolicyExcludeFromBanCount = true
-	svc.applyFlaggedAccountSideEffects(context.Background(), cfgExclude, &ContentModerationLog{Flagged: true, UserID: &userID})
+	svc.applyFlaggedAccountSideEffects(context.Background(), cfgExclude, &ContentModerationLog{Action: ContentModerationActionCyberPolicy, Flagged: true, UserID: &userID})
 
 	cfgDefault := defaultContentModerationConfig() // 默认 false
-	svc.applyFlaggedAccountSideEffects(context.Background(), cfgDefault, &ContentModerationLog{Flagged: true, UserID: &userID})
+	svc.applyFlaggedAccountSideEffects(context.Background(), cfgDefault, &ContentModerationLog{Action: ContentModerationActionCyberPolicy, Flagged: true, UserID: &userID})
 
-	require.Equal(t, []bool{true, false}, repo.snapshotCountCalls(),
-		"applyFlaggedAccountSideEffects 必须把 cfg.CyberPolicyExcludeFromBanCount 透传给 COUNT 查询")
+	cfgKeyword := defaultContentModerationConfig()
+	cfgKeyword.CyberPolicyExcludeFromBanCount = true
+	cfgKeyword.KeywordBanEnabled = true
+	svc.applyFlaggedAccountSideEffects(context.Background(), cfgKeyword, &ContentModerationLog{Action: ContentModerationActionKeywordBlock, Flagged: true, UserID: &userID})
+
+	require.Equal(t, []ContentModerationBanScope{{CyberPolicy: true}, {KeywordBlock: true}}, repo.snapshotCountCalls(),
+		"排除 cyber 时不查询；其余情况 COUNT 查询必须收到与配置一致的类别范围")
 }
 
 func TestRecordCyberPolicyEvent_ExcludeFromBanCount_SkipsBanJudgment(t *testing.T) {
@@ -448,7 +453,7 @@ func TestRecordCyberPolicyEvent_DefaultCountsTowardBan(t *testing.T) {
 		UpstreamStatus:  400,
 	})
 
-	require.Equal(t, []bool{false}, repo.snapshotCountCalls(),
+	require.Equal(t, []ContentModerationBanScope{{CyberPolicy: true}}, repo.snapshotCountCalls(),
 		"默认配置必须执行计数查询且不排除 cyber 行")
 	logs := repo.snapshotLogs()
 	require.Len(t, logs, 1)
