@@ -4,6 +4,7 @@ import {
   createScheduleRule,
   endsNextDay,
   readConcurrencySchedule,
+  uncoveredPeriods,
   validateConcurrencySchedule,
   type ScheduleForm
 } from '../accountConcurrencySchedule'
@@ -72,6 +73,43 @@ describe('accountConcurrencySchedule', () => {
     // 开始当天的部分仍检查重叠。
     const clash = createScheduleRule({ days: [1], start: '22:00', end: '07:00' })
     expect(validateConcurrencySchedule(form({ rules: [parsed.rules[0], clash] }), 2).rules[1]).toBe('overlap')
+  })
+
+  describe('列出未覆盖的时间', () => {
+    const workdays = [1, 2, 3, 4, 5]
+    const uncovered = (...rules: Parameters<typeof createScheduleRule>[0][]) =>
+      uncoveredPeriods(form({ rules: rules.map(createScheduleRule) }))
+    const day = { days: workdays, start: '07:00', end: '23:00' }
+    const night = { days: workdays, start: '23:00', end: '07:00' }
+    const weekend = { days: [6, 0], allDay: true }
+
+    it('工作日跨夜加周末全天，只漏周一凌晨', () => {
+      expect(uncovered(day, night, weekend)).toEqual([{ days: [1], start: '00:00', end: '07:00', endDayOffset: 0 }])
+    })
+
+    it('补上周一凌晨，或夜间拆成两段时已覆盖全周', () => {
+      expect(uncovered(day, night, weekend, { days: [1], start: '00:00', end: '07:00' })).toEqual([])
+      expect(
+        uncovered(day, { ...night, end: '00:00' }, { days: workdays, start: '00:00', end: '07:00' }, weekend)
+      ).toEqual([])
+    })
+
+    it('合并相同的夜间空档，跨周末的空档单独列出', () => {
+      expect(uncovered(day)).toEqual([
+        { days: [1, 2, 3, 4], start: '23:00', end: '07:00', endDayOffset: 1 },
+        { days: [5], start: '23:00', end: '07:00', endDayOffset: 3 }
+      ])
+    })
+
+    it('空档在零点结束、没有时段、时段未填完', () => {
+      expect(uncovered({ days: [1, 2, 3, 4, 5, 6, 0], start: '00:00', end: '20:00' })).toEqual([
+        { days: [1, 2, 3, 4, 5, 6, 0], start: '20:00', end: '24:00', endDayOffset: 0 }
+      ])
+      expect(uncovered()).toEqual([{ days: [1, 2, 3, 4, 5, 6, 0], start: '00:00', end: '24:00', endDayOffset: 0 }])
+      expect(uncovered({ days: [] })).toBeNull()
+      expect(uncovered({ days: [1], start: '' })).toBeNull()
+      expect(uncovered({ days: [1], start: '22:00', end: '22:00' })).toBeNull()
+    })
   })
 
   it('同日重叠报错，首尾相接或不同日期不报错', () => {

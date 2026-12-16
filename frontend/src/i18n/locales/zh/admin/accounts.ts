@@ -1356,6 +1356,11 @@ export default {
         modeClosed: '关闭账号',
         fallback: '其余时间',
         fallbackHint: '未落入以上时段时生效',
+        fallbackCovers: '当前包含：{periods}',
+        fallbackUnused: '以上时段已覆盖全周，此项不会生效',
+        dayRange: '{from}至{to}',
+        daySeparator: '、',
+        periodSeparator: '；',
         invalid: '分时段并发设置有误，请修正标红的时段',
         weekdays: { 0: '周日', 1: '周一', 2: '周二', 3: '周三', 4: '周四', 5: '周五', 6: '周六' },
         errors: {

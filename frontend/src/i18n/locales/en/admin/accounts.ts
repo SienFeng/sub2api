@@ -1243,6 +1243,11 @@ export default {
         modeClosed: 'Close',
         fallback: 'All other times',
         fallbackHint: 'Applies outside the periods above',
+        fallbackCovers: 'Currently covers: {periods}',
+        fallbackUnused: 'The periods above cover the whole week, so this never applies',
+        dayRange: '{from} to {to}',
+        daySeparator: ', ',
+        periodSeparator: '; ',
         invalid: 'Scheduled concurrency is invalid. Fix the highlighted periods.',
         weekdays: { 0: 'Sun', 1: 'Mon', 2: 'Tue', 3: 'Wed', 4: 'Thu', 5: 'Fri', 6: 'Sat' },
         errors: {

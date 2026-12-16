@@ -10,11 +10,13 @@ import {
   SCHEDULE_WEEKDAYS,
   createScheduleRule,
   endsNextDay,
+  uncoveredPeriods,
   validateConcurrencySchedule,
   type ScheduleForm,
   type ScheduleMode,
   type ScheduleRule,
-  type ScheduleRuleError
+  type ScheduleRuleError,
+  type UncoveredPeriod
 } from './accountConcurrencySchedule'
 
 const props = defineProps<{
@@ -36,6 +38,33 @@ const modeOptions = computed(() => [
 const dayLabel = (day: number) => t(`admin.accounts.concurrencySchedule.weekdays.${day}`)
 const errorText = (error: ScheduleRuleError) =>
   t(`admin.accounts.concurrencySchedule.errors.${error}`, { max: props.baseConcurrency })
+
+const daysLabel = (days: number[]) => {
+  const indexes = days.map(day => SCHEDULE_WEEKDAYS.findIndex(item => item === day))
+  const consecutive = indexes.every((value, i) => i === 0 || value === indexes[i - 1] + 1)
+  return days.length > 2 && consecutive
+    ? t('admin.accounts.concurrencySchedule.dayRange', { from: dayLabel(days[0]), to: dayLabel(days[days.length - 1]) })
+    : days.map(dayLabel).join(t('admin.accounts.concurrencySchedule.daySeparator'))
+}
+const periodLabel = ({ days, start, end, endDayOffset }: UncoveredPeriod) => {
+  if (endDayOffset === 0 && start === '00:00' && end === '24:00') {
+    return `${daysLabel(days)} ${t('admin.accounts.concurrencySchedule.allDay')}`
+  }
+  const endDay = SCHEDULE_WEEKDAYS[(SCHEDULE_WEEKDAYS.findIndex(day => day === days[0]) + endDayOffset) % 7]
+  const prefix =
+    endDayOffset === 0
+      ? ''
+      : `${endDayOffset === 1 ? t('admin.accounts.concurrencySchedule.nextDay') : dayLabel(endDay)} `
+  return `${daysLabel(days)} ${start}–${prefix}${end}`
+}
+const fallbackCoverage = computed(() => {
+  const periods = uncoveredPeriods(model.value)
+  if (!periods) return ''
+  if (periods.length === 0) return t('admin.accounts.concurrencySchedule.fallbackUnused')
+  return t('admin.accounts.concurrencySchedule.fallbackCovers', {
+    periods: periods.map(periodLabel).join(t('admin.accounts.concurrencySchedule.periodSeparator'))
+  })
+})
 const errorId = (key: string | number) => `${uid}-error-${key}`
 
 const update = (patch: Partial<ScheduleForm>) => {
@@ -234,6 +263,13 @@ const inputNumber = (event: Event) => (event.target as HTMLInputElement).valueAs
             />
           </div>
         </div>
+        <p
+          v-if="fallbackCoverage"
+          class="mt-2 text-xs font-medium text-gray-700 dark:text-gray-200"
+          data-testid="concurrency-schedule-fallback-coverage"
+        >
+          {{ fallbackCoverage }}
+        </p>
         <p v-if="errors.fallback" :id="errorId('fallback')" role="alert" class="mt-2 text-xs text-red-600 dark:text-red-400">
           {{ errorText(errors.fallback) }}
         </p>

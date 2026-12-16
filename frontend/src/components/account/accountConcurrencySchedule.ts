@@ -112,6 +112,66 @@ function ruleRange(rule: ScheduleRule): [number, number] | null {
   return [start, end === 0 || end < start ? 24 * 60 : end]
 }
 
+const MINUTES_PER_DAY = 24 * 60
+const MINUTES_PER_WEEK = 7 * MINUTES_PER_DAY
+
+export interface UncoveredPeriod {
+  /** 起止时间相同的开始日，按周一至周日排列。 */
+  days: number[]
+  start: string
+  end: string
+  /** 结束日相对开始日的天数；当天 24:00 结束记为 0。 */
+  endDayOffset: number
+}
+
+const formatMinutes = (minutes: number) =>
+  `${String(Math.floor(minutes / 60)).padStart(2, '0')}:${String(minutes % 60).padStart(2, '0')}`
+
+/**
+ * 列出未被任何时段覆盖、将按“其余时间”执行的时间；空数组表示已覆盖全周。
+ * 有时段尚未填写完整时返回 null，避免给出误导性的结果。
+ */
+export function uncoveredPeriods(form: ScheduleForm): UncoveredPeriod[] | null {
+  const covered = new Array<boolean>(MINUTES_PER_WEEK).fill(false)
+  for (const rule of form.rules) {
+    const start = rule.allDay ? 0 : toMinutes(rule.start)
+    const end = rule.allDay ? 0 : toMinutes(rule.end)
+    if (rule.days.length === 0 || start === null || end === null || (start === end && start !== 0)) return null
+    const length = (end - start + MINUTES_PER_DAY) % MINUTES_PER_DAY || MINUTES_PER_DAY
+    for (const day of rule.days) {
+      const from = SCHEDULE_WEEKDAYS.indexOf(day as (typeof SCHEDULE_WEEKDAYS)[number]) * MINUTES_PER_DAY + start
+      for (let offset = 0; offset < length; offset++) covered[(from + offset) % MINUTES_PER_WEEK] = true
+    }
+  }
+  if (!covered.includes(true)) {
+    return [{ days: [...SCHEDULE_WEEKDAYS], start: '00:00', end: '24:00', endDayOffset: 0 }]
+  }
+
+  const periods: UncoveredPeriod[] = []
+  for (let from = 0; from < MINUTES_PER_WEEK; from++) {
+    // 只从空档的起点展开；周日夜里连到周一凌晨的空档由此合并为一段。
+    if (covered[from] || !covered[(from + MINUTES_PER_WEEK - 1) % MINUTES_PER_WEEK]) continue
+    let length = 1
+    while (!covered[(from + length) % MINUTES_PER_WEEK]) length++
+    const startMinute = from % MINUTES_PER_DAY
+    const endsAt = startMinute + length
+    const endDayOffset = Math.ceil(endsAt / MINUTES_PER_DAY) - 1
+    const period = {
+      start: formatMinutes(startMinute),
+      end: formatMinutes(endsAt - endDayOffset * MINUTES_PER_DAY),
+      endDayOffset
+    }
+    const day = SCHEDULE_WEEKDAYS[Math.floor(from / MINUTES_PER_DAY)]
+    // 跨多天的空档以星期标注结束日，不与其他开始日合并。
+    const same = endDayOffset > 1 ? undefined : periods.find(
+      item => item.start === period.start && item.end === period.end && item.endDayOffset === endDayOffset
+    )
+    if (same) same.days.push(day)
+    else periods.push({ days: [day], ...period })
+  }
+  return periods
+}
+
 function validateAction(action: ScheduleAction, baseConcurrency: number): ScheduleRuleError | null {
   if (action.mode === 'closed') return null
   if (!Number.isInteger(action.concurrency) || action.concurrency < 1) return 'concurrency'
