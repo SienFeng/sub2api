@@ -64,7 +64,8 @@ release:
     owner: "{{ .Env.GITHUB_REPO_OWNER }}"
     name: "{{ .Env.GITHUB_REPO_NAME }}"
   draft: false
-  prerelease: auto
+  # 定制版版本号带 -schedule.N 后缀；须发布为正式版，一键更新才能通过 releases/latest 发现
+  prerelease: false
   name_template: "Sub2API {{.Version}} (Simple)"
   # 跳过上传二进制包
   skip_upload: true

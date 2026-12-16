@@ -30,7 +30,10 @@ var (
 const (
 	updateCacheKey = "update_check_cache"
 	updateCacheTTL = 1200 // 20 minutes
-	githubRepo     = "Wei-Shaw/sub2api"
+	// 定制版从自有仓库更新；指向上游会用上游程序覆盖定制功能。
+	githubRepo = "SienFeng/sub2api"
+	// 定制版版本号为「上游版本-schedule.N」，N 为同一上游版本上的定制修订号。
+	customRevisionPrefix = "schedule."
 
 	// Security: allowed download domains for updates
 	allowedDownloadHost = "github.com"
@@ -378,6 +381,10 @@ func (s *UpdateService) fetchRollbackCandidates(ctx context.Context) ([]*GitHubR
 		if v == "" || seen[v] {
 			continue
 		}
+		// 自有仓库中的非定制版本（如早期同步的上游版本）不含定制功能，不作为回退目标
+		if parseVersion(v)[3] == 0 {
+			continue
+		}
 		// Only versions strictly older than current (also excludes current itself)
 		if compareVersions(v, s.currentVersion) >= 0 {
 			continue
@@ -600,12 +607,18 @@ func (s *UpdateService) getFromCache(ctx context.Context) (*UpdateInfo, error) {
 	}
 
 	var cached struct {
+		Repo        string       `json:"repo"`
 		Latest      string       `json:"latest"`
 		ReleaseInfo *ReleaseInfo `json:"release_info"`
 		Timestamp   int64        `json:"timestamp"`
 	}
 	if err := json.Unmarshal([]byte(data), &cached); err != nil {
 		return nil, err
+	}
+
+	// 更新源切换后，旧来源写入的缓存不可用，否则可能安装其他仓库的程序
+	if cached.Repo != githubRepo {
+		return nil, fmt.Errorf("cache belongs to a different update source")
 	}
 
 	if time.Now().Unix()-cached.Timestamp > updateCacheTTL {
@@ -624,10 +637,12 @@ func (s *UpdateService) getFromCache(ctx context.Context) (*UpdateInfo, error) {
 
 func (s *UpdateService) saveToCache(ctx context.Context, info *UpdateInfo) {
 	cacheData := struct {
+		Repo        string       `json:"repo"`
 		Latest      string       `json:"latest"`
 		ReleaseInfo *ReleaseInfo `json:"release_info"`
 		Timestamp   int64        `json:"timestamp"`
 	}{
+		Repo:        githubRepo,
 		Latest:      info.LatestVersion,
 		ReleaseInfo: info.ReleaseInfo,
 		Timestamp:   time.Now().Unix(),
@@ -642,7 +657,7 @@ func compareVersions(current, latest string) int {
 	currentParts := parseVersion(current)
 	latestParts := parseVersion(latest)
 
-	for i := 0; i < 3; i++ {
+	for i := range currentParts {
 		if currentParts[i] < latestParts[i] {
 			return -1
 		}
@@ -653,13 +668,16 @@ func compareVersions(current, latest string) int {
 	return 0
 }
 
-func parseVersion(v string) [3]int {
-	v = strings.TrimPrefix(v, "v")
-	if idx := strings.IndexByte(v, '-'); idx != -1 {
-		v = v[:idx]
-	}
+// parseVersion 返回 [主, 次, 修订, 定制修订号]；非定制版本的第 4 位为 0。
+func parseVersion(v string) [4]int {
+	v, suffix, _ := strings.Cut(strings.TrimPrefix(v, "v"), "-")
 	parts := strings.Split(v, ".")
-	result := [3]int{0, 0, 0}
+	var result [4]int
+	if revision, ok := strings.CutPrefix(suffix, customRevisionPrefix); ok {
+		if parsed, err := strconv.Atoi(revision); err == nil && parsed > 0 {
+			result[3] = parsed
+		}
+	}
 	for i := 0; i < len(parts) && i < 3; i++ {
 		if parsed, err := strconv.Atoi(parts[i]); err == nil {
 			result[i] = parsed
