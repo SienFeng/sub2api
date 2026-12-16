@@ -1348,6 +1348,9 @@ export default {
         allDay: '全天',
         start: '开始时间',
         end: '结束时间',
+        nextDay: '次日',
+        endNextDay: '结束时间（次日）',
+        overnightHint: '星期按开始那天计算，持续到次日 {end}，之后才执行次日的时段',
         mode: '时段动作',
         modeLimit: '限制并发',
         modeClosed: '关闭账号',
@@ -1358,7 +1361,7 @@ export default {
         errors: {
           days: '请至少选择一天',
           time: '请填写开始和结束时间',
-          order: '结束时间必须晚于开始时间。跨夜时段请拆成两段，或使用“其余时间”',
+          order: '开始和结束时间不能相同；如需整天请勾选“全天”',
           overlap: '与前面的时段重叠，请调整星期或时间',
           concurrency: '并发数须为不小于 1 的整数',
           exceeds: '不能超过账号并发数 {max}，如需更高请先调大账号并发数'

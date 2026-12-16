@@ -147,7 +147,8 @@ func TestValidateAccountConcurrencySchedule(t *testing.T) {
 		"并发非整数":   `{"enabled":true,"rules":[],"fallback":{"concurrency":1.5}}`,
 		"星期越界":    `{"enabled":true,"rules":[{"days":[7],"start":"09:00","end":"10:00","concurrency":1}],"fallback":{"concurrency":1}}`,
 		"未选星期":    `{"enabled":true,"rules":[{"days":[],"start":"09:00","end":"10:00","concurrency":1}],"fallback":{"concurrency":1}}`,
-		"跨天":      `{"enabled":true,"rules":[{"days":[1],"start":"22:00","end":"08:00","concurrency":1}],"fallback":{"concurrency":1}}`,
+		"起止相同":    `{"enabled":true,"rules":[{"days":[1],"start":"22:00","end":"22:00","concurrency":1}],"fallback":{"concurrency":1}}`,
+		"跨夜当天重叠":  `{"enabled":true,"rules":[{"days":[1],"start":"22:00","end":"07:00","concurrency":1},{"days":[1],"start":"07:00","end":"23:00","concurrency":1}],"fallback":{"concurrency":1}}`,
 		"时间格式":    `{"enabled":true,"rules":[{"days":[1],"start":"9点","end":"10:00","concurrency":1}],"fallback":{"concurrency":1}}`,
 		"同日时段重叠":  `{"enabled":true,"rules":[{"days":[1,2],"start":"09:00","end":"12:00","concurrency":1},{"days":[2],"start":"11:59","end":"13:00","closed":true}],"fallback":{"concurrency":1}}`,
 		"停用也校验结构": `{"enabled":false,"rules":[{"days":[1],"start":"x","end":"y","concurrency":1}],"fallback":{"concurrency":1}}`,
@@ -325,5 +326,58 @@ func TestConcurrencyScheduleClosedCoversBoundRequests(t *testing.T) {
 				require.Equal(t, map[int64]int{2: 1}, recorder.limits)
 			})
 		}
+	}
+}
+
+// 工作日白天两并发、夜间跨夜一并发，周末全天关闭，其余时间三并发（用于识别未命中规则的时间）。
+const overnightSchedule = `{
+	"enabled": true,
+	"rules": [
+		{"days": [1,2,3,4,5], "start": "07:00", "end": "23:00", "concurrency": 2},
+		{"days": [1,2,3,4,5], "start": "23:00", "end": "07:00", "concurrency": 1},
+		{"days": [0,6], "start": "00:00", "end": "24:00", "closed": true}
+	],
+	"fallback": {"concurrency": 3}
+}`
+
+func TestConcurrencyScheduleOvernight(t *testing.T) {
+	extra := scheduleExtra(t, overnightSchedule)
+	require.NoError(t, ValidateAccountConcurrencySchedule(extra), "周五跨夜与周六全天相接不算重叠")
+	account := &Account{Concurrency: 5, Extra: extra}
+	tests := []struct {
+		name string
+		at   time.Time
+		want int // 0 表示关闭
+		next time.Time
+	}{
+		{"周一凌晨属于周日夜里", scheduleTime(14, 6, 59), 3, scheduleTime(14, 7, 0)},
+		{"周一白天", scheduleTime(14, 7, 0), 2, scheduleTime(14, 23, 0)},
+		{"周一夜间", scheduleTime(14, 23, 0), 1, scheduleTime(15, 7, 0)},
+		{"周二凌晨延续", scheduleTime(15, 0, 0), 1, scheduleTime(15, 7, 0)},
+		{"周二白天", scheduleTime(15, 7, 0), 2, scheduleTime(15, 23, 0)},
+		{"周六凌晨先走完周五夜间", scheduleTime(19, 6, 59), 1, scheduleTime(19, 7, 0)},
+		{"周六七点起关闭", scheduleTime(19, 7, 0), 0, scheduleTime(21, 0, 0)},
+		{"周日深夜", scheduleTime(20, 23, 59), 0, scheduleTime(21, 0, 0)},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			state := account.ConcurrencyScheduleStateAt(tt.at)
+			require.Equal(t, tt.want, state.EffectiveConcurrency)
+			require.Equal(t, tt.want == 0, state.Closed)
+			require.NotNil(t, state.NextChangeAt)
+			require.True(t, state.NextChangeAt.Equal(tt.next), state.NextChangeAt)
+		})
+	}
+}
+
+// 周六跨夜到周日，覆盖星期从 6 回到 0 的边界；并确认与拆成两段的写法逐分钟等价。
+func TestConcurrencyScheduleOvernightMatchesSplitRules(t *testing.T) {
+	overnight := &Account{Concurrency: 5, Extra: scheduleExtra(t, `{"enabled":true,"rules":[
+		{"days":[5,6],"start":"22:30","end":"06:15","closed":true}],"fallback":{"concurrency":2}}`)}
+	split := &Account{Concurrency: 5, Extra: scheduleExtra(t, `{"enabled":true,"rules":[
+		{"days":[5,6],"start":"22:30","end":"24:00","closed":true},
+		{"days":[6,0],"start":"00:00","end":"06:15","closed":true}],"fallback":{"concurrency":2}}`)}
+	for at := scheduleTime(14, 0, 0); at.Before(scheduleTime(21, 0, 0)); at = at.Add(time.Minute) {
+		require.Equal(t, split.ConcurrencyScheduleStateAt(at), overnight.ConcurrencyScheduleStateAt(at), at)
 	}
 }

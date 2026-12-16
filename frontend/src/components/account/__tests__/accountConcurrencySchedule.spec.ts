@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest'
 import {
   concurrencySchedulePayload,
   createScheduleRule,
+  endsNextDay,
   readConcurrencySchedule,
   validateConcurrencySchedule,
   type ScheduleForm
@@ -43,13 +44,34 @@ describe('accountConcurrencySchedule', () => {
   it.each([
     ['days', { days: [] }],
     ['time', { days: [1], start: '' }],
-    ['order', { days: [1], start: '22:00', end: '08:00' }],
+    ['order', { days: [1], start: '22:00', end: '22:00' }],
+    [null, { days: [1], start: '22:00', end: '08:00' }],
     ['concurrency', { days: [1], concurrency: Number.NaN }],
     ['exceeds', { days: [1], concurrency: 3 }],
     [null, { days: [1], start: '18:00', end: '00:00' }],
     [null, { days: [1], mode: 'closed' as const, concurrency: 99 }]
   ])('校验单条时段：%s', (expected, rule) => {
     expect(validateConcurrencySchedule(form({ rules: [createScheduleRule(rule)] }), 2).rules).toEqual([expected])
+  })
+
+  it('跨夜时段标注次日并原样读写，可与次日规则相接', () => {
+    const overnight = {
+      enabled: true,
+      rules: [
+        { days: [1, 2, 3, 4, 5], start: '07:00', end: '23:00', concurrency: 2 },
+        { days: [1, 2, 3, 4, 5], start: '23:00', end: '07:00', concurrency: 1 },
+        { days: [0, 6], start: '00:00', end: '24:00', closed: true }
+      ],
+      fallback: { concurrency: 1 }
+    }
+    const parsed = readConcurrencySchedule({ concurrency_schedule: overnight }, 2)
+    expect(parsed.rules.map(endsNextDay)).toEqual([false, true, false])
+    expect(endsNextDay(createScheduleRule({ start: '23:00', end: '00:00' }))).toBe(true)
+    expect(validateConcurrencySchedule(parsed, 2).rules).toEqual([null, null, null])
+    expect(concurrencySchedulePayload(parsed, true)).toEqual(overnight)
+    // 开始当天的部分仍检查重叠。
+    const clash = createScheduleRule({ days: [1], start: '22:00', end: '07:00' })
+    expect(validateConcurrencySchedule(form({ rules: [parsed.rules[0], clash] }), 2).rules[1]).toBe('overlap')
   })
 
   it('同日重叠报错，首尾相接或不同日期不报错', () => {

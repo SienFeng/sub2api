@@ -9,6 +9,7 @@ import { serverTimezoneLabel } from '@/utils/peak-rate'
 import {
   SCHEDULE_WEEKDAYS,
   createScheduleRule,
+  endsNextDay,
   validateConcurrencySchedule,
   type ScheduleForm,
   type ScheduleMode,
@@ -132,7 +133,7 @@ const inputNumber = (event: Event) => (event.target as HTMLInputElement).valueAs
             />
             {{ t('admin.accounts.concurrencySchedule.allDay') }}
           </label>
-          <div v-if="!rule.allDay" class="flex items-center gap-2">
+          <div v-if="!rule.allDay" class="flex items-center gap-2" :class="{ 'flex-wrap': endsNextDay(rule) }">
             <input
               type="time"
               class="input w-32 tabular-nums"
@@ -140,14 +141,26 @@ const inputNumber = (event: Event) => (event.target as HTMLInputElement).valueAs
               :aria-label="t('admin.accounts.concurrencySchedule.start')"
               @input="updateRule(rule.id, { start: inputValue($event) })"
             />
-            <span class="text-gray-400" aria-hidden="true">–</span>
-            <input
-              type="time"
-              class="input w-32 tabular-nums"
-              :value="rule.end"
-              :aria-label="t('admin.accounts.concurrencySchedule.end')"
-              @input="updateRule(rule.id, { end: inputValue($event) })"
-            />
+            <div class="flex min-w-0 items-center gap-2">
+              <span class="text-gray-400" aria-hidden="true">–</span>
+              <span
+                v-if="endsNextDay(rule)"
+                class="whitespace-nowrap text-sm font-medium text-primary-700 dark:text-primary-300"
+                aria-hidden="true"
+                data-testid="concurrency-schedule-next-day"
+              >
+                {{ t('admin.accounts.concurrencySchedule.nextDay') }}
+              </span>
+              <input
+                type="time"
+                class="input w-32 tabular-nums"
+                :value="rule.end"
+                :aria-label="
+                  t(endsNextDay(rule) ? 'admin.accounts.concurrencySchedule.endNextDay' : 'admin.accounts.concurrencySchedule.end')
+                "
+                @input="updateRule(rule.id, { end: inputValue($event) })"
+              />
+            </div>
           </div>
           <div class="flex items-center gap-2 sm:ml-auto">
             <Select
@@ -169,6 +182,13 @@ const inputNumber = (event: Event) => (event.target as HTMLInputElement).valueAs
             />
           </div>
         </div>
+        <p
+          v-if="endsNextDay(rule) && rule.end !== '00:00'"
+          class="mt-2 text-xs text-gray-500 dark:text-gray-400"
+          data-testid="concurrency-schedule-overnight-hint"
+        >
+          {{ t('admin.accounts.concurrencySchedule.overnightHint', { end: rule.end }) }}
+        </p>
         <p v-if="errors.rules[index]" :id="errorId(rule.id)" role="alert" class="mt-2 text-xs text-red-600 dark:text-red-400">
           {{ errorText(errors.rules[index]!) }}
         </p>

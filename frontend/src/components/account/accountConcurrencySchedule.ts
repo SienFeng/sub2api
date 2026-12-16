@@ -21,7 +21,7 @@ export interface ScheduleRule extends ScheduleAction {
   days: number[]
   allDay: boolean
   start: string
-  /** 00:00 表示当天 24:00。 */
+  /** 00:00 表示当天 24:00；早于 start 表示跨夜，到次日结束。 */
   end: string
 }
 
@@ -95,12 +95,21 @@ function toMinutes(value: string): number | null {
   return match ? Number(match[1]) * 60 + Number(match[2]) : null
 }
 
+/** 结束时间落在次日（含次日 00:00），用于界面标注。 */
+export function endsNextDay(rule: ScheduleRule): boolean {
+  if (rule.allDay) return false
+  const start = toMinutes(rule.start)
+  const end = toMinutes(rule.end)
+  return start !== null && end !== null && end < start
+}
+
+/** 规则在开始当天占用的分钟区间；跨夜时段的次日部分优先于次日规则，不参与重叠判断。 */
 function ruleRange(rule: ScheduleRule): [number, number] | null {
   if (rule.allDay) return [0, 24 * 60]
   const start = toMinutes(rule.start)
   const end = toMinutes(rule.end)
   if (start === null || end === null) return null
-  return [start, end === 0 ? 24 * 60 : end]
+  return [start, end === 0 || end < start ? 24 * 60 : end]
 }
 
 function validateAction(action: ScheduleAction, baseConcurrency: number): ScheduleRuleError | null {

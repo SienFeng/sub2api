@@ -1235,6 +1235,9 @@ export default {
         allDay: 'All day',
         start: 'Start time',
         end: 'End time',
+        nextDay: 'next day',
+        endNextDay: 'End time (next day)',
+        overnightHint: 'Days refer to the start day. Runs until {end} the next day, then that day\'s periods apply',
         mode: 'Action',
         modeLimit: 'Limit',
         modeClosed: 'Close',
@@ -1245,7 +1248,7 @@ export default {
         errors: {
           days: 'Select at least one day',
           time: 'Enter a start and end time',
-          order: 'End must be later than start. Split overnight periods in two, or use "All other times"',
+          order: 'Start and end cannot be the same. Use "All day" for a full day',
           overlap: 'Overlaps an earlier period. Change the days or times',
           concurrency: 'Concurrency must be a whole number of at least 1',
           exceeds: 'Cannot exceed the account concurrency of {max}. Raise the account concurrency first'

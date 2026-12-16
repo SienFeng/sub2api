@@ -20,7 +20,9 @@ import (
 //	  "fallback": {"closed": true}
 //	}
 //
-// days 沿用 time.Weekday（0=周日）；时间按服务器时区，区间左闭右开，end 可为 "24:00"，不支持跨天。
+// days 沿用 time.Weekday（0=周日）；时间按服务器时区，区间左闭右开，end 可为 "24:00"。
+// end 早于 start 表示跨夜，到次日 end 结束；days 指开始那天。跨夜时段的次日部分优先于次日自身的规则，
+// 例如周五 23:00-07:00 会持续到周六 07:00，之后周六的规则才生效。
 // 未命中任何规则的时间使用 fallback。concurrency 与 closed 二选一：并发 0 在槽位层表示不限，不能用来表示关闭。
 //
 // 规则在每次读取时按当前时刻求值，不改写 concurrency / schedulable 列，
@@ -48,8 +50,18 @@ type concurrencyScheduleAction struct {
 
 type concurrencyScheduleRule struct {
 	days       [7]bool
-	start, end int // 当日分钟数，[start, end)
+	start, end int // 当日分钟数，[start, end)；end < start 时为次日分钟数
 	action     concurrencyScheduleAction
+}
+
+func (r *concurrencyScheduleRule) overnight() bool { return r.end < r.start }
+
+// sameDayEnd 返回规则在开始当天的结束分钟数。
+func (r *concurrencyScheduleRule) sameDayEnd() int {
+	if r.overnight() {
+		return concurrencyScheduleMinutesPerDay
+	}
+	return r.end
 }
 
 type concurrencySchedule struct {
@@ -61,9 +73,16 @@ type concurrencySchedule struct {
 func (s *concurrencySchedule) actionAt(now time.Time) concurrencyScheduleAction {
 	now = now.In(timezone.Location())
 	day, minute := int(now.Weekday()), now.Hour()*60+now.Minute()
+	previousDay := (day + 6) % 7
 	for i := range s.rules {
 		rule := &s.rules[i]
-		if rule.days[day] && minute >= rule.start && minute < rule.end {
+		if rule.overnight() && rule.days[previousDay] && minute < rule.end {
+			return rule.action
+		}
+	}
+	for i := range s.rules {
+		rule := &s.rules[i]
+		if rule.days[day] && minute >= rule.start && minute < rule.sameDayEnd() {
 			return rule.action
 		}
 	}
@@ -75,14 +94,19 @@ func (s *concurrencySchedule) nextChangeAfter(now time.Time) *time.Time {
 	now = now.In(timezone.Location())
 	current := s.actionAt(now)
 	var next *time.Time
-	for offset := 0; offset <= 7; offset++ {
+	// 从前一天开始：昨晚的跨夜时段可能在今天结束。
+	for offset := -1; offset <= 7; offset++ {
 		day := time.Date(now.Year(), now.Month(), now.Day()+offset, 0, 0, 0, 0, now.Location())
 		for i := range s.rules {
 			rule := &s.rules[i]
 			if !rule.days[int(day.Weekday())] {
 				continue
 			}
-			for _, minute := range [2]int{rule.start, rule.end} {
+			end := rule.end
+			if rule.overnight() {
+				end += concurrencyScheduleMinutesPerDay
+			}
+			for _, minute := range [2]int{rule.start, end} {
 				at := time.Date(day.Year(), day.Month(), day.Day(), 0, minute, 0, 0, day.Location())
 				if !at.After(now) || (next != nil && !at.Before(*next)) || s.actionAt(at) == current {
 					continue
@@ -164,8 +188,8 @@ func parseConcurrencyScheduleRule(raw any) (concurrencyScheduleRule, error) {
 	} else if rule.end, ok = parseMinutes(endText); !ok {
 		return rule, fmt.Errorf("end must be HH:MM or 24:00")
 	}
-	if rule.end <= rule.start {
-		return rule, fmt.Errorf("end must be later than start; split overnight periods into two rules")
+	if rule.end == rule.start {
+		return rule, fmt.Errorf("start and end must differ; use 00:00-24:00 for a full day")
 	}
 	var err error
 	rule.action, err = parseConcurrencyScheduleAction(object)
@@ -215,7 +239,7 @@ func ValidateAccountConcurrencySchedule(extra map[string]any) error {
 	for i := range schedule.rules {
 		for j := i + 1; j < len(schedule.rules); j++ {
 			a, b := &schedule.rules[i], &schedule.rules[j]
-			if a.start >= b.end || b.start >= a.end {
+			if a.start >= b.sameDayEnd() || b.start >= a.sameDayEnd() {
 				continue
 			}
 			for day := range a.days {
