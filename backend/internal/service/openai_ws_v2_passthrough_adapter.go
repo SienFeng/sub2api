@@ -786,6 +786,12 @@ func (s *OpenAIGatewayService) proxyResponsesWebSocketV2Passthrough(
 	if accountScoped {
 		firstClientMessage = accountScopedFirst
 	}
+	// 入口已为本账号解析并暂存设备编号；握手头也读取同一份。
+	codexFingerprint := stagedCodexFingerprintIDs(c, account)
+	firstClientMessage, err := applyCodexWSFingerprintToFrame(firstClientMessage, codexFingerprint)
+	if err != nil {
+		return NewOpenAIWSClientCloseError(coderws.StatusPolicyViolation, "invalid websocket identity metadata", err)
+	}
 	usageMeta := newOpenAIWSPassthroughUsageMeta(initialRequestModel, firstClientMessage)
 	updatedFirst, blocked, policyErr := s.applyOpenAIFastPolicyToWSResponseCreate(ctx, account, capturedSessionModel, firstClientMessage)
 	if policyErr != nil {
@@ -874,6 +880,9 @@ func (s *OpenAIGatewayService) proxyResponsesWebSocketV2Passthrough(
 	if buildHdrErr != nil {
 		return fmt.Errorf("build ws headers: %w", buildHdrErr)
 	}
+	// 透传模式下一条上游连接只服务这一个客户端连接，子代理、省略字段等按线程协商的请求头才能照原样
+	// 带上；连接池模式的连接会被其它线程复用，不带这些头。
+	applyCodexDirectHeaders(c, account, headers)
 	proxyURL := ""
 	if account.ProxyID != nil && account.Proxy != nil {
 		proxyURL = account.Proxy.URL()
@@ -1050,6 +1059,11 @@ func (s *OpenAIGatewayService) proxyResponsesWebSocketV2Passthrough(
 				if accountScoped {
 					payload = accountScopedPayload
 				}
+				convergedPayload, fingerprintErr := applyCodexWSFingerprintToFrame(payload, codexFingerprint)
+				if fingerprintErr != nil {
+					return payload, nil, NewOpenAIWSClientCloseError(coderws.StatusPolicyViolation, "invalid websocket identity metadata", fingerprintErr)
+				}
+				payload = convergedPayload
 			}
 			if isResponseCreate {
 				if responsesLite {

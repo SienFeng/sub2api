@@ -509,6 +509,9 @@ func buildAccountForCreate(input *CreateAccountInput, accountExtra map[string]an
 	delete(accountExtra, OllamaCloudUsageSnapshotExtraKey)
 	delete(accountExtra, OpenCodeGoUsageAutoRefreshExtraKey)
 	delete(accountExtra, OpenCodeGoUsageSnapshotExtraKey)
+	if err := normalizeOpenAIDeviceIDExtra(accountExtra, nil); err != nil {
+		return nil, err
+	}
 	accountExtra = prepareCodexFingerprintExtraForCreate(input.Platform, input.Type, accountExtra)
 	account := &Account{
 		Name:        input.Name,
@@ -840,6 +843,9 @@ func (s *adminServiceImpl) UpdateAccount(ctx context.Context, id int64, input *U
 			if v, ok := account.Extra[key]; ok {
 				normalizedExtra[key] = v
 			}
+		}
+		if err := normalizeOpenAIDeviceIDExtra(normalizedExtra, account.Extra); err != nil {
+			return nil, err
 		}
 		normalizedExtra = prepareCodexFingerprintExtraForUpdate(account, normalizedExtra)
 		account.Extra = normalizedExtra

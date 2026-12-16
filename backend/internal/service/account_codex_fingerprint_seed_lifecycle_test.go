@@ -243,3 +243,128 @@ func TestAccountServiceCreateAndUpdateCodexSeedLifecycle(t *testing.T) {
 	require.Equal(t, createdSeed, requireValidCodexFingerprintSeed(t, updated.Extra))
 	require.Equal(t, "full", updated.Extra[codexFingerprintModeExtraKey])
 }
+
+// 账号页显示的设备编号必须就是实际发出去的那一个。
+func TestCodexInstallationIDMatchesOutboundRequests(t *testing.T) {
+	device := map[string]any{codexFingerprintModeExtraKey: "device", codexFingerprintSeedExtraKey: testCodexFingerprintSeed}
+	configured := map[string]any{
+		codexFingerprintModeExtraKey: "device",
+		codexFingerprintSeedExtraKey: testCodexFingerprintSeed,
+		openAIDeviceIDExtraKey:       "5d2c1f0e-8a3b-4c6d-9e7f-102132435465",
+	}
+	for name, extra := range map[string]map[string]any{"generated": device, "configured": configured} {
+		t.Run(name, func(t *testing.T) {
+			account := newTestOAuthAccount(1, extra)
+			require.NotEmpty(t, account.CodexInstallationID())
+			require.Equal(t, resolveCodexFingerprintIDsFromRequest(account, nil).installationID, account.CodexInstallationID())
+		})
+	}
+	require.Equal(t, "5d2c1f0e-8a3b-4c6d-9e7f-102132435465", newTestOAuthAccount(1, configured).CodexInstallationID())
+
+	require.Empty(t, newTestOAuthAccount(1, nil).CodexInstallationID(), "从未启用过收敛的账号还没有编号")
+	apiKey := newTestOAuthAccount(1, configured)
+	apiKey.Type = AccountTypeAPIKey
+	require.Empty(t, apiKey.CodexInstallationID())
+	parentID := int64(7)
+	shadow := newTestOAuthAccount(1, configured)
+	shadow.ParentAccountID = &parentID
+	require.Empty(t, shadow.CodexInstallationID(), "影子账号可能沿用母账号的编号，单看自己无法确定")
+}
+
+// 打开编辑页不改动设备编号就保存，或关闭后再启用，上游看到的设备都不能变。
+func TestAdminUpdateAccountKeepsCodexInstallationID(t *testing.T) {
+	const accountID = int64(205)
+	newService := func(extra map[string]any) *adminServiceImpl {
+		return &adminServiceImpl{accountRepo: &upstreamBillingProbeAccountRepo{accounts: map[int64]*Account{
+			accountID: {ID: accountID, Platform: PlatformOpenAI, Type: AccountTypeOAuth, Status: StatusActive, Extra: extra},
+		}}}
+	}
+	for _, tt := range []struct {
+		name     string
+		deviceID string
+	}{
+		{name: "generated"},
+		{name: "configured", deviceID: "5d2c1f0e-8a3b-4c6d-9e7f-102132435465"},
+		{name: "legacy value that is not a UUID", deviceID: "legacy-device"},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			extra := map[string]any{codexFingerprintModeExtraKey: "device", codexFingerprintSeedExtraKey: testCodexFingerprintSeed}
+			if tt.deviceID != "" {
+				extra[openAIDeviceIDExtraKey] = tt.deviceID
+			}
+			svc := newService(extra)
+			before, err := svc.accountRepo.GetByID(context.Background(), accountID)
+			require.NoError(t, err)
+			want := before.CodexInstallationID()
+			require.NotEmpty(t, want)
+
+			for _, mode := range []string{"device", "off", "device"} {
+				current, err := svc.accountRepo.GetByID(context.Background(), accountID)
+				require.NoError(t, err)
+				saved := mergeMap(nil, current.Extra)
+				saved[codexFingerprintModeExtraKey] = mode
+				updated, err := svc.UpdateAccount(context.Background(), accountID, &UpdateAccountInput{Extra: saved})
+				require.NoError(t, err)
+				require.Equal(t, want, updated.CodexInstallationID(), mode)
+			}
+		})
+	}
+}
+
+func TestAdminAccountDeviceIDValidation(t *testing.T) {
+	const (
+		accountID = int64(206)
+		canonical = "5d2c1f0e-8a3b-4c6d-9e7f-102132435465"
+	)
+	generated := newTestOAuthAccount(1, map[string]any{codexFingerprintSeedExtraKey: testCodexFingerprintSeed}).CodexInstallationID()
+	create := func(deviceID any) (*Account, error) {
+		svc := &adminServiceImpl{accountRepo: &upstreamBillingProbeAccountRepo{}}
+		return svc.CreateAccount(context.Background(), &CreateAccountInput{
+			Name: "codex-oauth", Platform: PlatformOpenAI, Type: AccountTypeOAuth, SkipDefaultGroupBind: true,
+			Extra: map[string]any{codexFingerprintModeExtraKey: "device", openAIDeviceIDExtraKey: deviceID},
+		})
+	}
+	updateExtra := func(extra map[string]any) (*Account, error) {
+		svc := &adminServiceImpl{accountRepo: &upstreamBillingProbeAccountRepo{accounts: map[int64]*Account{
+			accountID: {ID: accountID, Platform: PlatformOpenAI, Type: AccountTypeOAuth, Status: StatusActive, Extra: map[string]any{
+				codexFingerprintModeExtraKey: "device",
+				codexFingerprintSeedExtraKey: testCodexFingerprintSeed,
+				openAIDeviceIDExtraKey:       "legacy-device",
+			}},
+		}}}
+		return svc.UpdateAccount(context.Background(), accountID, &UpdateAccountInput{Extra: extra})
+	}
+	update := func(deviceID any) (*Account, error) {
+		return updateExtra(map[string]any{codexFingerprintModeExtraKey: "device", openAIDeviceIDExtraKey: deviceID})
+	}
+
+	for name, write := range map[string]func(any) (*Account, error){"create": create, "update": update} {
+		t.Run(name, func(t *testing.T) {
+			// 官方客户端读取 installation_id 文件后统一成小写带连字符的写法再发送。
+			for _, accepted := range []string{canonical, " 5D2C1F0E-8A3B-4C6D-9E7F-102132435465\n"} {
+				account, err := write(accepted)
+				require.NoError(t, err)
+				require.Equal(t, canonical, account.CodexInstallationID())
+			}
+			for _, rejected := range []any{"my-macbook", "00000000-0000-0000-0000-000000000000", 42.0, map[string]any{"id": canonical}} {
+				_, err := write(rejected)
+				require.ErrorContains(t, err, openAIDeviceIDExtraKey)
+			}
+			for _, blank := range []any{"", "  ", nil} {
+				account, err := write(blank)
+				require.NoError(t, err)
+				require.NotContains(t, account.Extra, openAIDeviceIDExtraKey)
+				require.NotEmpty(t, account.CodexInstallationID(), "留空改用自动生成的编号")
+			}
+		})
+	}
+
+	cleared, err := update("")
+	require.NoError(t, err)
+	require.Equal(t, generated, cleared.CodexInstallationID())
+
+	// 编辑页清空后提交的 extra 不再带这个键。
+	omitted, err := updateExtra(map[string]any{codexFingerprintModeExtraKey: "device"})
+	require.NoError(t, err)
+	require.Equal(t, generated, omitted.CodexInstallationID())
+}

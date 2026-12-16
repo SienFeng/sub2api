@@ -318,9 +318,10 @@ func CodexUserAgentVersion(userAgent string) string {
 // （客户端名、OS / 架构 / 终端指纹）原样保留；UA 不是 `{client}/{version}` 形态时返回空串，
 // 由调用方决定整体回退。
 //
-// 尾部官方客户端标识组 `(name; version)` 与首段是同一个版本声明的两个出口
-// （CODEX_INTERNAL_ORIGINATOR_OVERRIDE 场景，如 `cccc/0.142.0 ... (codex-tui; 0.142.0)`），
-// 必须一并更新，否则会拼出首段声明新版本、尾部仍是旧版本的自相矛盾身份。
+// 尾部官方客户端标识组 `(name; version)` 若与首段声明同一个版本
+// （如 `cccc/0.142.0 ... (codex-tui; 0.142.0)`），必须一并更新，否则会拼出首段声明新版本、
+// 尾部仍是旧版本的自相矛盾身份。尾部版本与首段不同时是客户端自己的版本号
+// （Codex App 为 `(Codex Desktop; 26.x)`，codex-rs 取自 clientInfo.version），原样保留。
 // 仅在括号组确为官方客户端标识时才改写，避免误伤 OS 组（如 `(Ubuntu 22.4.0; x86_64)`）。
 func SetCodexUserAgentVersion(userAgent, version string) string {
 	ua := strings.TrimSpace(userAgent)
@@ -337,19 +338,20 @@ func SetCodexUserAgentVersion(userAgent, version string) string {
 		return ""
 	}
 	rest := ua[slash+1:]
-	tail := ""
+	previousVersion, tail := rest, ""
 	if space := strings.IndexByte(rest, ' '); space >= 0 {
-		tail = rest[space:]
+		previousVersion, tail = rest[:space], rest[space:]
 	} else if strings.TrimSpace(rest) == "" {
 		// `client/` 没有版本段，不是可重建的 Codex 形态。
 		return ""
 	}
-	return rewriteCodexUATrailerVersion(client+"/"+version+tail, version)
+	return rewriteCodexUATrailerVersion(client+"/"+version+tail, previousVersion, version)
 }
 
-// rewriteCodexUATrailerVersion 把尾部官方客户端标识组 `(name; version)` 的版本改成 version。
-// 括号组缺少 `;` 分隔的版本、或 name 不是官方 originator 时原样返回。
-func rewriteCodexUATrailerVersion(ua, version string) string {
+// rewriteCodexUATrailerVersion 把尾部官方客户端标识组 `(name; previousVersion)` 的版本改成 version。
+// 括号组缺少 `;` 分隔的版本、name 不是官方 originator、或尾部版本与首段原版本不同
+// （客户端自己的版本号）时原样返回。
+func rewriteCodexUATrailerVersion(ua, previousVersion, version string) string {
 	open := strings.LastIndex(ua, "(")
 	if open < 0 {
 		return ua
@@ -365,6 +367,9 @@ func rewriteCodexUATrailerVersion(ua, version string) string {
 	}
 	name := strings.TrimSpace(inner[:semi])
 	if name == "" || !IsCodexOfficialClientOriginator(name) {
+		return ua
+	}
+	if strings.TrimSpace(inner[semi+1:]) != strings.TrimSpace(previousVersion) {
 		return ua
 	}
 	return ua[:open+1] + name + "; " + version + ua[open+1+closeIdx:]

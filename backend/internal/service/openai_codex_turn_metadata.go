@@ -1,8 +1,11 @@
 package service
 
 import (
+	"bytes"
 	"encoding/json"
 	"unicode/utf16"
+
+	"github.com/tidwall/gjson"
 )
 
 // Turn metadata is also used as an HTTP header, including when carried in WS JSON.
@@ -11,6 +14,41 @@ func marshalCodexTurnMetadata(metadata map[string]any) ([]byte, error) {
 	if err != nil {
 		return nil, err
 	}
+	return escapeCodexTurnMetadata(raw), nil
+}
+
+// rewriteCodexTurnMetadataStrings 改写 turn metadata 顶层的字符串字段，字段顺序和其余内容原样保留：
+// 官方按固定顺序序列化这段 JSON，经 map 重新编码会变成字母序。raw 不是 JSON 对象时返回 false。
+func rewriteCodexTurnMetadataStrings(raw string, rewrite func(name, value string) string) (string, bool) {
+	var compact bytes.Buffer
+	if err := json.Compact(&compact, []byte(raw)); err != nil {
+		return raw, false
+	}
+	root := gjson.ParseBytes(compact.Bytes())
+	if !root.IsObject() {
+		return raw, false
+	}
+	out := make([]byte, 0, compact.Len())
+	out = append(out, '{')
+	root.ForEach(func(key, value gjson.Result) bool {
+		if len(out) > 1 {
+			out = append(out, ',')
+		}
+		out = append(append(out, key.Raw...), ':')
+		if value.Type == gjson.String {
+			if next := rewrite(key.String(), value.String()); next != value.String() {
+				out = gjson.AppendJSONString(out, next)
+				return true
+			}
+		}
+		out = append(out, value.Raw...)
+		return true
+	})
+	out = append(out, '}')
+	return string(escapeCodexTurnMetadata(out)), true
+}
+
+func escapeCodexTurnMetadata(raw []byte) []byte {
 	for i, b := range raw {
 		if b < 0x7f {
 			continue
@@ -33,7 +71,7 @@ func marshalCodexTurnMetadata(metadata map[string]any) ([]byte, error) {
 				appendEscape(low)
 			}
 		}
-		return out, nil
+		return out
 	}
-	return raw, nil
+	return raw
 }

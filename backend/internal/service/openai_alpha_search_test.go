@@ -842,3 +842,44 @@ func TestForwardAlphaSearchAPIKeyBadRequestUnrecognizedFailsOverWithoutAccountSt
 	require.Zero(t, repo.setErrorCalls)
 	require.False(t, c.Writer.Written())
 }
+
+// 网页搜索走独立端点，但 turn metadata 里同样有设备编号：两台电脑用同一个账号搜索时，上游看到的必须
+// 和对话请求是同一个编号。官方搜索请求不带 x-codex-installation-id 头，这里也不能多出来。
+func TestForwardAlphaSearchSendsAccountInstallationID(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	for _, tt := range []struct {
+		name        string
+		credentials map[string]any
+		contentType string
+		response    string
+	}{
+		{name: "OAuth 独立搜索端点", contentType: "application/json", response: `{"output":"search result"}`},
+		{name: "PAT 回退到 responses", credentials: map[string]any{"auth_mode": OpenAIAuthModePersonalAccessToken}, contentType: "text/event-stream", response: alphaSearchResponsesSSE("search result")},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			for _, computer := range []codexWireTurn{codexWireMacRoot, codexWireWindowsRoot} {
+				account := codexWireAccount(9001, codexFingerprintDevice, nil)
+				for key, value := range tt.credentials {
+					account.Credentials[key] = value
+				}
+				body := []byte(`{"id":"` + computer.session + `","model":"gpt-6.1-sol","commands":{"search_query":[{"q":"OpenAI news"}]}}`)
+				c, _ := gin.CreateTestContext(httptest.NewRecorder())
+				c.Request = httptest.NewRequest(http.MethodPost, "/v1/alpha/search", bytes.NewReader(body))
+				c.Request.Header.Set("X-Codex-Turn-Metadata", computer.turnMetadata())
+				upstream := &httpUpstreamRecorder{resp: &http.Response{
+					StatusCode: http.StatusOK,
+					Header:     http.Header{"Content-Type": []string{tt.contentType}},
+					Body:       io.NopCloser(strings.NewReader(tt.response)),
+				}}
+				service := &OpenAIGatewayService{cfg: &config.Config{}, httpUpstream: upstream}
+
+				_, err := service.ForwardAlphaSearch(context.Background(), c, account, body)
+
+				require.NoError(t, err)
+				require.Equal(t, codexWireConvergedInstallation(t, account),
+					gjson.Get(upstream.lastReq.Header.Get("X-Codex-Turn-Metadata"), "installation_id").String(), computer.name)
+				require.Empty(t, upstream.lastReq.Header.Get("X-Codex-Installation-Id"))
+			}
+		})
+	}
+}

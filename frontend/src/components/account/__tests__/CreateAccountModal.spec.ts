@@ -15,6 +15,7 @@ const {
   showWarningMock,
   importCodexSessionMock,
   createOpenAICodexPATMock,
+  refreshOpenAITokenMock,
   authIsSimpleMode,
 } = vi.hoisted(() => ({
   createAccountMock: vi.fn(),
@@ -24,6 +25,7 @@ const {
   showWarningMock: vi.fn(),
   importCodexSessionMock: vi.fn(),
   createOpenAICodexPATMock: vi.fn(),
+  refreshOpenAITokenMock: vi.fn(),
   authIsSimpleMode: { value: true },
 }))
 
@@ -53,6 +55,7 @@ vi.mock('@/api/admin', () => ({
       checkMixedChannelRisk: vi.fn().mockResolvedValue({ has_risk: false }),
       importCodexSession: importCodexSessionMock,
       createOpenAICodexPAT: createOpenAICodexPATMock,
+      refreshOpenAIToken: refreshOpenAITokenMock,
     },
     antigravity: {
       refreshAntigravityToken: vi.fn().mockResolvedValue({ access_token: 'test-access-token' }),
@@ -933,6 +936,87 @@ describe('CreateAccountModal OpenAI long-context billing', () => {
       type: 'apikey',
       base_url: 'https://relay.example.com/v1',
       api_key: 'sk-relay'
+    })
+  })
+
+  describe('Codex device ID', () => {
+    const deviceId = '5d2c1f0e-8a3b-4c6d-9e7f-102132435465'
+
+    async function openAuthorizationStep(value: string) {
+      const wrapper = mountModal()
+      await selectButtonByText(wrapper, 'OpenAI')
+      expect(wrapper.find('[data-testid="codex-device-id"]').exists()).toBe(false)
+      wrapper
+        .getComponent('[data-testid="create-codex-fingerprint-mode-select"]')
+        .vm.$emit('update:modelValue', 'device')
+      await flushPromises()
+      await wrapper.get('[data-testid="codex-device-id"]').setValue(value)
+      await wrapper.get('[data-tour="account-form-name"]').setValue('Codex import')
+      await wrapper.get('form#create-account-form').trigger('submit.prevent')
+      await flushPromises()
+      return wrapper
+    }
+
+    it('sends the typed device ID, and nothing when it is left blank', async () => {
+      const typed = await openAuthorizationStep(` ${deviceId} `)
+      await typed.get('[data-testid="import-codex-session"]').trigger('click')
+      await flushPromises()
+      expect(importCodexSessionMock.mock.calls[0]?.[0]?.extra).toMatchObject({
+        codex_fingerprint_mode: 'device',
+        openai_device_id: deviceId,
+      })
+
+      importCodexSessionMock.mockClear()
+      const blank = await openAuthorizationStep('')
+      await blank.get('[data-testid="import-codex-session"]').trigger('click')
+      await flushPromises()
+      expect(importCodexSessionMock.mock.calls[0]?.[0]?.extra?.codex_fingerprint_mode).toBe('device')
+      expect(importCodexSessionMock.mock.calls[0]?.[0]?.extra).not.toHaveProperty('openai_device_id')
+    })
+
+    it('stays on the form until the device ID is valid', async () => {
+      const wrapper = await openAuthorizationStep('my-macbook')
+      expect(wrapper.findComponent(OAuthAuthorizationFlowStub).exists()).toBe(false)
+
+      await wrapper.get('[data-testid="codex-device-id"]').setValue(deviceId)
+      await wrapper.get('form#create-account-form').trigger('submit.prevent')
+      await flushPromises()
+      expect(wrapper.findComponent(OAuthAuthorizationFlowStub).exists()).toBe(true)
+    })
+
+    it.each([
+      ['rt-one', deviceId],
+      ['rt-one\nrt-two', undefined],
+    ])('never shares one device ID between accounts (%j)', async (tokens, expected) => {
+      refreshOpenAITokenMock.mockResolvedValue({ access_token: 'at', refresh_token: 'rt' })
+      const wrapper = await openAuthorizationStep(deviceId)
+      wrapper.getComponent(OAuthAuthorizationFlowStub).vm.$emit('validate-refresh-token', tokens)
+      await flushPromises()
+
+      expect(createAccountMock).toHaveBeenCalledTimes(tokens.split('\n').length)
+      for (const [payload] of createAccountMock.mock.calls) {
+        expect(payload.extra.codex_fingerprint_mode).toBe('device')
+        expect(payload.extra.openai_device_id).toBe(expected)
+      }
+    })
+
+    it('does not carry the device ID over to API key accounts', async () => {
+      const wrapper = mountModal()
+      await selectButtonByText(wrapper, 'OpenAI')
+      wrapper
+        .getComponent('[data-testid="create-codex-fingerprint-mode-select"]')
+        .vm.$emit('update:modelValue', 'device')
+      await flushPromises()
+      await wrapper.get('[data-testid="codex-device-id"]').setValue(deviceId)
+      await selectButtonByText(wrapper, 'API Key')
+      expect(wrapper.find('[data-testid="codex-device-id"]').exists()).toBe(false)
+      await wrapper.get('[data-tour="account-form-name"]').setValue('API key')
+      await wrapper.get('form#create-account-form input[type="password"]').setValue('test-api-key')
+      await wrapper.get('form#create-account-form').trigger('submit.prevent')
+      await flushPromises()
+
+      expect(createAccountMock).toHaveBeenCalledTimes(1)
+      expect(createAccountMock.mock.calls[0]?.[0]?.extra).not.toHaveProperty('openai_device_id')
     })
   })
 

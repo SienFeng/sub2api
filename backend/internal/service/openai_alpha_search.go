@@ -303,6 +303,7 @@ func (s *OpenAIGatewayService) buildOpenAIAlphaSearchResponsesWebSearchRequest(c
 		req.Header.Set("Conversation_ID", isolated)
 	}
 	applyCodexAccountIdentityHeaders(req.Header, codexAccountIdentitySource(c, account), apiKeyID)
+	convergeOpenAIAlphaSearchInstallation(c, account, req.Header)
 	enforceCodexIdentityHeadersWithUA(req.Header, s.codexIdentityOverrideUA(account))
 	account.ApplyHeaderOverrides(req.Context(), req.Header)
 	return req, nil
@@ -421,6 +422,7 @@ func (s *OpenAIGatewayService) buildOpenAIAlphaSearchRequest(ctx context.Context
 			req.Header.Set("X-Codex-Turn-Metadata", turnMetadata)
 		}
 		applyCodexAccountIdentityHeaders(req.Header, codexAccountIdentitySource(c, account), getAPIKeyIDFromContext(c))
+		convergeOpenAIAlphaSearchInstallation(c, account, req.Header)
 		canonical := resolveCodexOutboundIdentity("")
 		if version := openAIAlphaSearchInboundHeader(c, "Version"); version != "" {
 			req.Header.Set("Version", version)
@@ -448,6 +450,18 @@ func (s *OpenAIGatewayService) buildOpenAIAlphaSearchRequest(ctx context.Context
 	account.ApplyHeaderOverrides(req.Context(), req.Header)
 	stripOpenAIAlphaSearchResponsesHeaders(req.Header)
 	return req, nil
+}
+
+// convergeOpenAIAlphaSearchInstallation 把 turn metadata 里的设备编号换成账号的固定编号，与对话请求一致。
+// 官方搜索请求只带这一个 Codex 头（codex-rs ext/web-search/src/tool.rs），因此不另加设备编号头。
+func convergeOpenAIAlphaSearchInstallation(c *gin.Context, account *Account, headers http.Header) {
+	ids := resolveCodexDeviceFingerprintIDs(c, account)
+	if ids == nil {
+		return
+	}
+	if raw := strings.TrimSpace(headers.Get(codexTurnMetadataHeader)); raw != "" {
+		headers.Set(codexTurnMetadataHeader, convergeCodexDeviceTurnMetadata(raw, ids.installationID))
+	}
 }
 
 // stripOpenAIAlphaSearchResponsesHeaders 让独立搜索请求与官方 Codex

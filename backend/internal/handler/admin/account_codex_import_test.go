@@ -1093,3 +1093,42 @@ func buildCodexImportTestJWT(t *testing.T, exp time.Time, extraClaims map[string
 	}
 	return base64.RawURLEncoding.EncodeToString(headerBytes) + "." + base64.RawURLEncoding.EncodeToString(claimBytes) + "."
 }
+
+// 一次导入多个账号时不能共用表单里填写的那个设备编号，否则上游会看到同一台设备登录了多个账号。
+func TestImportCodexSessionsSharesDeviceIDOnlyWithSingleAccount(t *testing.T) {
+	const deviceID = "5d2c1f0e-8a3b-4c6d-9e7f-102132435465"
+	for _, users := range [][]string{{"user-1"}, {"user-1", "user-2"}} {
+		t.Run(fmt.Sprintf("%d accounts", len(users)), func(t *testing.T) {
+			svc := newCodexImportMemoryAdminService(nil)
+			handler := NewAccountHandler(svc, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil)
+			req := CodexSessionImportRequest{
+				SkipDefaultGroupBind: boolPtr(true),
+				Extra:                map[string]any{"codex_fingerprint_mode": "device", "openai_device_id": deviceID},
+			}
+			entries := make([]codexImportEntry, 0, len(users))
+			for i, user := range users {
+				entries = append(entries, codexImportEntry{Index: i + 1, Value: buildCodexAccessOnlyImportValue(t, "workspace-1", user)})
+			}
+
+			result, err := handler.importCodexSessions(context.Background(), req, entries)
+			if err != nil {
+				t.Fatalf("importCodexSessions error = %v", err)
+			}
+			if result.Created != len(users) || len(svc.createdAccounts) != len(users) {
+				t.Fatalf("result = %+v, want %d created accounts", result, len(users))
+			}
+			for _, created := range svc.createdAccounts {
+				if created.Extra["codex_fingerprint_mode"] != "device" {
+					t.Fatalf("codex_fingerprint_mode = %v, want device", created.Extra["codex_fingerprint_mode"])
+				}
+				got, exists := created.Extra["openai_device_id"]
+				if len(users) == 1 && got != deviceID {
+					t.Fatalf("openai_device_id = %v, want %s", got, deviceID)
+				}
+				if len(users) > 1 && exists {
+					t.Fatalf("openai_device_id = %v, want each account to generate its own", got)
+				}
+			}
+		})
+	}
+}

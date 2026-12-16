@@ -12,6 +12,7 @@ import (
 
 	"github.com/Wei-Shaw/sub2api/internal/config"
 	"github.com/gin-gonic/gin"
+	"github.com/google/uuid"
 	"github.com/stretchr/testify/require"
 	"github.com/tidwall/gjson"
 	"github.com/tidwall/sjson"
@@ -295,4 +296,89 @@ func TestCodexForkKeepsParentPromptCacheKeyUpstream(t *testing.T) {
 				"a caller-chosen key keeps its own namespace")
 		})
 	}
+}
+
+func codexDeviceModeAccount(id int64, upstreamAccountID string) *Account {
+	account := newTestOAuthAccount(id, map[string]any{codexFingerprintModeExtraKey: string(codexFingerprintDevice)})
+	account.Credentials = map[string]any{"chatgpt_account_id": upstreamAccountID}
+	return account
+}
+
+// 「仅设备」档按账号换算编号时必须保住官方编号之间的关系：根线程的 session_id 就是 thread_id，
+// window_id 是「thread_id:序号」，内部会话的 cache key 是「来源:父线程」
+// （codex-rs core/src/client.rs responses_session_id、session_derived_cache_key）。
+func TestScopeCodexAccountIdentityValue_DeviceModeKeepsOfficialRelations(t *testing.T) {
+	account := codexDeviceModeAccount(11, "chatgpt-account-11")
+	const thread = "019b2000-0000-7000-8000-00000000000a"
+
+	scoped := scopeCodexAccountIdentityValue(account, 77, "thread", thread)
+
+	require.NotEqual(t, thread, scoped, "客户端原始编号不得直接送出")
+	require.Equal(t, scoped, scopeCodexAccountIdentityValue(account, 77, "thread", thread), "同一编号每次换算结果相同")
+	for _, kind := range []string{"session", "request", "turn", "prompt-cache"} {
+		require.Equal(t, scoped, scopeCodexAccountIdentityValue(account, 77, kind, thread), "原本相等的编号换算后仍相等：%s", kind)
+	}
+	require.Equal(t, scoped+":3", scopeCodexAccountIdentityValue(account, 77, "window", thread+":3"))
+	require.Equal(t, "guardian:"+scoped, scopeCodexAccountIdentityValue(account, 77, "session", "guardian:"+thread))
+
+	require.NotEqual(t, scoped, scopeCodexAccountIdentityValue(codexDeviceModeAccount(19, "chatgpt-account-19"), 77, "thread", thread),
+		"换到另一个上游账号后编号必须不同，否则两个账号会因同一会话编号被关联")
+	require.NotEqual(t, scoped, scopeCodexAccountIdentityValue(account, 78, "thread", thread), "不同 API Key 互相隔离")
+}
+
+// 官方 session/thread/turn 编号是 UUIDv7（前 48 位是创建时间），安装编号是 UUIDv4。
+func TestScopeCodexAccountIdentityValue_DeviceModeKeepsUUIDFormat(t *testing.T) {
+	account := codexDeviceModeAccount(11, "chatgpt-account-11")
+	for _, raw := range []string{
+		"019b2000-0000-7000-8000-00000000000a",
+		"019b2000-ffff-7abc-bdef-0123456789ab",
+		"0b5c9a52-6d1e-4c7a-9a39-2f6f0f1c1a01",
+	} {
+		before := uuid.MustParse(raw)
+		after, err := uuid.Parse(scopeCodexAccountIdentityValue(account, 77, "thread", raw))
+		require.NoError(t, err)
+		require.Equal(t, before.Version(), after.Version(), raw)
+		require.Equal(t, before.Variant(), after.Variant(), raw)
+		if before.Version() == 7 {
+			require.Equal(t, before[:6], after[:6], "UUIDv7 的创建时间保持不变：%s", raw)
+		}
+		require.NotEqual(t, before[8:], after[8:], raw)
+	}
+
+	plain := scopeCodexAccountIdentityValue(account, 77, "session", "client-session")
+	require.Equal(t, plain, scopeCodexAccountIdentityValue(account, 77, "thread", "client-session"), "非 UUID 编号同样不能因类型不同而分裂")
+	_, err := uuid.Parse(plain)
+	require.NoError(t, err)
+}
+
+// 关系保持只属于「仅设备」档；其它档位的既有换算结果不得改变。
+func TestScopeCodexAccountIdentityValue_OtherModesKeepPerKindValues(t *testing.T) {
+	const thread = "019b2000-0000-7000-8000-00000000000a"
+	for _, mode := range []codexFingerprintMode{codexFingerprintOff, codexFingerprintSession, codexFingerprintFull} {
+		account := newTestOAuthAccount(11, map[string]any{codexFingerprintModeExtraKey: string(mode)})
+		account.Credentials = map[string]any{"chatgpt_account_id": "chatgpt-account-11"}
+		require.Equal(t,
+			deriveStableUUIDv4("sub2api:codex-account-identity:v1:user:77:account:chatgpt:chatgpt-account-11:kind:thread:value:"+thread),
+			scopeCodexAccountIdentityValue(account, 77, "thread", thread), string(mode))
+	}
+}
+
+// 只有官方的几种写法保留编号以外的文字；别的客户端可能把电脑名之类的内容写进会话编号，必须整体换算。
+func TestScopeCodexAccountIdentityValue_DeviceModeHidesUnknownText(t *testing.T) {
+	account := codexDeviceModeAccount(11, "chatgpt-account-11")
+	const thread = "019b2000-0000-7000-8000-00000000000a"
+	for _, raw := range []string{
+		"home-laptop-" + thread,
+		"/Users/demo/project:" + thread,
+		thread + ":home-laptop",
+		thread + "," + thread,
+		strings.ToUpper(thread),
+	} {
+		scoped := scopeCodexAccountIdentityValue(account, 77, "session", raw)
+		_, err := uuid.Parse(scoped)
+		require.NoError(t, err, "%q 应整体换算成一个编号，实际为 %q", raw, scoped)
+	}
+	require.Equal(t,
+		"memory_consolidation:"+scopeCodexAccountIdentityValue(account, 77, "thread", thread),
+		scopeCodexAccountIdentityValue(account, 77, "session", "memory_consolidation:"+thread))
 }

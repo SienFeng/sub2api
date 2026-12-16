@@ -320,6 +320,9 @@ type Account struct {
 	ParentAccountID *int64 `json:"parent_account_id,omitempty"`
 	QuotaDimension  string `json:"quota_dimension,omitempty"`
 
+	// CodexInstallationID 是该账号启用 Codex 指纹收敛后固定使用的设备编号，尚未生成时为空。
+	CodexInstallationID string `json:"codex_installation_id,omitempty"`
+
 	// 影子账号回填的母账号信息（仅影子非空，源自母账号 Credentials/Extra）
 	ParentEmail                 string `json:"parent_email,omitempty"`
 	ParentPlanType              string `json:"parent_plan_type,omitempty"`
@@ -427,6 +430,7 @@ type AccountListItem struct {
 
 	ParentAccountID             *int64 `json:"parent_account_id,omitempty"`
 	QuotaDimension              string `json:"quota_dimension,omitempty"`
+	CodexInstallationID         string `json:"codex_installation_id,omitempty"`
 	ParentEmail                 string `json:"parent_email,omitempty"`
 	ParentPlanType              string `json:"parent_plan_type,omitempty"`
 	ParentPrivacyMode           string `json:"parent_privacy_mode,omitempty"`

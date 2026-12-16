@@ -1,0 +1,85 @@
+package service
+
+import (
+	"net/http"
+	"slices"
+	"strings"
+
+	"github.com/gin-gonic/gin"
+	"github.com/tidwall/gjson"
+	"github.com/tidwall/sjson"
+)
+
+// codexDirectExclusions 是客户端可以要求上游省略、而网关自己也不依赖的响应字段。清单以外的字段
+// （例如 usage）不转发，否则客户端能借此让用量统计失效。
+var codexDirectExclusions = []struct {
+	header string
+	fields []string
+}{
+	{header: "x-codex-exclude", fields: []string{"tools", "usage.attribution"}},
+	{header: "x-codex-exclude-stream-fields", fields: []string{"delta.sequence_number", "reasoning.added.encrypted_content"}},
+}
+
+// usesCodexDirectHeaders 判断出站请求头是否采用官方客户端直连时的形态：账号为「仅设备」档，且请求
+// 来自会发 session-id / thread-id 的官方客户端。其它档位、其它客户端沿用既有请求头。
+func usesCodexDirectHeaders(c *gin.Context, account *Account) bool {
+	if c == nil || c.Request == nil ||
+		activeCodexFingerprintMode(codexAccountIdentitySource(c, account)) != codexFingerprintDevice {
+		return false
+	}
+	return strings.TrimSpace(c.Request.Header.Get("session-id")) != "" ||
+		strings.TrimSpace(c.Request.Header.Get("thread-id")) != ""
+}
+
+// applyCodexDirectHeaders 让请求头与官方客户端直连时一致（codex-rs core/src/client.rs、
+// core/src/responses_metadata.rs）：补回白名单滤掉的官方请求头，去掉官方不发的下划线会话头。
+// 编号与正文使用同一套账号换算，两处的引用仍然对得上；其余只转发客户端自己带来的，不合成。
+// 旧版 compact 端点和 Messages 兼容桥接不是官方 /responses 请求，保持原样。
+func applyCodexDirectHeaders(c *gin.Context, account *Account, headers http.Header) {
+	if headers == nil || !usesCodexDirectHeaders(c, account) ||
+		isOpenAIResponsesCompactPath(c) || isOpenAICompatMessagesBridgeContext(c) {
+		return
+	}
+	client := c.Request.Header
+	source, apiKeyID := codexAccountIdentitySource(c, account), getAPIKeyIDFromContext(c)
+	for _, name := range [...]string{"session-id", "thread-id", "x-client-request-id", codexParentThreadIDHeader} {
+		if value := strings.TrimSpace(client.Get(name)); value != "" {
+			headers.Set(name, scopeCodexAccountIdentityValue(source, apiKeyID, "thread", value))
+		}
+	}
+	for _, name := range [...]string{openAISubagentHeader, "x-openai-memgen-request"} {
+		if value := strings.TrimSpace(client.Get(name)); value != "" {
+			headers.Set(name, value)
+		}
+	}
+	for _, exclusion := range codexDirectExclusions {
+		fields := strings.Split(client.Get(exclusion.header), ",")
+		fields = slices.DeleteFunc(fields, func(field string) bool {
+			return !slices.Contains(exclusion.fields, strings.TrimSpace(field))
+		})
+		if len(fields) > 0 {
+			headers.Set(exclusion.header, strings.Join(fields, ","))
+		}
+	}
+	headers.Del("session_id")
+	headers.Del("conversation_id")
+}
+
+// applyCodexBridgedTurnHeaders 处理 WebSocket 桥接成 HTTP 时的请求头。握手头属于整条连接，而桥接后每个
+// 回合各发一次请求：回合与窗口信息改取当前这一帧的，WebSocket 专用的协商头不发给 HTTP 端点。
+// 官方请求头里的 turn metadata 不含 tool_namespaces_info（长度不受控），这里同样去掉。
+func applyCodexBridgedTurnHeaders(c *gin.Context, account *Account, headers http.Header, body []byte) {
+	if headers == nil || !usesCodexDirectHeaders(c, account) {
+		return
+	}
+	headers.Del("OpenAI-Beta")
+	metadata := gjson.GetBytes(body, "client_metadata")
+	if windowID := strings.TrimSpace(metadata.Get("x-codex-window-id").String()); windowID != "" {
+		headers.Set("x-codex-window-id", windowID)
+	}
+	if turnMetadata := metadata.Get(codexTurnMetadataHeader).String(); turnMetadata != "" {
+		if trimmed, err := sjson.Delete(turnMetadata, "tool_namespaces_info"); err == nil {
+			headers.Set(codexTurnMetadataHeader, trimmed)
+		}
+	}
+}

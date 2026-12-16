@@ -90,6 +90,9 @@ func (s *OpenAIGatewayService) ProxyResponsesWebSocketFromClient(
 	if _, err := s.prepareCodexAccountIdentitySource(ctx, c, account); err != nil {
 		return err
 	}
+	// 握手头、首帧与后续帧共用这一份设备编号。gin context 会跨换号重试复用，必须无条件覆写（含 nil）。
+	codexFingerprint := resolveCodexDeviceFingerprintIDs(c, account)
+	stageCodexFingerprintIDs(c, codexFingerprint)
 	if err := validateOpenAIWSBearerToken(account, token); err != nil {
 		return err
 	}
@@ -359,6 +362,11 @@ func (s *OpenAIGatewayService) ProxyResponsesWebSocketFromClient(
 		if accountScoped {
 			normalized = accountScopedPayload
 		}
+		convergedPayload, fingerprintErr := applyCodexWSFingerprintToFrame(normalized, codexFingerprint)
+		if fingerprintErr != nil {
+			return openAIWSClientPayload{}, NewOpenAIWSClientCloseError(coderws.StatusPolicyViolation, "invalid websocket identity metadata", fingerprintErr)
+		}
+		normalized = convergedPayload
 		if responsesLite {
 			litePayload, _, liteErr := normalizeOpenAIResponsesLitePayloadForAccount(normalized, account)
 			if liteErr != nil {

@@ -2100,6 +2100,87 @@ describe('EditAccountModal', () => {
   })
 })
 
+describe('EditAccountModal Codex 设备编号', () => {
+  const deviceId = '5d2c1f0e-8a3b-4c6d-9e7f-102132435465'
+  const nextDeviceId = '7a6b5c4d-3e2f-4a1b-8c9d-0e1f2a3b4c5d'
+
+  function buildCodexAccount(extra: Record<string, unknown>, codexInstallationId?: string) {
+    return {
+      ...buildOpenAIOAuthParentAccount(),
+      extra: { codex_fingerprint_mode: 'device', ...extra },
+      codex_installation_id: codexInstallationId
+    } as any
+  }
+
+  async function submit(wrapper: ReturnType<typeof mountModal>) {
+    await wrapper.get('form#edit-account-form').trigger('submit.prevent')
+    await flushPromises()
+    return updateAccountMock.mock.calls.at(-1)?.[1]?.extra
+  }
+
+  const deviceIdInput = (wrapper: ReturnType<typeof mountModal>) =>
+    wrapper.get<HTMLInputElement>('[data-testid="codex-device-id"]')
+
+  beforeEach(() => {
+    updateAccountMock.mockReset()
+    updateAccountMock.mockResolvedValue(buildCodexAccount({}))
+    checkMixedChannelRiskMock.mockReset()
+    checkMixedChannelRiskMock.mockResolvedValue({ has_risk: false })
+  })
+
+  it('显示正在使用的编号，不改动就不写入', async () => {
+    const wrapper = mountModal(buildCodexAccount({}, deviceId))
+    expect(deviceIdInput(wrapper).element.value).toBe(deviceId)
+
+    const extra = await submit(wrapper)
+    expect(extra).toMatchObject({ codex_fingerprint_mode: 'device' })
+    expect(extra).not.toHaveProperty('openai_device_id')
+  })
+
+  it('保存新填写的编号，清空则恢复自动生成', async () => {
+    const wrapper = mountModal(buildCodexAccount({ openai_device_id: deviceId }, deviceId))
+    await deviceIdInput(wrapper).setValue(` ${nextDeviceId} `)
+    expect((await submit(wrapper))?.openai_device_id).toBe(nextDeviceId)
+
+    const cleared = mountModal(buildCodexAccount({ openai_device_id: deviceId }, deviceId))
+    await deviceIdInput(cleared).setValue('')
+    expect(await submit(cleared)).not.toHaveProperty('openai_device_id')
+  })
+
+  it('无效编号不能保存，没有改动的历史值可以', async () => {
+    const wrapper = mountModal(buildCodexAccount({}, deviceId))
+    await deviceIdInput(wrapper).setValue('my-macbook')
+    await submit(wrapper)
+    expect(updateAccountMock).not.toHaveBeenCalled()
+
+    const legacy = mountModal(buildCodexAccount({ openai_device_id: 'legacy-device' }, 'legacy-device'))
+    expect((await submit(legacy))?.openai_device_id).toBe('legacy-device')
+  })
+
+  it('关闭收敛时隐藏，已保存的编号原样保留', async () => {
+    const wrapper = mountModal(
+      buildCodexAccount({ codex_fingerprint_mode: 'off', openai_device_id: deviceId }, deviceId)
+    )
+    expect(wrapper.find('[data-testid="codex-device-id"]').exists()).toBe(false)
+    expect((await submit(wrapper))?.openai_device_id).toBe(deviceId)
+  })
+
+  it('Spark 影子账号跟随母账号，不提供单独填写', async () => {
+    const account = { ...buildOpenAISparkShadowAccount(), extra: { codex_fingerprint_mode: 'device' } }
+    const wrapper = mountModal(account)
+    expect(wrapper.find('[data-testid="codex-device-id"]').exists()).toBe(false)
+    expect(wrapper.text()).toContain('admin.accounts.openai.codexDeviceIdShadowHint')
+  })
+
+  it('切换到另一个账号时显示那个账号的编号', async () => {
+    const wrapper = mountModal(buildCodexAccount({}, deviceId))
+    await deviceIdInput(wrapper).setValue(nextDeviceId)
+    await wrapper.setProps({ account: { ...buildCodexAccount({}), id: 8 } })
+    await flushPromises()
+    expect(deviceIdInput(wrapper).element.value).toBe('')
+  })
+})
+
 describe('EditAccountModal OpenAI 自动使用重置卡', () => {
   beforeEach(() => {
     authIsSimpleMode.value = true

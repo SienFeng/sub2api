@@ -2082,7 +2082,7 @@ func (a *Account) GetOpenAIDeviceID() string {
 	if !a.IsOpenAIOAuth() {
 		return ""
 	}
-	return strings.TrimSpace(a.GetExtraString("openai_device_id"))
+	return strings.TrimSpace(a.GetExtraString(openAIDeviceIDExtraKey))
 }
 
 func (a *Account) GetOpenAISessionID() string {

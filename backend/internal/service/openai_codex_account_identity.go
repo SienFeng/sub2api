@@ -6,9 +6,11 @@ import (
 	"encoding/json"
 	"fmt"
 	"net/http"
+	"regexp"
 	"strings"
 
 	"github.com/gin-gonic/gin"
+	"github.com/google/uuid"
 	"github.com/tidwall/gjson"
 	"github.com/tidwall/sjson"
 )
@@ -105,6 +107,9 @@ func scopeCodexAccountIdentityValue(account *Account, apiKeyID int64, kind, raw 
 	if raw == "" || namespace == "" {
 		return raw
 	}
+	if activeCodexFingerprintMode(account) == codexFingerprintDevice {
+		return scopeCodexLinkedIdentityValue(apiKeyID, namespace, raw)
+	}
 	return deriveStableUUIDv4(fmt.Sprintf(
 		"sub2api:codex-account-identity:%s:user:%d:account:%s:kind:%s:value:%s",
 		codexAccountIdentityNamespaceVersion,
@@ -115,10 +120,42 @@ func scopeCodexAccountIdentityValue(account *Account, apiKeyID int64, kind, raw 
 	))
 }
 
-var codexAccountIdentityFields = []struct {
+// codexLinkedIdentityPattern 是官方编号的全部写法：单独的 UUID、「UUID:序号」（window_id）、
+// 「来源:UUID」（内部会话的 cache key，codex-rs core/src/client.rs session_derived_cache_key）。
+var codexLinkedIdentityPattern = regexp.MustCompile(`^([a-z_]+:)?([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})(:[0-9]+)?$`)
+
+// scopeCodexLinkedIdentityValue 是「仅设备」档的账号换算。官方编号互相引用：根线程的 session_id 就是
+// thread_id，window_id 以 thread_id 开头。因此这里不区分编号类型，官方写法里只换 UUID、保留前后缀，
+// 原本成立的关系换算后仍然成立；UUID 的版本和 UUIDv7 的创建时间也保持不变。其它写法可能夹带客户端自己的
+// 信息，整体换算。种子含 API Key 与账号 namespace，换号后得到的是另一组编号。
+func scopeCodexLinkedIdentityValue(apiKeyID int64, namespace, raw string) string {
+	prefix, value, suffix := "", raw, ""
+	if parts := codexLinkedIdentityPattern.FindStringSubmatch(raw); parts != nil {
+		prefix, value, suffix = parts[1], parts[2], parts[3]
+	}
+	scoped := uuid.MustParse(deriveStableUUIDv4(fmt.Sprintf(
+		"sub2api:codex-account-identity:%s:user:%d:account:%s:linked:%s",
+		codexAccountIdentityNamespaceVersion,
+		apiKeyID,
+		namespace,
+		value,
+	)))
+	if original, err := uuid.Parse(value); err == nil {
+		scoped[6] = original[6]&0xf0 | scoped[6]&0x0f
+		scoped[8] = original[8]&0xc0 | scoped[8]&0x3f
+		if original.Version() == 7 {
+			copy(scoped[:6], original[:6])
+		}
+	}
+	return prefix + scoped.String() + suffix
+}
+
+type codexAccountIdentityField struct {
 	name string
 	kind string
-}{
+}
+
+var codexAccountIdentityFields = []codexAccountIdentityField{
 	{name: "installation_id", kind: "installation"},
 	{name: "x-codex-installation-id", kind: "installation"},
 	{name: "session_id", kind: "session"},
@@ -132,12 +169,30 @@ var codexAccountIdentityFields = []struct {
 	{name: "x-client-request-id", kind: "request"},
 }
 
+// codexLinkedIdentityFields 另外包含指向其它线程、回合的引用。只有「仅设备」档能保持引用关系，
+// 其它档位按类型分别换算，换算引用也对不上，因此维持既有行为。
+var codexLinkedIdentityFields = append(append([]codexAccountIdentityField(nil), codexAccountIdentityFields...),
+	codexAccountIdentityField{name: "parent_thread_id", kind: "thread"},
+	codexAccountIdentityField{name: codexParentThreadIDHeader, kind: "thread"},
+	codexAccountIdentityField{name: "forked_from_thread_id", kind: "thread"},
+	codexAccountIdentityField{name: "parent_turn_id", kind: "turn"},
+	codexAccountIdentityField{name: "root_turn_id", kind: "turn"},
+	codexAccountIdentityField{name: "context_window_id", kind: "context-window"},
+)
+
+func codexAccountIdentityFieldsFor(account *Account) []codexAccountIdentityField {
+	if activeCodexFingerprintMode(account) == codexFingerprintDevice {
+		return codexLinkedIdentityFields
+	}
+	return codexAccountIdentityFields
+}
+
 func applyCodexAccountIdentityFields(values map[string]any, account *Account, apiKeyID int64) bool {
 	if values == nil || codexAccountIdentityNamespace(account) == "" {
 		return false
 	}
 	changed := false
-	for _, field := range codexAccountIdentityFields {
+	for _, field := range codexAccountIdentityFieldsFor(account) {
 		raw, ok := values[field.name].(string)
 		if !ok || strings.TrimSpace(raw) == "" {
 			continue
@@ -151,24 +206,43 @@ func applyCodexAccountIdentityFields(values map[string]any, account *Account, ap
 	return changed
 }
 
+// scopeCodexAccountTurnMetadata 换算一段 turn metadata 里的编号；没有改动时返回 false。
+func scopeCodexAccountTurnMetadata(raw string, account *Account, apiKeyID int64) (string, bool) {
+	if activeCodexFingerprintMode(account) == codexFingerprintDevice {
+		next, ok := rewriteCodexTurnMetadataStrings(raw, func(name, value string) string {
+			for _, field := range codexLinkedIdentityFields {
+				if field.name == name {
+					return scopeCodexAccountIdentityValue(account, apiKeyID, field.kind, value)
+				}
+			}
+			return value
+		})
+		return next, ok && next != raw
+	}
+	metadata := map[string]any{}
+	if err := json.Unmarshal([]byte(raw), &metadata); err != nil || metadata == nil {
+		return raw, false
+	}
+	if !applyCodexAccountIdentityFields(metadata, account, apiKeyID) {
+		return raw, false
+	}
+	rebuilt, err := marshalCodexTurnMetadata(metadata)
+	if err != nil {
+		return raw, false
+	}
+	return string(rebuilt), true
+}
+
 func applyCodexAccountIdentityEmbeddedMetadata(values map[string]any, account *Account, apiKeyID int64) bool {
 	raw, ok := values[openAIWSTurnMetadataHeader].(string)
 	if !ok || strings.TrimSpace(raw) == "" {
 		return false
 	}
-	metadata := map[string]any{}
-	if err := json.Unmarshal([]byte(raw), &metadata); err != nil || metadata == nil {
-		return false
+	scoped, changed := scopeCodexAccountTurnMetadata(raw, account, apiKeyID)
+	if changed {
+		values[openAIWSTurnMetadataHeader] = scoped
 	}
-	if !applyCodexAccountIdentityFields(metadata, account, apiKeyID) {
-		return false
-	}
-	rebuilt, err := marshalCodexTurnMetadata(metadata)
-	if err != nil {
-		return false
-	}
-	values[openAIWSTurnMetadataHeader] = string(rebuilt)
-	return true
+	return changed
 }
 
 // codexPromptCacheKeyKind scopes a prompt_cache_key that names the client's
@@ -270,7 +344,7 @@ func applyCodexAccountIdentityHeaders(headers http.Header, account *Account, api
 	if headers == nil || codexAccountIdentityNamespace(account) == "" {
 		return
 	}
-	for _, field := range codexAccountIdentityFields {
+	for _, field := range codexAccountIdentityFieldsFor(account) {
 		// Underscore session/conversation headers are rebuilt separately from the
 		// prompt cache key by each request builder.
 		if field.name == "session_id" {
@@ -282,11 +356,8 @@ func applyCodexAccountIdentityHeaders(headers http.Header, account *Account, api
 		}
 	}
 	if raw := strings.TrimSpace(headers.Get(openAIWSTurnMetadataHeader)); raw != "" {
-		metadata := map[string]any{}
-		if err := json.Unmarshal([]byte(raw), &metadata); err == nil && metadata != nil && applyCodexAccountIdentityFields(metadata, account, apiKeyID) {
-			if rebuilt, err := marshalCodexTurnMetadata(metadata); err == nil {
-				headers.Set(openAIWSTurnMetadataHeader, string(rebuilt))
-			}
+		if scoped, changed := scopeCodexAccountTurnMetadata(raw, account, apiKeyID); changed {
+			headers.Set(openAIWSTurnMetadataHeader, scoped)
 		}
 	}
 }

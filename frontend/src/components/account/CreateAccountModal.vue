@@ -3785,6 +3785,7 @@
             <Select v-model="codexFingerprintMode" data-testid="create-codex-fingerprint-mode-select" :options="codexFingerprintModeOptions" />
           </div>
         </div>
+        <CodexDeviceIdField v-if="usesCodexDeviceId" v-model="codexDeviceId" creating class="mt-4" />
       </div>
 
       <!-- OpenAI Compact 能力配置 -->
@@ -4394,6 +4395,8 @@ import BaseDialog from '@/components/common/BaseDialog.vue'
 import ConfirmDialog from '@/components/common/ConfirmDialog.vue'
 import Select from '@/components/common/Select.vue'
 import HelpTooltip from '@/components/common/HelpTooltip.vue'
+import CodexDeviceIdField from '@/components/account/CodexDeviceIdField.vue'
+import { isCodexDeviceIdAccepted } from '@/components/account/codexDeviceId'
 import UpstreamRequestIdHeaderField from '@/components/account/UpstreamRequestIdHeaderField.vue'
 import UpstreamGroupSyncButton from '@/components/account/UpstreamGroupSyncButton.vue'
 import OpenAIImageSizeTiersField from '@/components/account/OpenAIImageSizeTiersField.vue'
@@ -5050,6 +5053,14 @@ const codexCLIOnlyAppServerEnabled = ref(false)
 const codexRequestCompressionEnabled = ref(false)
 type CodexFingerprintMode = 'off' | 'device' | 'session' | 'full'
 const codexFingerprintMode = ref<CodexFingerprintMode>('off')
+// 账号固定使用的设备编号；留空由后端自动生成。
+const codexDeviceId = ref('')
+const usesCodexDeviceId = computed(
+  () =>
+    form.platform === 'openai' &&
+    accountCategory.value === 'oauth-based' &&
+    codexFingerprintMode.value !== 'off'
+)
 const codexFingerprintModeOptions = computed(() => [
   { value: 'off' as CodexFingerprintMode, label: t('admin.accounts.openai.codexFingerprintOff') },
   { value: 'device' as CodexFingerprintMode, label: t('admin.accounts.openai.codexFingerprintDevice') },
@@ -6035,6 +6046,7 @@ const resetForm = () => {
   codexCLIOnlyAppServerEnabled.value = false
   codexRequestCompressionEnabled.value = false
   codexFingerprintMode.value = 'off'
+  codexDeviceId.value = ''
   anthropicPassthroughEnabled.value = false
   anthropicAPIKeyAuthScheme.value = 'x_api_key'
   webSearchEmulationMode.value = 'default'
@@ -6157,6 +6169,10 @@ const buildOpenAIExtra = (base?: Record<string, unknown>): Record<string, unknow
     extra.codex_fingerprint_mode = codexFingerprintMode.value
   } else {
     delete extra.codex_fingerprint_mode
+  }
+  const deviceId = codexDeviceId.value.trim()
+  if (usesCodexDeviceId.value && deviceId) {
+    extra.openai_device_id = deviceId
   }
   if (openAICompactMode.value !== 'auto') {
     extra.openai_compact_mode = openAICompactMode.value
@@ -6315,6 +6331,10 @@ const handleSubmit = async () => {
   if (isOAuthFlow.value) {
     if (!isGrokSSOInputMethod.value && !form.name.trim()) {
       appStore.showError(t('admin.accounts.pleaseEnterAccountName'))
+      return
+    }
+    if (usesCodexDeviceId.value && !isCodexDeviceIdAccepted(codexDeviceId.value)) {
+      appStore.showError(t('admin.accounts.openai.codexDeviceIdInvalid'))
       return
     }
     const canContinue = await ensureAntigravityMixedChannelConfirmed(async () => {
@@ -7332,6 +7352,10 @@ const handleOpenAIBatchRT = async (refreshTokenInput: string, clientId?: string)
         }
         const oauthExtra = oauthClient.buildExtraInfo(tokenInfo) as Record<string, unknown> | undefined
         const extra = buildOpenAIExtra(oauthExtra)
+        // 设备编号每个账号一个，批量添加时各自生成
+        if (refreshTokens.length > 1) {
+          delete extra?.openai_device_id
+        }
 
         // Add model mapping for OpenAI OAuth accounts（透传模式下不应用）
         if (shouldCreateOpenAI && !isOpenAIModelRestrictionDisabled.value) {

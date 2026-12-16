@@ -44,3 +44,17 @@ func TestSetCodexUserAgentVersion(t *testing.T) {
 	require.Empty(t, SetCodexUserAgentVersion("/0.1.0", "0.146.0"))
 	require.Empty(t, SetCodexUserAgentVersion("codex_cli_rs/0.1.0", ""))
 }
+
+// Codex App 的尾部标识组写的是 App 自己的版本号（26.x），与首段的 Codex 引擎版本是两个独立声明
+// （codex-rs：首段取 CARGO_PKG_VERSION，尾部取 clientInfo.version）。跟着首段一起改会拼出
+// 官方 App 不可能出现的身份。
+func TestSetCodexUserAgentVersionKeepsIndependentTrailerVersion(t *testing.T) {
+	require.Equal(t,
+		"Codex Desktop/0.178.0-alpha.5 (Mac OS 26.0.1; arm64) unknown (Codex Desktop; 26.1212.41730)",
+		SetCodexUserAgentVersion("Codex Desktop/0.142.0 (Mac OS 26.0.1; arm64) unknown (Codex Desktop; 26.1212.41730)", "0.178.0-alpha.5"),
+	)
+	require.Equal(t,
+		"codex_vscode/0.178.0 (Ubuntu 22.4.0; x86_64) vscode (codex_vscode; 26.616.71553)",
+		SetCodexUserAgentVersion("codex_vscode/0.142.0 (Ubuntu 22.4.0; x86_64) vscode (codex_vscode; 26.616.71553)", "0.178.0"),
+	)
+}

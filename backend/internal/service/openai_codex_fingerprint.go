@@ -10,6 +10,7 @@ import (
 	"strings"
 	"time"
 
+	infraerrors "github.com/Wei-Shaw/sub2api/internal/pkg/errors"
 	"github.com/gin-gonic/gin"
 	"github.com/google/uuid"
 	"github.com/tidwall/gjson"
@@ -82,6 +83,8 @@ const (
 const (
 	codexFingerprintModeExtraKey = "codex_fingerprint_mode"
 	codexFingerprintSeedExtraKey = "codex_fingerprint_seed"
+	// openAIDeviceIDExtraKey 保存管理员为账号填写的设备编号，未填写时由种子派生。
+	openAIDeviceIDExtraKey = "openai_device_id"
 )
 
 func canonicalCodexFingerprintSeed(value any) (string, bool) {
@@ -172,6 +175,32 @@ func prepareCodexFingerprintExtraForUpdate(account *Account, extra map[string]an
 	return prepared
 }
 
+// normalizeOpenAIDeviceIDExtra 校验管理员填写的设备编号，并写成官方客户端发送的小写带连字符格式。
+// 留空表示改用自动生成的编号。没有改动的旧值不拦，否则历史数据会让整个账号无法保存。
+func normalizeOpenAIDeviceIDExtra(extra, previous map[string]any) error {
+	raw, exists := extra[openAIDeviceIDExtraKey]
+	if !exists {
+		return nil
+	}
+	value, isString := raw.(string)
+	if isString {
+		if saved, ok := previous[openAIDeviceIDExtraKey].(string); ok && saved == value {
+			return nil
+		}
+		value = strings.TrimSpace(value)
+	}
+	if raw == nil || (isString && value == "") {
+		delete(extra, openAIDeviceIDExtraKey)
+		return nil
+	}
+	parsed, err := uuid.Parse(value)
+	if err != nil || parsed == uuid.Nil {
+		return infraerrors.BadRequest("INVALID_OPENAI_DEVICE_ID", openAIDeviceIDExtraKey+" must be a UUID")
+	}
+	extra[openAIDeviceIDExtraKey] = parsed.String()
+	return nil
+}
+
 func sanitizedCodexFingerprintExtraUpdates(updates map[string]any) map[string]any {
 	if updates == nil {
 		return nil
@@ -237,6 +266,16 @@ func resolveConvergedInstallationID(account *Account, seed string) string {
 		return ""
 	}
 	return deriveStableUUIDv4("sub2api:codex-install-id:v2:" + seed)
+}
+
+// CodexInstallationID 返回该账号启用指纹收敛后固定使用的设备编号；还没有编号时为空。关闭收敛不会丢弃编号，
+// 重新启用后仍是同一个。影子账号可能沿用母账号的编号（见 codexFingerprintSource），单看自己无法确定，返回空。
+func (a *Account) CodexInstallationID() string {
+	if a == nil || !a.IsOpenAIOAuthLike() || a.IsShadow() {
+		return ""
+	}
+	seed, _ := codexFingerprintSeed(a.Extra)
+	return resolveConvergedInstallationID(a, seed)
 }
 
 // resolveConvergedSessionID 返回账号级恒定的 session_id。
@@ -352,6 +391,59 @@ func resolveCodexFingerprintIDsFromRequest(account *Account, clientHeaders http.
 	return resolveCodexFingerprintIDs(account, clientSessionID, mode)
 }
 
+// codexFingerprintSource 返回决定本次设备指纹的账号。Spark 影子账号借用母账号的登录凭据，上游看到的
+// 是同一个 ChatGPT 账号：母账号是「仅设备」档时影子沿用它的设备编号，否则同一个账号会冒出第二台设备。
+func codexFingerprintSource(c *gin.Context, account *Account) *Account {
+	if account.IsShadow() {
+		if parent := codexAccountIdentitySource(c, account); activeCodexFingerprintMode(parent) == codexFingerprintDevice {
+			return parent
+		}
+	}
+	return account
+}
+
+// resolveCodexAttemptFingerprintIDs 为当前选中的账号解析收敛 ID。结果记在当前账号名下，
+// stagedCodexFingerprintIDs 据此丢弃换号前那个账号留下的值。
+func resolveCodexAttemptFingerprintIDs(c *gin.Context, account *Account) *codexFingerprintIDs {
+	var clientHeaders http.Header
+	if c != nil && c.Request != nil {
+		clientHeaders = c.Request.Header
+	}
+	ids := resolveCodexFingerprintIDsFromRequest(codexFingerprintSource(c, account), clientHeaders)
+	if ids != nil {
+		ids.accountID = account.ID
+	}
+	return ids
+}
+
+// resolveCodexDeviceFingerprintIDs 只解析设备编号，任何非 off 档都一样。用于 WebSocket 入口：一条连接会
+// 先后承载多个回合，而 session / full 档的 turn_id 每次解析都重新生成，放到连接级会把所有回合压成同一个
+// （HTTP 桥接按回合另行解析，不使用本结果）；也用于只带一段 turn metadata 的网页搜索。
+func resolveCodexDeviceFingerprintIDs(c *gin.Context, account *Account) *codexFingerprintIDs {
+	source := codexFingerprintSource(c, account)
+	if source.GetCodexFingerprintMode() == codexFingerprintOff {
+		return nil
+	}
+	ids := resolveCodexFingerprintIDs(source, "", codexFingerprintDevice)
+	if ids != nil {
+		ids.accountID = account.ID
+	}
+	return ids
+}
+
+// applyCodexWSFingerprintToFrame 改写客户端一帧里的设备编号。response.create 缺少 client_metadata
+// 时与 HTTP 路径一样补上；session.update 等事件的字段由上游约束，只改写客户端自己带来的。
+func applyCodexWSFingerprintToFrame(frame []byte, ids *codexFingerprintIDs) ([]byte, error) {
+	if ids == nil {
+		return frame, nil
+	}
+	if gjson.GetBytes(frame, "type").String() != "response.create" && !gjson.GetBytes(frame, "client_metadata").IsObject() {
+		return frame, nil
+	}
+	next, _, err := applyCodexFingerprintClientMetadataRaw(frame, ids)
+	return next, err
+}
+
 // applyCodexFingerprintHeaders 按预计算的收敛 ID 改写出站 HTTP 头中的设备指纹。
 // 在 buildUpstreamRequest 的白名单透传之后、enforceCodexIdentityHeaders 之前调用。
 func applyCodexFingerprintHeaders(h http.Header, ids *codexFingerprintIDs) {
@@ -363,9 +455,9 @@ func applyCodexFingerprintHeaders(h http.Header, ids *codexFingerprintIDs) {
 	h.Set("x-codex-installation-id", ids.installationID)
 
 	if ids.mode == codexFingerprintDevice {
-		rewriteCodexTurnMetadataFields(h, map[string]any{
-			"installation_id": ids.installationID,
-		})
+		if raw := strings.TrimSpace(h.Get("x-codex-turn-metadata")); raw != "" {
+			h.Set("x-codex-turn-metadata", convergeCodexDeviceTurnMetadata(raw, ids.installationID))
+		}
 		return
 	}
 
@@ -385,6 +477,25 @@ func applyCodexFingerprintHeaders(h http.Header, ids *codexFingerprintIDs) {
 		"window_id":               ids.windowID,
 		"turn_started_at_unix_ms": ids.turnStartedAtUnixMs,
 	})
+}
+
+// convergeCodexDeviceTurnMetadata 换上账号的设备编号，其余内容与字段顺序不变。官方在部分请求里
+// 不写 installation_id（core/src/responses_metadata.rs 的 memory 请求），此时也不补。
+// 非法或非对象的值与其它档位一样重建，避免留下客户端自己的身份。
+func convergeCodexDeviceTurnMetadata(raw, installationID string) string {
+	if next, ok := rewriteCodexTurnMetadataStrings(raw, func(name, value string) string {
+		if name == "installation_id" {
+			return installationID
+		}
+		return value
+	}); ok {
+		return next
+	}
+	rebuilt, err := marshalCodexTurnMetadata(map[string]any{"installation_id": installationID})
+	if err != nil {
+		return raw
+	}
+	return string(rebuilt)
 }
 
 // rewriteCodexTurnMetadataFields 解析 x-codex-turn-metadata 头中的 JSON，
@@ -449,9 +560,9 @@ func applyCodexFingerprintToClientMetadataMap(existing map[string]any, ids *code
 	}
 
 	if ids.mode == codexFingerprintDevice {
-		rewriteClientMetadataEmbeddedTurnMetadata(existing, map[string]any{
-			"installation_id": ids.installationID,
-		})
+		if raw, ok := existing["x-codex-turn-metadata"].(string); ok && raw != "" {
+			existing["x-codex-turn-metadata"] = convergeCodexDeviceTurnMetadata(raw, ids.installationID)
+		}
 		return modified
 	}
 

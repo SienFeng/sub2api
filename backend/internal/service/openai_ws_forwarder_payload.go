@@ -146,6 +146,11 @@ func (s *OpenAIGatewayService) buildOpenAIWSHeaders(
 	}
 	applyCodexAccountIdentityHeaders(headers, codexAccountIdentitySource(c, account), getAPIKeyIDFromContext(c))
 	applyStagedCodexFingerprintHeaders(c, account, headers)
+	if usesCodexDirectHeaders(c, account) {
+		// 官方握手只有 session-id / thread-id，没有下划线会话头。
+		headers.Del("session_id")
+		headers.Del("conversation_id")
+	}
 
 	if account != nil && account.UsesOpenAICodexProtocol() {
 		if err := resolveAndSetOpenAIChatGPTAccountHeaders(ctx, s.accountRepo, headers, account); err != nil {
@@ -245,6 +250,20 @@ func setOpenAIWSTurnMetadata(payload map[string]any, turnMetadata string) {
 			openAIWSTurnMetadataHeader: metadata,
 		}
 	}
+}
+
+// setOpenAIWSAccountTurnMetadata 把客户端请求头里的 turn metadata 写进 payload。OAuth 账号的正文
+// 已换算成本账号的编号，请求头里仍是客户端原值：正文自带时不得再被它盖掉，正文没带时先换算再补。
+func setOpenAIWSAccountTurnMetadata(payload map[string]any, turnMetadata string, account *Account, apiKeyID int64) {
+	if codexAccountIdentityNamespace(account) != "" {
+		if clientMetadata, ok := payload["client_metadata"].(map[string]any); ok {
+			if existing, ok := clientMetadata[openAIWSTurnMetadataHeader].(string); ok && strings.TrimSpace(existing) != "" {
+				return
+			}
+		}
+		turnMetadata, _ = scopeCodexAccountTurnMetadata(strings.TrimSpace(turnMetadata), account, apiKeyID)
+	}
+	setOpenAIWSTurnMetadata(payload, turnMetadata)
 }
 
 func setOpenAIWSWindowIDMetadata(payload map[string]any, windowID string) {

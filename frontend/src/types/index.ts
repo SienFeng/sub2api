@@ -1328,6 +1328,8 @@ export interface Account {
   concurrency: number
   load_factor?: number | null
   current_concurrency?: number // Real-time concurrency count from Redis
+  // 启用 Codex 指纹收敛后固定使用的设备编号；还没有编号或影子账号时为空。
+  codex_installation_id?: string
   // 分时段并发规则的当前求值结果；未启用时为空。关闭时段 effective_concurrency 为 0。
   concurrency_schedule_state?: {
     closed: boolean

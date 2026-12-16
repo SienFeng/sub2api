@@ -2762,6 +2762,15 @@
             <Select v-model="codexFingerprintMode" data-testid="edit-codex-fingerprint-mode-select" :options="codexFingerprintModeOptions" />
           </div>
         </div>
+        <CodexDeviceIdField
+          v-if="usesCodexDeviceId"
+          v-model="codexDeviceId"
+          :saved="account.codex_installation_id"
+          class="mt-4"
+        />
+        <p v-else-if="isSparkShadow" class="input-hint mt-3">
+          {{ t('admin.accounts.openai.codexDeviceIdShadowHint') }}
+        </p>
       </div>
 
       <!-- OpenAI 订阅档位手动覆盖（Plus/Pro/Free），仅 OAuth 非影子账号 -->
@@ -3549,6 +3558,8 @@ import BaseDialog from '@/components/common/BaseDialog.vue'
 import ConfirmDialog from '@/components/common/ConfirmDialog.vue'
 import Select from '@/components/common/Select.vue'
 import HelpTooltip from '@/components/common/HelpTooltip.vue'
+import CodexDeviceIdField from '@/components/account/CodexDeviceIdField.vue'
+import { isCodexDeviceIdAccepted } from '@/components/account/codexDeviceId'
 import UpstreamRequestIdHeaderField from '@/components/account/UpstreamRequestIdHeaderField.vue'
 import UpstreamGroupSyncButton from '@/components/account/UpstreamGroupSyncButton.vue'
 import OpenAIImageSizeTiersField from '@/components/account/OpenAIImageSizeTiersField.vue'
@@ -3690,6 +3701,13 @@ const selectableGroups = computed(() => {
 // Spark 影子账号(parent_account_id 非空):代理恒继承母账号,不可独立编辑(外审 B/P1),
 // 故隐藏代理选择器。
 const isSparkShadow = computed(() => props.account?.parent_account_id != null)
+const usesCodexDeviceId = computed(
+  () =>
+    props.account?.platform === 'openai' &&
+    props.account.type === 'oauth' &&
+    !isSparkShadow.value &&
+    codexFingerprintMode.value !== 'off'
+)
 
 const hideAccountLongContextBilling = computed(() => {
   return allSelectedGroupsEnableLongContextPricing(form.group_ids, props.groups)
@@ -4362,6 +4380,8 @@ const codexCLIOnlyAppServerEnabled = ref(false)
 const codexRequestCompressionEnabled = ref(false)
 type CodexFingerprintMode = 'off' | 'device' | 'session' | 'full'
 const codexFingerprintMode = ref<CodexFingerprintMode>('off')
+// 账号固定使用的设备编号；清空表示改回自动生成的编号。
+const codexDeviceId = ref('')
 type CodexImageToolMode = 'inherit' | 'enabled' | 'disabled' | 'block'
 const codexImageToolMode = ref<CodexImageToolMode>('inherit')
 type AnthropicAPIKeyAuthScheme = 'x_api_key' | 'authorization_bearer'
@@ -4887,6 +4907,7 @@ const syncFormFromAccount = (newAccount: Account | null) => {
   codexCLIOnlyAppServerEnabled.value = false
   codexRequestCompressionEnabled.value = false
   codexFingerprintMode.value = 'off'
+  codexDeviceId.value = ''
   codexImageToolMode.value = 'inherit'
   anthropicPassthroughEnabled.value = false
   anthropicAPIKeyAuthScheme.value = 'x_api_key'
@@ -4946,6 +4967,7 @@ const syncFormFromAccount = (newAccount: Account | null) => {
       codexFingerprintMode.value = (['off', 'device', 'session', 'full'].includes(fpMode || '')
         ? fpMode as CodexFingerprintMode
         : 'off')
+      codexDeviceId.value = newAccount.codex_installation_id ?? ''
     }
     const credentials = newAccount.credentials as Record<string, unknown> | undefined
     const compactMappings = credentials?.compact_model_mapping as Record<string, string> | undefined
@@ -5905,6 +5927,13 @@ const handleSubmit = async () => {
     return
   }
   if (
+    usesCodexDeviceId.value &&
+    !isCodexDeviceIdAccepted(codexDeviceId.value, props.account.codex_installation_id)
+  ) {
+    appStore.showError(t('admin.accounts.openai.codexDeviceIdInvalid'))
+    return
+  }
+  if (
     props.account.platform === 'openai' &&
     props.account.type === 'oauth' &&
     !isSparkShadow.value &&
@@ -6648,6 +6677,15 @@ const handleSubmit = async () => {
           newExtra.codex_fingerprint_mode = codexFingerprintMode.value
         } else {
           delete newExtra.codex_fingerprint_mode
+        }
+        // 显示的可能是自动生成的编号：没有改动就不写入，保持由后端派生。
+        const deviceId = codexDeviceId.value.trim()
+        if (usesCodexDeviceId.value && deviceId !== (props.account.codex_installation_id ?? '')) {
+          if (deviceId) {
+            newExtra.openai_device_id = deviceId
+          } else {
+            delete newExtra.openai_device_id
+          }
         }
       }
 

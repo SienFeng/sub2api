@@ -887,6 +887,13 @@ export default {
         codexFingerprintDevice: '仅设备',
         codexFingerprintSession: '设备+会话',
         codexFingerprintFull: '完全收敛',
+        codexDeviceId: '设备编号',
+        codexDeviceIdPlaceholder: '留空则自动生成',
+        codexDeviceIdDesc:
+          '无论请求来自哪台电脑，经这个账号发给 OpenAI 的 Codex 请求都使用这一个编号，保存后不会自动变化。也可以填写常用电脑上 ~/.codex/installation_id 文件里的编号。',
+        codexDeviceIdBatchNote: '一次添加多个账号时不使用这里填写的编号，每个账号各自生成。',
+        codexDeviceIdInvalid: '设备编号格式不正确，应类似 5d2c1f0e-8a3b-4c6d-9e7f-102132435465；也可以留空。',
+        codexDeviceIdShadowHint: '母账号选择「仅设备」时，影子账号直接沿用母账号的设备编号，不看这里的选择。',
         codexImageTool: 'Codex 图片桥接策略',
         codexImageToolDesc:
           '统一控制 Codex /responses 文本请求的 hosted image_generation 桥接和客户端图片工具声明。hosted 工具自动注入仅适用于非 Responses Lite 请求；账号级策略优先于渠道和全局配置，不影响独立图片生成接口。',

@@ -381,6 +381,25 @@ func TestGetOpenAICodexCanonicalUserAgentRebuildsPanelUAVersion(t *testing.T) {
 		)
 	})
 
+	// App 的尾部是 App 自己的版本号，不随 Codex 版本变化；出站三元组仍须同源自洽。
+	t.Run("App UA 保留自己的尾部版本", func(t *testing.T) {
+		svc := NewSettingService(&codexVersionSettingRepoStub{values: map[string]string{
+			SettingKeyOpenAICodexUserAgent:     "Codex Desktop/0.170.0 (Mac OS 26.0.1; arm64) unknown (Codex Desktop; 26.1212.41730)",
+			SettingKeyOpenAICodexClientVersion: "0.178.0-alpha.5",
+		}}, nil)
+		const want = "Codex Desktop/0.178.0-alpha.5 (Mac OS 26.0.1; arm64) unknown (Codex Desktop; 26.1212.41730)"
+		require.Equal(t, want, svc.GetOpenAICodexCanonicalUserAgent(context.Background()))
+
+		SetCodexCanonicalUserAgentResolver(func() string {
+			return svc.GetOpenAICodexCanonicalUserAgent(context.Background())
+		})
+		t.Cleanup(func() { SetCodexCanonicalUserAgentResolver(nil) })
+		identity := resolveCodexOutboundIdentity("")
+		require.Equal(t, want, identity.userAgent)
+		require.Equal(t, "Codex Desktop", identity.originator)
+		require.Equal(t, "0.178.0-alpha.5", identity.version)
+	})
+
 	// 面板版本号覆写优先级仍然高于同步值：管理员固定版本的诉求不被重建绕开。
 	t.Run("面板版本号覆写优先", func(t *testing.T) {
 		svc := NewSettingService(&codexVersionSettingRepoStub{values: map[string]string{

@@ -9,6 +9,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"maps"
 	"strconv"
 	"strings"
 	"time"
@@ -186,6 +187,11 @@ func (h *AccountHandler) importCodexSessions(ctx context.Context, req CodexSessi
 		priority = *req.Priority
 	}
 	credentialExtras := sanitizeCodexImportCredentialExtras(req.CredentialExtras)
+	if len(entries) > 1 {
+		// 设备编号每个账号一个：一次导入多个账号时不共用表单里填写的那一个，各自自动生成。
+		req.Extra = maps.Clone(req.Extra)
+		delete(req.Extra, "openai_device_id")
+	}
 	skipDefaultGroupBind := false
 	if req.SkipDefaultGroupBind != nil {
 		skipDefaultGroupBind = *req.SkipDefaultGroupBind
