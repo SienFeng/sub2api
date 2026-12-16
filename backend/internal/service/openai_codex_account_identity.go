@@ -259,6 +259,69 @@ func codexPromptCacheKeyKind(promptCacheKey, bodySessionID, clientSessionID stri
 	return "prompt-cache"
 }
 
+// codexGuardianSessionLinePattern 匹配自动审核提示词里写明被审会话的那一行。官方把它单独作为一段文字
+// （codex-rs guardian-context/src/composition.rs），因此只认整段恰好是这一行的内容。
+var codexGuardianSessionLinePattern = regexp.MustCompile(`^(Reviewed Codex session id: )([0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12})(\n?)$`)
+
+func isCodexGuardianClientMetadata(clientMetadata map[string]any) bool {
+	subagent, _ := clientMetadata[openAISubagentHeader].(string)
+	return subagent == "guardian"
+}
+
+// scopeCodexGuardianSessionLine 换算那一行里的会话编号，使其与同一请求的 session_id 一致；其它文字返回 false。
+func scopeCodexGuardianSessionLine(text string, account *Account, apiKeyID int64) (string, bool) {
+	parts := codexGuardianSessionLinePattern.FindStringSubmatch(text)
+	if parts == nil {
+		return text, false
+	}
+	return parts[1] + scopeCodexAccountIdentityValue(account, apiKeyID, "session", parts[2]) + parts[3], true
+}
+
+func scopeCodexGuardianInputMap(input []any, account *Account, apiKeyID int64) bool {
+	changed := false
+	for _, rawItem := range input {
+		item, _ := rawItem.(map[string]any)
+		content, _ := item["content"].([]any)
+		for _, rawPart := range content {
+			part, _ := rawPart.(map[string]any)
+			text, _ := part["text"].(string)
+			if scoped, ok := scopeCodexGuardianSessionLine(text, account, apiKeyID); ok {
+				part["text"] = scoped
+				changed = true
+			}
+		}
+	}
+	return changed
+}
+
+// scopeCodexGuardianInputRaw 只重写含有那一行的消息，其余消息逐字拼回，整个正文只拼接一次。
+func scopeCodexGuardianInputRaw(input gjson.Result, account *Account, apiKeyID int64) (string, bool, error) {
+	if !input.IsArray() {
+		return input.Raw, false, nil
+	}
+	items := input.Array()
+	rebuilt := make([]string, 0, len(items))
+	changed := false
+	for _, item := range items {
+		raw := item.Raw
+		if content := item.Get("content"); content.IsArray() {
+			for i, part := range content.Array() {
+				scoped, ok := scopeCodexGuardianSessionLine(part.Get("text").String(), account, apiKeyID)
+				if !ok {
+					continue
+				}
+				next, err := sjson.Set(raw, fmt.Sprintf("content.%d.text", i), scoped)
+				if err != nil {
+					return input.Raw, false, err
+				}
+				raw, changed = next, true
+			}
+		}
+		rebuilt = append(rebuilt, raw)
+	}
+	return "[" + strings.Join(rebuilt, ",") + "]", changed, nil
+}
+
 func applyCodexAccountIdentityClientMetadataMap(requestBody map[string]any, account *Account, apiKeyID int64, clientSessionID string) bool {
 	if requestBody == nil || codexAccountIdentityNamespace(account) == "" {
 		return false
@@ -274,6 +337,12 @@ func applyCodexAccountIdentityClientMetadataMap(requestBody map[string]any, acco
 		if applyCodexAccountIdentityEmbeddedMetadata(clientMetadata, account, apiKeyID) {
 			changed = true
 		}
+		if isCodexGuardianClientMetadata(clientMetadata) {
+			input, _ := requestBody["input"].([]any)
+			if scopeCodexGuardianInputMap(input, account, apiKeyID) {
+				changed = true
+			}
+		}
 	}
 	if raw, ok := requestBody["prompt_cache_key"].(string); ok && strings.TrimSpace(raw) != "" {
 		kind := codexPromptCacheKeyKind(raw, originalBodySessionID, clientSessionID)
@@ -287,8 +356,8 @@ func applyCodexAccountIdentityClientMetadataMap(requestBody map[string]any, acco
 }
 
 // applyCodexAccountIdentityClientMetadataRaw scopes only the small identity
-// subobjects with gjson/sjson. The passthrough hot path never unmarshals the
-// potentially multi-megabyte request body.
+// subobjects (plus the session line of guardian prompts) with gjson/sjson. The
+// passthrough hot path never unmarshals the potentially multi-megabyte request body.
 func applyCodexAccountIdentityClientMetadataRaw(body []byte, account *Account, apiKeyID int64, clientSessionID string) ([]byte, bool, error) {
 	if len(body) == 0 || codexAccountIdentityNamespace(account) == "" {
 		return body, false, nil
@@ -322,6 +391,18 @@ func applyCodexAccountIdentityClientMetadataRaw(body []byte, account *Account, a
 				return body, false, fmt.Errorf("splice account-scoped client_metadata: %w", setErr)
 			}
 			changed = true
+		}
+		if isCodexGuardianClientMetadata(clientMetadata) {
+			input, inputChanged, err := scopeCodexGuardianInputRaw(root.Get("input"), account, apiKeyID)
+			if err != nil {
+				return body, false, fmt.Errorf("scope guardian session line: %w", err)
+			}
+			if inputChanged {
+				if next, err = sjson.SetRawBytes(next, "input", []byte(input)); err != nil {
+					return body, false, fmt.Errorf("splice guardian input: %w", err)
+				}
+				changed = true
+			}
 		}
 	}
 	if promptCacheKey := gjson.GetBytes(body, "prompt_cache_key"); promptCacheKey.Type == gjson.String && strings.TrimSpace(promptCacheKey.String()) != "" {

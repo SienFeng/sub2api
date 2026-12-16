@@ -65,6 +65,27 @@ func applyCodexDirectHeaders(c *gin.Context, account *Account, headers http.Head
 	headers.Del("conversation_id")
 }
 
+// codexImageTurnIDHeader 标明一次生图属于哪个回合，只有官方生图工具会发。
+const codexImageTurnIDHeader = "x-codex-image-turn-id"
+
+// applyCodexDirectImageHeaders 让「仅设备」档的生图请求头与官方客户端直连时一致：补回回合编号，去掉构造
+// 对话请求时加上、官方生图不发的头（codex-rs ext/image-generation/src/backend.rs image_request_headers）。
+// 第三方生图客户端不带回合编号，请求头保持原样。
+func applyCodexDirectImageHeaders(c *gin.Context, account *Account, headers http.Header) {
+	if headers == nil || c == nil || c.Request == nil {
+		return
+	}
+	source := codexAccountIdentitySource(c, account)
+	turnID := strings.TrimSpace(c.Request.Header.Get(codexImageTurnIDHeader))
+	if turnID == "" || activeCodexFingerprintMode(source) != codexFingerprintDevice {
+		return
+	}
+	headers.Set(codexImageTurnIDHeader, scopeCodexAccountIdentityValue(source, getAPIKeyIDFromContext(c), "turn", turnID))
+	for _, name := range [...]string{"session_id", "conversation_id", "x-codex-beta-features", openAICodexRoutingHintHeader} {
+		headers.Del(name)
+	}
+}
+
 // applyCodexBridgedTurnHeaders 处理 WebSocket 桥接成 HTTP 时的请求头。握手头属于整条连接，而桥接后每个
 // 回合各发一次请求：回合与窗口信息改取当前这一帧的，WebSocket 专用的协商头不发给 HTTP 端点。
 // 官方请求头里的 turn metadata 不含 tool_namespaces_info（长度不受控），这里同样去掉。

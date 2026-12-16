@@ -223,6 +223,75 @@ func TestAccountTestService_OpenAIShadowUsesParentCredentialsAndShadowModel(t *t
 	require.Contains(t, recorder.Body.String(), `"success":true`)
 }
 
+// 后台「测试连接」和定时测试也是用这个账号发出的对话请求，设备编号必须与正常对话相同；影子账号跟随母账号。
+// 未开启收敛的账号不补编号。
+func TestAccountTestService_OpenAIOAuthTestSendsAccountInstallationID(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	parentID := int64(9100)
+	parent := codexWireParentAccount(parentID)
+	device := codexWireAccount(9001, codexFingerprintDevice, nil)
+	shadow := codexWireAccount(9101, codexFingerprintOff, nil)
+	shadow.ParentAccountID, shadow.QuotaDimension, shadow.Credentials = &parentID, QuotaDimensionSpark, map[string]any{}
+	delete(shadow.Extra, codexFingerprintSeedExtraKey)
+	session := codexWireAccount(9003, codexFingerprintSession, nil)
+	full := codexWireAccount(9004, codexFingerprintFull, nil)
+	off := codexWireAccount(9002, codexFingerprintOff, nil)
+
+	for _, tc := range []struct {
+		name    string
+		account *Account
+		want    string
+		session bool // 会话、线程编号也统一的档位
+	}{
+		{"仅设备", device, codexWireConvergedInstallation(t, device), false},
+		{"影子跟随母账号", shadow, codexWireConvergedInstallation(t, parent), false},
+		{"设备+会话", session, codexWireConvergedInstallation(t, session), true},
+		{"完全收敛", full, codexWireConvergedInstallation(t, full), true},
+		{"未开启收敛", off, "", false},
+	} {
+		for _, run := range []struct {
+			name string
+			body string
+			test func(svc *AccountTestService) error
+		}{
+			{"测试连接", "data: {\"type\":\"response.completed\"}\n\n", func(svc *AccountTestService) error {
+				c, _ := newTestContext()
+				return svc.TestAccountConnection(c, tc.account.ID, "gpt-5.3-codex-spark", "", AccountTestModeDefault)
+			}},
+			{"定时测试", "data: {\"type\":\"response.completed\"}\n\n", func(svc *AccountTestService) error {
+				_, err := svc.RunTestBackground(context.Background(), tc.account.ID, "gpt-5.3-codex-spark")
+				return err
+			}},
+			{"压缩测试", compactProbeSSESuccessBody, func(svc *AccountTestService) error {
+				c, _ := newTestContext()
+				return svc.TestAccountConnection(c, tc.account.ID, "gpt-5.3-codex-spark", "", AccountTestModeCompact)
+			}},
+		} {
+			t.Run(tc.name+"/"+run.name, func(t *testing.T) {
+				resp := newJSONResponse(http.StatusOK, "")
+				resp.Body = io.NopCloser(strings.NewReader(run.body))
+				upstream := &queuedHTTPUpstream{responses: []*http.Response{resp}}
+				repo := &openAIAccountTestRepo{mockAccountRepoForGemini: mockAccountRepoForGemini{
+					accountsByID: map[int64]*Account{tc.account.ID: tc.account, parentID: parent},
+				}}
+
+				require.NoError(t, run.test(&AccountTestService{accountRepo: repo, httpUpstream: upstream}))
+
+				require.Len(t, upstream.requests, 1)
+				body, err := io.ReadAll(upstream.requests[0].Body)
+				require.NoError(t, err)
+				require.Equal(t, tc.want, upstream.requests[0].Header.Get("x-codex-installation-id"))
+				require.Equal(t, tc.want, gjson.GetBytes(body, "client_metadata.x-codex-installation-id").String())
+				for header, field := range map[string]string{"session-id": "session_id", "thread-id": "thread_id"} {
+					id := upstream.requests[0].Header.Get(header)
+					require.Equal(t, tc.session, id != "", header)
+					require.Equal(t, id, gjson.GetBytes(body, "client_metadata."+field).String(), header)
+				}
+			})
+		}
+	}
+}
+
 func TestAccountTestService_OpenAIStreamEOFBeforeCompletedFails(t *testing.T) {
 	gin.SetMode(gin.TestMode)
 	ctx, recorder := newTestContext()

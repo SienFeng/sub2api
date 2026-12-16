@@ -2,9 +2,17 @@ package service
 
 import (
 	"context"
+	"encoding/json"
+	"net"
 	"net/http"
+	"net/http/httptest"
+	"net/url"
+	"strconv"
+	"sync"
 	"testing"
 	"time"
+
+	"github.com/stretchr/testify/require"
 )
 
 type accountUsageCodexProbeRepo struct {
@@ -238,6 +246,100 @@ func TestAccountUsageService_GetOpenAIUsage_PreservesSnapshotObservationTime(t *
 	}
 }
 
+// requestLog 记录一个本地测试服务收到的请求。
+type requestLog struct {
+	mu    sync.Mutex
+	lines []string
+}
+
+func (l *requestLog) add(r *http.Request) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	l.lines = append(l.lines, r.Method+" "+r.URL.Path)
+}
+
+func (l *requestLog) all() []string {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	return append([]string(nil), l.lines...)
+}
+
+// 读用量只查官方客户端也在用的额度接口，不能为此向模型发一条对话。账号走的代理由本地服务充当，收到任何
+// 连接都拒绝并记一笔，所以测试不会连到真实上游，多发的请求也藏不住。
+func TestAccountUsageService_GetOpenAIUsage_ReadsQuotaEndpointWithoutModelRequest(t *testing.T) {
+	t.Parallel()
+	var proxied, quota requestLog
+	proxyServer := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		proxied.add(r)
+		w.WriteHeader(http.StatusForbidden)
+	}))
+	defer proxyServer.Close()
+	proxyURL, err := url.Parse(proxyServer.URL)
+	require.NoError(t, err)
+	proxyHost, proxyPort, err := net.SplitHostPort(proxyURL.Host)
+	require.NoError(t, err)
+	port, err := strconv.Atoi(proxyPort)
+	require.NoError(t, err)
+
+	quotaServer := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		quota.add(r)
+		w.Header().Set("Content-Type", "application/json")
+		_ = json.NewEncoder(w).Encode(OpenAIQuotaUsage{RateLimit: &OpenAIRateLimit{
+			PrimaryWindow:   &OpenAIRateLimitWindow{UsedPercent: 42.5, ResetAfterSeconds: 3600, LimitWindowSeconds: 18000},
+			SecondaryWindow: &OpenAIRateLimitWindow{UsedPercent: 10, ResetAfterSeconds: 86400, LimitWindowSeconds: 604800},
+		}})
+	}))
+	defer quotaServer.Close()
+
+	proxyID := int64(9)
+	resetAt := time.Now().Add(2 * time.Hour).UTC().Format(time.RFC3339)
+	account := &Account{
+		ID: 321, Platform: PlatformOpenAI, Type: AccountTypeOAuth, Status: StatusActive,
+		Credentials: map[string]any{"access_token": "test-token", "chatgpt_account_id": "test-account"},
+		ProxyID:     &proxyID,
+		Proxy:       &Proxy{ID: proxyID, Protocol: "http", Host: proxyHost, Port: port},
+		Extra: map[string]any{
+			"codex_5h_used_percent": 1.0, "codex_5h_reset_at": resetAt,
+			"codex_7d_used_percent": 2.0, "codex_7d_reset_at": resetAt,
+		},
+	}
+	repo := &accountUsageCodexProbeRepo{
+		stubOpenAIAccountRepo: stubOpenAIAccountRepo{accounts: []Account{*account}},
+		updateExtraCh:         make(chan map[string]any, 1),
+	}
+	tokens := &stubQuotaTokenCache{tokens: map[string]string{OpenAITokenCacheKey(account): "test-token"}}
+	svc := &AccountUsageService{
+		accountRepo:        repo,
+		cache:              NewUsageCache(),
+		openAIQuotaService: NewOpenAIQuotaService(repo, nil, NewOpenAITokenProvider(repo, tokens, nil), newQuotaRedirectingFactory(quotaServer), nil),
+	}
+
+	usage, err := svc.getOpenAIUsage(context.Background(), account, false)
+	require.NoError(t, err)
+	require.Equal(t, 1.0, usage.FiveHour.Utilization)
+	require.Empty(t, quota.all(), "已有快照时，普通读取不访问上游")
+	require.Empty(t, proxied.all(), "已有快照时，普通读取不访问上游")
+
+	usage, err = svc.getOpenAIUsage(context.Background(), account, true)
+	require.NoError(t, err)
+	require.Empty(t, proxied.all(), "刷新用量不得发起模型请求")
+	require.Equal(t, []string{
+		"GET /backend-api/wham/usage",
+		"GET /backend-api/wham/rate-limit-reset-credits",
+	}, quota.all())
+	require.Equal(t, "active", usage.Source)
+	require.Empty(t, usage.Error)
+	require.Equal(t, 42.5, usage.FiveHour.Utilization)
+	require.Equal(t, 10.0, usage.SevenDay.Utilization)
+	select {
+	case updates := <-repo.updateExtraCh:
+		require.Equal(t, 42.5, updates["codex_5h_used_percent"])
+		require.Equal(t, 10.0, updates["codex_7d_used_percent"])
+	case <-time.After(2 * time.Second):
+		t.Fatal("刷新到的用量没有写回账号")
+	}
+}
+
 func TestAccountUsageService_GetOpenAIUsage_RefreshFailureKeepsCachedDataAndReportsError(t *testing.T) {
 	t.Parallel()
 	observedAt := time.Now().Add(-24 * time.Hour).UTC().Truncate(time.Second)
@@ -255,8 +357,8 @@ func TestAccountUsageService_GetOpenAIUsage_RefreshFailureKeepsCachedDataAndRepo
 			account.ParentAccountID = &parentID
 			account.QuotaDimension = QuotaDimensionSpark
 		}
-		// Ordinary accounts have no token; shadow accounts have no quota service.
-		// Neither case may turn a failed query into a fresh, successful snapshot.
+		// Without a quota service neither kind of account can be refreshed, and that
+		// must not turn the stored snapshot into a fresh, successful one.
 		usage, err := (&AccountUsageService{}).getOpenAIUsage(context.Background(), account, true)
 		if err != nil {
 			t.Fatal(err)

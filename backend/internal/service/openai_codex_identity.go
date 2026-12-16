@@ -234,6 +234,7 @@ func enforceCodexIdentityHeadersWithUA(h http.Header, overrideUA string) {
 	h.Set("user-agent", identity.userAgent)
 	h.Set("originator", identity.originator)
 	h.Set("version", identity.version)
+	alignCodexTurnMetadataVersion(h, identity.version)
 }
 
 // pairCodexIdentityHeaders 是关闭强制统一后的兜底收口：保留客户端真实身份，

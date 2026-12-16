@@ -3,6 +3,7 @@ package service
 import (
 	"bytes"
 	"encoding/json"
+	"net/http"
 	"unicode/utf16"
 
 	"github.com/tidwall/gjson"
@@ -46,6 +47,23 @@ func rewriteCodexTurnMetadataStrings(raw string, rewrite func(name, value string
 	})
 	out = append(out, '}')
 	return string(escapeCodexTurnMetadata(out)), true
+}
+
+// alignCodexTurnMetadataVersion 让请求头 turn metadata 里的 codex_version 与出站版本一致。官方客户端只在工具请求
+// （网页搜索、生图）里写这个字段，值与 version 头相同（codex-rs core/src/turn_metadata.rs）；没有时不补。
+func alignCodexTurnMetadataVersion(h http.Header, version string) {
+	raw := h.Get(codexTurnMetadataHeader)
+	if !gjson.Get(raw, "codex_version").Exists() {
+		return
+	}
+	if aligned, ok := rewriteCodexTurnMetadataStrings(raw, func(name, value string) string {
+		if name == "codex_version" {
+			return version
+		}
+		return value
+	}); ok {
+		h.Set(codexTurnMetadataHeader, aligned)
+	}
 }
 
 func escapeCodexTurnMetadata(raw []byte) []byte {

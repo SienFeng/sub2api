@@ -17,6 +17,7 @@ import (
 	"github.com/gin-gonic/gin"
 	"github.com/stretchr/testify/require"
 	"github.com/tidwall/gjson"
+	"github.com/tidwall/sjson"
 )
 
 type alphaSearchAccountStateRepo struct {
@@ -101,7 +102,10 @@ func TestForwardAlphaSearchOAuthPreservesWire(t *testing.T) {
 		scopeCodexAccountIdentityValue(account, 0, "turn", "search-turn"),
 		gjson.Get(upstream.lastReq.Header.Get("X-Codex-Turn-Metadata"), "turn_id").String(),
 	)
-	require.JSONEq(t, string(body), string(upstream.lastBody))
+	// 正文 id 就是会话编号，与请求头 turn metadata 用同一套换算；其余内容原样保留。
+	expectedBody, err := sjson.SetBytes(body, "id", scopeCodexAccountIdentityValue(account, 0, "session", "search-session"))
+	require.NoError(t, err)
+	require.JSONEq(t, string(expectedBody), string(upstream.lastBody))
 }
 
 func TestForwardAlphaSearchPATUsesResponsesWebSearchFallback(t *testing.T) {

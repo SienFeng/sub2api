@@ -1,8 +1,8 @@
 package service
 
 import (
+	"crypto/sha256"
 	"net/http"
-	"strconv"
 	"strings"
 	"time"
 
@@ -18,26 +18,29 @@ const openAICodexTurnStateHeader = "x-codex-turn-state"
 // turn-state blob 是上游在"出站身份"（含 #5553 指纹收敛改写后的
 // installation/session/thread 标识）下铸造的，同账号回放自洽；跨账号回放
 // （failover 换号后客户端仍回带旧账号的 blob）是代理链独有、真实 Codex
-// 永远不会产生的矛盾信号。溯源表记录每个下游会话最近一次铸造该 blob 的
-// 账号，出站守卫据此剥离已知异账号的回带值。
+// 永远不会产生的矛盾信号。
+//
+// 真实 Codex 一轮只保留第一次收到的 blob，并在该轮后续请求里一直回带；登录账号
+// 变化时清掉，改用新账号铸造的（codex-rs core/src/client.rs
+// ModelClientSession.turn_state）。网关换号时客户端并不知情，手里始终是旧账号的
+// blob，所以溯源按 blob 的内容记录，不能按会话记录"最近一次由谁铸造"。
 type openAICodexTurnStateOrigin struct {
 	accountID int64
+	// state 只在换号替换记录里填写：该账号在这一轮铸造的第一个 blob。
+	state     string
 	expiresAt time.Time
 }
 
-// openAICodexTurnStateSeed 返回溯源表键：API Key + 客户端原始会话标识。
-// 客户端会话标识取自请求头（与指纹收敛的 thread 派生同源，见
-// extractClientSessionID），确保同一下游会话的记录/守卫两侧使用同一键。
-// 无会话标识时返回空串，表示不做跟踪（保持透传现状）。
-func openAICodexTurnStateSeed(c *gin.Context) string {
-	if c == nil || c.Request == nil {
-		return ""
-	}
-	sessionID := extractClientSessionID(c.Request.Header)
-	if sessionID == "" {
-		return ""
-	}
-	return strconv.FormatInt(getAPIKeyIDFromContext(c), 10) + "\x00" + sessionID
+// openAICodexTurnStateKey 是溯源表键。accountID 为 0 时查 held 由哪个账号铸造；
+// 否则查客户端持有 held 的这一轮里，该账号自己铸造的 blob。held 取摘要，因为
+// blob 的长度由上游决定。
+type openAICodexTurnStateKey struct {
+	held      [sha256.Size]byte
+	accountID int64
+}
+
+func newOpenAICodexTurnStateKey(held string, accountID int64) openAICodexTurnStateKey {
+	return openAICodexTurnStateKey{held: sha256.Sum256([]byte(held)), accountID: accountID}
 }
 
 // relayOpenAICodexTurnState 将上游响应中的 turn-state 显式写入下游响应头，
@@ -56,7 +59,7 @@ func (s *OpenAIGatewayService) relayOpenAICodexTurnState(c *gin.Context, account
 		return
 	}
 	c.Writer.Header().Set(canonical, state)
-	s.noteOpenAICodexTurnStateProvenance(c, account)
+	s.noteOpenAICodexTurnStateProvenance(c, account, state)
 }
 
 // stageOpenAICodexTurnState 将上游 turn-state 暂存到延迟提交的响应头集合
@@ -83,13 +86,9 @@ func stageOpenAICodexTurnState(dst *http.Header, upstream http.Header) {
 }
 
 // noteStagedOpenAICodexTurnStateCommitted 在暂存响应头真正写入下游时记录
-// 铸造账号——只有此刻客户端才确定收到了该 blob，溯源表才与客户端持有的
-// 值一致（否则被 failover 丢弃的 attempt 会污染溯源，导致后续误剥离）。
+// 铸造账号——只有此刻客户端才确定收到了该 blob。
 func (s *OpenAIGatewayService) noteStagedOpenAICodexTurnStateCommitted(c *gin.Context, account *Account, staged http.Header) {
-	if staged == nil || strings.TrimSpace(staged.Get(openAICodexTurnStateHeader)) == "" {
-		return
-	}
-	s.noteOpenAICodexTurnStateProvenance(c, account)
+	s.noteOpenAICodexTurnStateProvenance(c, account, extractOpenAICodexTurnState(staged))
 }
 
 func extractOpenAICodexTurnState(upstream http.Header) string {
@@ -99,57 +98,74 @@ func extractOpenAICodexTurnState(upstream http.Header) string {
 	return strings.TrimSpace(upstream.Get(openAICodexTurnStateHeader))
 }
 
-// noteOpenAICodexTurnStateProvenance 记录（下游会话 → 铸造账号）。
-func (s *OpenAIGatewayService) noteOpenAICodexTurnStateProvenance(c *gin.Context, account *Account) {
-	if s == nil || account == nil || account.ID <= 0 {
+// noteOpenAICodexTurnStateProvenance 记录 state 由 account 铸造。客户端手里若是
+// 其他账号的 blob（本轮中途换过号），另外记下 state 是 account 在这一轮铸造的
+// 第一个，供出站守卫替换。
+func (s *OpenAIGatewayService) noteOpenAICodexTurnStateProvenance(c *gin.Context, account *Account, state string) {
+	if s == nil || account == nil || account.ID <= 0 || state == "" {
 		return
 	}
-	seed := openAICodexTurnStateSeed(c)
-	if seed == "" {
-		return
+	s.storeOpenAICodexTurnStateOrigin(newOpenAICodexTurnStateKey(state, 0), openAICodexTurnStateOrigin{accountID: account.ID})
+	if c != nil && c.Request != nil {
+		held := extractOpenAICodexTurnState(c.Request.Header)
+		origin, known := s.loadOpenAICodexTurnStateOrigin(newOpenAICodexTurnStateKey(held, 0))
+		if known && origin.accountID != account.ID {
+			own := newOpenAICodexTurnStateKey(held, account.ID)
+			if _, exists := s.loadOpenAICodexTurnStateOrigin(own); !exists {
+				s.storeOpenAICodexTurnStateOrigin(own, openAICodexTurnStateOrigin{accountID: account.ID, state: state})
+			}
+		}
 	}
-	s.openaiCodexTurnStateOrigins.Store(seed, openAICodexTurnStateOrigin{
-		accountID: account.ID,
-		expiresAt: time.Now().Add(s.openAIWSSessionStickyTTL()),
-	})
 	s.sweepOpenAICodexTurnStateOrigins()
 }
 
 // guardOpenAICodexTurnStateEcho 出站守卫：客户端回带的 turn-state 若已知由
-// 其他账号铸造则剥离，同账号或无溯源记录时保持原样。只剥离、不注入——
-// /responses 路径的客户端是真实 Codex，会按自身回合语义自行回带；服务端
+// 其他账号铸造，换成当前账号在这一轮自己铸造的；当前账号还没铸造过则剥离，与真实
+// Codex 换账号后的行为一致。同账号或无溯源记录时保持原样。客户端没有回带时不
+// 注入——/responses 路径的客户端是真实 Codex，会按自身回合语义自行回带；服务端
 // 注入是 Claude 兼容桥（无法回带的客户端）的专属行为。
-func (s *OpenAIGatewayService) guardOpenAICodexTurnStateEcho(c *gin.Context, account *Account, h http.Header) {
+func (s *OpenAIGatewayService) guardOpenAICodexTurnStateEcho(account *Account, h http.Header) {
 	if s == nil || h == nil || account == nil {
 		return
 	}
-	if strings.TrimSpace(h.Get(openAICodexTurnStateHeader)) == "" {
+	held := extractOpenAICodexTurnState(h)
+	if held == "" {
 		return
 	}
-	seed := openAICodexTurnStateSeed(c)
-	if seed == "" {
+	origin, known := s.loadOpenAICodexTurnStateOrigin(newOpenAICodexTurnStateKey(held, 0))
+	if !known || origin.accountID == account.ID {
 		return
 	}
-	raw, ok := s.openaiCodexTurnStateOrigins.Load(seed)
-	if !ok {
+	if own, ok := s.loadOpenAICodexTurnStateOrigin(newOpenAICodexTurnStateKey(held, account.ID)); ok {
+		h.Set(openAICodexTurnStateHeader, own.state)
 		return
 	}
-	origin, ok := raw.(openAICodexTurnStateOrigin)
-	if !ok {
-		s.openaiCodexTurnStateOrigins.Delete(seed)
-		return
-	}
-	if !origin.expiresAt.IsZero() && time.Now().After(origin.expiresAt) {
-		s.openaiCodexTurnStateOrigins.Delete(seed)
-		return
-	}
-	if origin.accountID != account.ID {
-		h.Del(openAICodexTurnStateHeader)
-	}
+	h.Del(openAICodexTurnStateHeader)
 }
 
-// sweepOpenAICodexTurnStateOrigins 机会式清扫过期溯源记录：每 256 次写入
-// 全量遍历一轮，防止仅靠读侧惰性删除导致的慢泄漏（会话键无上界）。
+func (s *OpenAIGatewayService) storeOpenAICodexTurnStateOrigin(key openAICodexTurnStateKey, origin openAICodexTurnStateOrigin) {
+	origin.expiresAt = time.Now().Add(s.openAIWSSessionStickyTTL())
+	s.openaiCodexTurnStateOrigins.Store(key, origin)
+}
+
+// loadOpenAICodexTurnStateOrigin 读取未过期的记录并顺延有效期：客户端整轮回带同一个
+// blob，而它只在铸造时记录一次，一轮超过有效期后不能因此失去溯源。
+func (s *OpenAIGatewayService) loadOpenAICodexTurnStateOrigin(key openAICodexTurnStateKey) (openAICodexTurnStateOrigin, bool) {
+	raw, ok := s.openaiCodexTurnStateOrigins.Load(key)
+	if !ok {
+		return openAICodexTurnStateOrigin{}, false
+	}
+	origin, ok := raw.(openAICodexTurnStateOrigin)
+	if !ok || time.Now().After(origin.expiresAt) {
+		s.openaiCodexTurnStateOrigins.Delete(key)
+		return openAICodexTurnStateOrigin{}, false
+	}
+	s.storeOpenAICodexTurnStateOrigin(key, origin)
+	return origin, true
+}
+
+// sweepOpenAICodexTurnStateOrigins 机会式清扫过期溯源记录：每 256 次铸造
+// 全量遍历一轮，防止仅靠读侧惰性删除导致的慢泄漏（键无上界）。
 func (s *OpenAIGatewayService) sweepOpenAICodexTurnStateOrigins() {
 	if s.openaiCodexTurnStateWrites.Add(1)%256 != 0 {
 		return

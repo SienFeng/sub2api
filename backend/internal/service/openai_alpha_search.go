@@ -13,6 +13,7 @@ import (
 
 	"github.com/gin-gonic/gin"
 	"github.com/tidwall/gjson"
+	"github.com/tidwall/sjson"
 )
 
 const (
@@ -303,7 +304,7 @@ func (s *OpenAIGatewayService) buildOpenAIAlphaSearchResponsesWebSearchRequest(c
 		req.Header.Set("Conversation_ID", isolated)
 	}
 	applyCodexAccountIdentityHeaders(req.Header, codexAccountIdentitySource(c, account), apiKeyID)
-	convergeOpenAIAlphaSearchInstallation(c, account, req.Header)
+	convergeCodexTurnMetadataInstallation(c, account, req.Header)
 	enforceCodexIdentityHeadersWithUA(req.Header, s.codexIdentityOverrideUA(account))
 	account.ApplyHeaderOverrides(req.Context(), req.Header)
 	return req, nil
@@ -374,10 +375,48 @@ func truncateOpenAIAlphaSearchPromptJSON(value string, limit int) string {
 	return value[:limit] + "\n...<truncated>"
 }
 
+// scopeOpenAIAlphaSearchBody 换算搜索正文里的编号，使其与请求头 turn metadata、与同一会话的对话请求一致。
+// 官方把会话编号放在 id，把 input 里每条消息所属的回合编号放在 internal_chat_message_metadata_passthrough.turn_id
+// （codex-rs ext/web-search/src/tool.rs、history.rs）；其余内容原样保留。
+func scopeOpenAIAlphaSearchBody(body []byte, account *Account, apiKeyID int64) ([]byte, error) {
+	scope := func(path, kind string) error {
+		raw := gjson.GetBytes(body, path)
+		if raw.Type != gjson.String {
+			return nil
+		}
+		scoped := scopeCodexAccountIdentityValue(account, apiKeyID, kind, raw.String())
+		if scoped == raw.String() {
+			return nil
+		}
+		next, err := sjson.SetBytes(body, path, scoped)
+		if err != nil {
+			return fmt.Errorf("scope alpha search %s: %w", path, err)
+		}
+		body = next
+		return nil
+	}
+	if err := scope("id", "session"); err != nil {
+		return nil, err
+	}
+	if input := gjson.GetBytes(body, "input"); input.IsArray() {
+		for i := range input.Array() {
+			if err := scope(fmt.Sprintf("input.%d.internal_chat_message_metadata_passthrough.turn_id", i), "turn"); err != nil {
+				return nil, err
+			}
+		}
+	}
+	return body, nil
+}
+
 func (s *OpenAIGatewayService) buildOpenAIAlphaSearchRequest(ctx context.Context, c *gin.Context, account *Account, body []byte, token string) (*http.Request, error) {
 	targetURL, err := s.openAIAlphaSearchURL(account)
 	if err != nil {
 		return nil, err
+	}
+	if account.Type == AccountTypeOAuth {
+		if body, err = scopeOpenAIAlphaSearchBody(body, codexAccountIdentitySource(c, account), getAPIKeyIDFromContext(c)); err != nil {
+			return nil, err
+		}
 	}
 	parsedURL, err := url.Parse(targetURL)
 	if err != nil {
@@ -422,7 +461,7 @@ func (s *OpenAIGatewayService) buildOpenAIAlphaSearchRequest(ctx context.Context
 			req.Header.Set("X-Codex-Turn-Metadata", turnMetadata)
 		}
 		applyCodexAccountIdentityHeaders(req.Header, codexAccountIdentitySource(c, account), getAPIKeyIDFromContext(c))
-		convergeOpenAIAlphaSearchInstallation(c, account, req.Header)
+		convergeCodexTurnMetadataInstallation(c, account, req.Header)
 		canonical := resolveCodexOutboundIdentity("")
 		if version := openAIAlphaSearchInboundHeader(c, "Version"); version != "" {
 			req.Header.Set("Version", version)
@@ -450,18 +489,6 @@ func (s *OpenAIGatewayService) buildOpenAIAlphaSearchRequest(ctx context.Context
 	account.ApplyHeaderOverrides(req.Context(), req.Header)
 	stripOpenAIAlphaSearchResponsesHeaders(req.Header)
 	return req, nil
-}
-
-// convergeOpenAIAlphaSearchInstallation 把 turn metadata 里的设备编号换成账号的固定编号，与对话请求一致。
-// 官方搜索请求只带这一个 Codex 头（codex-rs ext/web-search/src/tool.rs），因此不另加设备编号头。
-func convergeOpenAIAlphaSearchInstallation(c *gin.Context, account *Account, headers http.Header) {
-	ids := resolveCodexDeviceFingerprintIDs(c, account)
-	if ids == nil {
-		return
-	}
-	if raw := strings.TrimSpace(headers.Get(codexTurnMetadataHeader)); raw != "" {
-		headers.Set(codexTurnMetadataHeader, convergeCodexDeviceTurnMetadata(raw, ids.installationID))
-	}
 }
 
 // stripOpenAIAlphaSearchResponsesHeaders 让独立搜索请求与官方 Codex

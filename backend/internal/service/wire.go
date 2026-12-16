@@ -237,7 +237,6 @@ func ProvideAccountUsageService(
 	cache *UsageCache,
 	identityCache IdentityCache,
 	tlsFPProfileService *TLSFingerprintProfileService,
-	openAIGatewayService *OpenAIGatewayService,
 	opsService *OpsService,
 ) *AccountUsageService {
 	service := NewAccountUsageService(
@@ -253,7 +252,6 @@ func ProvideAccountUsageService(
 		identityCache,
 		tlsFPProfileService,
 	)
-	service.agentIdentityWS = openAIGatewayService
 	if opsService != nil {
 		service.opsMonitoring = opsService
 	}

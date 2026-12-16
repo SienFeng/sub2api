@@ -253,7 +253,7 @@ describe('AccountUsageCell', () => {
     wrapper.unmount()
   })
 
-  it.each(['anthropic', 'gemini'] as const)('asks the desktop batch manager to refresh %s without force', async (platform) => {
+  it.each(['anthropic', 'gemini', 'openai'] as const)('asks the desktop batch manager to refresh %s without force', async (platform) => {
     const account = makeAccount({ id: 98301, platform, extra: {} })
     const requestBatchedUsage = vi.fn()
     const wrapper = mount(AccountUsageCell, { props: { account, requestBatchedUsage } })

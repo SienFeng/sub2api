@@ -418,7 +418,7 @@ func resolveCodexAttemptFingerprintIDs(c *gin.Context, account *Account) *codexF
 
 // resolveCodexDeviceFingerprintIDs 只解析设备编号，任何非 off 档都一样。用于 WebSocket 入口：一条连接会
 // 先后承载多个回合，而 session / full 档的 turn_id 每次解析都重新生成，放到连接级会把所有回合压成同一个
-// （HTTP 桥接按回合另行解析，不使用本结果）；也用于只带一段 turn metadata 的网页搜索。
+// （HTTP 桥接按回合另行解析，不使用本结果）；也用于只带一段 turn metadata 的网页搜索和生图。
 func resolveCodexDeviceFingerprintIDs(c *gin.Context, account *Account) *codexFingerprintIDs {
 	source := codexFingerprintSource(c, account)
 	if source.GetCodexFingerprintMode() == codexFingerprintOff {
@@ -429,6 +429,19 @@ func resolveCodexDeviceFingerprintIDs(c *gin.Context, account *Account) *codexFi
 		ids.accountID = account.ID
 	}
 	return ids
+}
+
+// convergeCodexTurnMetadataInstallation 把请求头 turn metadata 里的设备编号换成账号的固定编号，与对话请求一致。
+// 官方的网页搜索和生图请求只在这里带设备编号（codex-rs ext/web-search/src/tool.rs、
+// ext/image-generation/src/backend.rs），因此不另加设备编号头。
+func convergeCodexTurnMetadataInstallation(c *gin.Context, account *Account, headers http.Header) {
+	ids := resolveCodexDeviceFingerprintIDs(c, account)
+	if ids == nil {
+		return
+	}
+	if raw := strings.TrimSpace(headers.Get(codexTurnMetadataHeader)); raw != "" {
+		headers.Set(codexTurnMetadataHeader, convergeCodexDeviceTurnMetadata(raw, ids.installationID))
+	}
 }
 
 // applyCodexWSFingerprintToFrame 改写客户端一帧里的设备编号。response.create 缺少 client_metadata

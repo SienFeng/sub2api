@@ -382,3 +382,66 @@ func TestScopeCodexAccountIdentityValue_DeviceModeHidesUnknownText(t *testing.T)
 		"memory_consolidation:"+scopeCodexAccountIdentityValue(account, 77, "thread", thread),
 		scopeCodexAccountIdentityValue(account, 77, "session", "memory_consolidation:"+thread))
 }
+
+// 只有自动审核请求里独占一段的那一行才是客户端写的编号。普通对话里的同样文字、审核材料里引用的这句话都是
+// 用户内容，必须一字不动；字节版与 map 版的结果一致。
+func TestCodexAccountIdentityRewritesOnlyGuardianSessionLine(t *testing.T) {
+	const session = "019b2000-0000-7000-8000-00000000000a"
+	const line = "Reviewed Codex session id: " + session + "\n"
+	account := codexDeviceModeAccount(1, "chatgpt-account-1")
+	scoped := scopeCodexAccountIdentityValue(account, 7, "session", session)
+	require.NotEqual(t, session, scoped)
+
+	body := func(subagent string, texts ...string) []byte {
+		content := make([]any, 0, len(texts))
+		for _, text := range texts {
+			content = append(content, map[string]any{"type": "input_text", "text": text})
+		}
+		raw, err := json.Marshal(map[string]any{
+			"model": "gpt-6.1-sol",
+			"input": []any{
+				map[string]any{"type": "message", "role": "developer", "content": "纯文本内容 " + line},
+				map[string]any{"type": "function_call_output", "call_id": "call_1", "output": line},
+				map[string]any{"type": "message", "role": "user", "content": content},
+			},
+			"client_metadata": map[string]any{"session_id": session, "x-openai-subagent": subagent},
+		})
+		require.NoError(t, err)
+		return raw
+	}
+	quoted := "用户说：" + line
+	twoLines := line + "后面还有用户的话"
+
+	for name, tc := range map[string]struct {
+		subagent string
+		texts    []string
+		want     []string
+	}{
+		"审核请求的每一行编号":  {"guardian", []string{"前文", line, "后文", line}, []string{"前文", strings.Replace(line, session, scoped, 1), "后文", strings.Replace(line, session, scoped, 1)}},
+		"审核材料里引用的这句话": {"guardian", []string{quoted, twoLines}, []string{quoted, twoLines}},
+		"普通对话里的同样文字":  {"", []string{line}, []string{line}},
+		"其它子代理":       {"collab_spawn", []string{line}, []string{line}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			original := body(tc.subagent, tc.texts...)
+			raw, changed, err := applyCodexAccountIdentityClientMetadataRaw(original, account, 7, session)
+			require.NoError(t, err)
+			require.True(t, changed)
+			mapped := map[string]any{}
+			require.NoError(t, json.Unmarshal(original, &mapped))
+			require.True(t, applyCodexAccountIdentityClientMetadataMap(mapped, account, 7, session))
+			fromMap, err := json.Marshal(mapped)
+			require.NoError(t, err)
+
+			for form, got := range map[string][]byte{"字节版": raw, "map 版": fromMap} {
+				require.JSONEq(t, gjson.GetBytes(original, "input.0").Raw, gjson.GetBytes(got, "input.0").Raw, form)
+				require.JSONEq(t, gjson.GetBytes(original, "input.1").Raw, gjson.GetBytes(got, "input.1").Raw, form)
+				texts := []string{}
+				for _, text := range gjson.GetBytes(got, "input.2.content.#.text").Array() {
+					texts = append(texts, text.String())
+				}
+				require.Equal(t, tc.want, texts, form)
+			}
+		})
+	}
+}

@@ -9,6 +9,7 @@ package service
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"encoding/json"
 	"fmt"
@@ -34,6 +35,7 @@ type codexWireTurn struct {
 	session, thread, turn, rootTurn, contextWin   string
 	parentThread, parentTurn, subagent, userAgent string
 	extraHeaders                                  map[string]string
+	input, promptCacheKey                         string // 留空时用一句普通的用户消息和会话编号
 }
 
 func (p codexWireTurn) windowID() string { return p.thread + ":0" }
@@ -106,13 +108,13 @@ func (p codexWireTurn) body(ws bool) []byte {
 	return []byte(codexWireJSON(append(fields,
 		codexWireField{"model", `"gpt-6.1-sol"`},
 		codexWireField{"stream", "true"},
-		codexWireField{"input", `[{"type":"message","role":"user","content":[{"type":"input_text","text":"hi"}]}]`},
+		codexWireField{"input", cmp.Or(p.input, `[{"type":"message","role":"user","content":[{"type":"input_text","text":"hi"}]}]`)},
 		codexWireField{"tool_choice", `"auto"`},
 		codexWireField{"parallel_tool_calls", "false"},
 		codexWireField{"reasoning", `{"effort":"medium","context":"all_turns"}`},
 		codexWireField{"store", "false"},
 		codexWireField{"include", `["reasoning.encrypted_content"]`},
-		codexWireField{"prompt_cache_key", codexWireString(p.session)},
+		codexWireField{"prompt_cache_key", codexWireString(cmp.Or(p.promptCacheKey, p.session))},
 		codexWireField{"text", `{"verbosity":"low"}`},
 		codexWireField{"client_metadata", codexWireJSON(metadata...)},
 	)...))
@@ -989,6 +991,131 @@ func TestCodexWire_ShadowAccountFollowsParentInstallationID(t *testing.T) {
 	}
 }
 
+// codexWireImagePath 是 Codex 生图工具走的线路。它不经过 /responses，而是单独请求 /images/generations 或
+// /images/edits；电脑的设备编号只出现在请求头的 turn metadata 里（codex-rs ext/image-generation/src/backend.rs）。
+func codexWireImagePath(endpoint, body string) codexWirePath {
+	return codexWirePath{name: "images_" + endpoint, send: func(t *testing.T, account *Account, turns ...codexWireTurn) codexWireSent {
+		t.Helper()
+		headers := http.Header{}
+		headers.Set("User-Agent", turns[0].userAgent)
+		headers.Set("originator", strings.SplitN(turns[0].userAgent, "/", 2)[0])
+		headers.Set("content-type", "application/json")
+		headers.Set("x-codex-image-turn-id", turns[0].turn)
+		headers.Set("x-codex-turn-metadata", turns[0].turnMetadata())
+		return codexWireSendImage(t, account, headers, endpoint, body)
+	}}
+}
+
+func codexWireSendImage(t *testing.T, account *Account, headers http.Header, endpoint, body string) codexWireSent {
+	t.Helper()
+	c := codexWireGinContext(headers)
+	c.Request.URL.Path = "/v1/images/" + endpoint
+	upstream := &httpUpstreamRecorder{resp: openAIImagesJSONResponse()}
+	svc := newOpenAIImagesTestService(upstream)
+	svc.accountRepo = codexWireRepo(account)
+	parsed, err := svc.ParseOpenAIImagesRequest(c, []byte(body))
+	require.NoError(t, err)
+	_, err = svc.ForwardImages(context.Background(), c, account, []byte(body), parsed, "")
+	require.NoError(t, err)
+	require.Equal(t, "/backend-api/codex/images/"+endpoint, upstream.lastReq.URL.Path)
+	return codexWireSent{headers: upstream.lastReq.Header, frames: [][]byte{upstream.lastBody}}
+}
+
+func codexWireImagePaths() []codexWirePath {
+	return []codexWirePath{
+		codexWireImagePath("generations", `{"prompt":"draw","background":"auto","model":"gpt-image-2"}`),
+		codexWireImagePath("edits", `{"images":[{"image_url":"data:image/png;base64,aGVsbG8="}],"prompt":"draw","model":"gpt-image-2"}`),
+	}
+}
+
+func codexWireImageInstallation(sent codexWireSent) string {
+	return gjson.Get(sent.headers.Get("x-codex-turn-metadata"), "installation_id").String()
+}
+
+// 生图与对话用的是同一个账号，上游看到的设备编号也必须是同一个，不能每台电脑各带各的。
+func TestCodexWire_ImageRequestsSendAccountInstallationID(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	for _, mode := range []codexFingerprintMode{codexFingerprintDevice, codexFingerprintSession, codexFingerprintFull} {
+		for _, path := range codexWireImagePaths() {
+			t.Run(string(mode)+"/"+path.name, func(t *testing.T) {
+				for _, computer := range []codexWireTurn{codexWireMacRoot, codexWireWindowsRoot} {
+					account := codexWireAccount(9001, mode, nil)
+					sent := path.send(t, account, computer)
+					require.Equal(t, codexWireConvergedInstallation(t, account), codexWireImageInstallation(sent), computer.name)
+				}
+			})
+		}
+	}
+}
+
+// 「仅设备」档下，生图的请求头与官方客户端直连时逐项相同：只比登录信息多出回合编号和 turn metadata，
+// 不带对话请求才有的会话头、beta 特性和路由提示。两处回合编号一致，电脑自己的编号不得原样送出。
+func TestCodexWire_DeviceModeImageRequestSendsOfficialHeaderSet(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	for _, path := range codexWireImagePaths() {
+		t.Run(path.name, func(t *testing.T) {
+			for _, turn := range []codexWireTurn{codexWireMacRoot, codexWireMacChild, codexWireWindowsRoot} {
+				sent := path.send(t, codexWireAccount(9001, codexFingerprintDevice, nil), turn)
+				require.ElementsMatch(t, []string{
+					"authorization", "chatgpt-account-id", // model-provider/src/bearer_auth_provider.rs
+					"originator", "user-agent", // login/src/auth/default_client.rs
+					"version",                // model-provider-info/src/lib.rs
+					"accept", "content-type", // 响应是一段 JSON，不是事件流
+					"x-codex-image-turn-id", "x-codex-turn-metadata", // ext/image-generation/src/backend.rs image_request_headers
+				}, codexWireHeaderNames(sent.headers), turn.name)
+				require.Equal(t, gjson.Get(sent.headers.Get("x-codex-turn-metadata"), "turn_id").String(), sent.headers.Get("x-codex-image-turn-id"), turn.name)
+				haystack := fmt.Sprintf("%v\n%s", sent.headers, sent.frames[0])
+				for name, raw := range map[string]string{
+					"installation": turn.installation, "session": turn.session, "thread": turn.thread, "turn": turn.turn,
+				} {
+					require.NotContains(t, haystack, raw, "%s 的 %s 编号原样送出", turn.name, name)
+				}
+			}
+		})
+	}
+}
+
+// 影子账号借用母账号的登录凭据：生图的设备编号跟随母账号，会话、回合编号也与母账号的换算结果一致。
+func TestCodexWire_ShadowAccountImageRequestFollowsParent(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	parentID := int64(9100)
+	for _, path := range codexWireImagePaths() {
+		t.Run(path.name, func(t *testing.T) {
+			for _, computer := range []codexWireTurn{codexWireMacRoot, codexWireWindowsRoot} {
+				shadow := codexWireAccount(9101, codexFingerprintOff, nil)
+				shadow.ParentAccountID, shadow.QuotaDimension = &parentID, QuotaDimensionSpark
+				shadow.Credentials = map[string]any{}
+				delete(shadow.Extra, codexFingerprintSeedExtraKey)
+
+				got := path.send(t, shadow, computer)
+				want := path.send(t, codexWireParentAccount(parentID), computer)
+
+				require.Equal(t, codexWireConvergedInstallation(t, codexWireParentAccount(parentID)), codexWireImageInstallation(got), computer.name)
+				for _, name := range []string{"x-codex-turn-metadata", "x-codex-image-turn-id"} {
+					require.Equal(t, want.headers.Get(name), got.headers.Get(name), "%s：%s", computer.name, name)
+				}
+			}
+		})
+	}
+}
+
+// 未开启收敛的账号，以及不带 x-codex-image-turn-id 的第三方生图客户端，请求头保持不变。
+func TestCodexWire_OtherImageRequestsKeepExistingHeaders(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	path := codexWireImagePaths()[0]
+	off := path.send(t, codexWireAccount(9001, codexFingerprintOff, nil), codexWireMacRoot)
+	thirdParty := codexWireSendImage(t, codexWireAccount(9001, codexFingerprintDevice, nil),
+		http.Header{"Content-Type": {"application/json"}}, "generations", `{"prompt":"draw","model":"gpt-image-2"}`)
+	for name, sent := range map[string]codexWireSent{"未开启收敛": off, "第三方客户端": thirdParty} {
+		require.NotEmpty(t, sent.headers.Get("session_id"), name)
+		require.NotEmpty(t, sent.headers.Get("conversation_id"), name)
+		require.NotEmpty(t, sent.headers.Get("x-codex-beta-features"), name)
+		require.Empty(t, sent.headers.Get("x-codex-image-turn-id"), name)
+	}
+	require.NotEqual(t, codexWireConvergedInstallation(t, codexWireAccount(9001, codexFingerprintDevice, nil)), codexWireImageInstallation(off))
+	require.Empty(t, thirdParty.headers.Get("x-codex-turn-metadata"), "第三方客户端没带 turn metadata 时不补")
+}
+
 // 电脑上可能是 App、命令行或手机远程控制，系统也各不相同；在系统设置里填好 App 的 User-Agent 后，
 // 发给上游的客户端身份只有这一个，电脑的地址、Cookie 等信息不会跟着出去。
 func TestCodexWire_MixedClientsShareOneOutboundIdentity(t *testing.T) {
@@ -1030,5 +1157,185 @@ func TestCodexWire_MixedClientsShareOneOutboundIdentity(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+// 官方客户端一轮只保留第一次收到的 x-codex-turn-state，并在这一轮的后续请求里一直回带；登录账号变化时清掉它，
+// 让新账号发放自己的（codex-rs core/src/client.rs ModelClientSession.turn_state）。sub2api 中途换号时电脑并不知情，
+// 仍回带旧账号的那个，因此每个账号看到的必须由 sub2api 保证：只有它自己在这一轮发放的第一个。
+func TestCodexWire_TurnStateStaysWithIssuingAccountAcrossFailover(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	for name, extra := range map[string]map[string]any{"http": nil, "http_passthrough": {"openai_passthrough": true}} {
+		t.Run(name, func(t *testing.T) {
+			upstream := &httpUpstreamRecorder{}
+			svc := &OpenAIGatewayService{cfg: &config.Config{}, httpUpstream: upstream, toolCorrector: NewCodexToolCorrector()}
+			first, second := codexWireAccount(9001, codexFingerprintDevice, extra), codexWireAccount(9002, codexFingerprintDevice, extra)
+			held := ""
+			send := func(account *Account, issued string) string {
+				response := codexWireSSE()
+				response.Header.Set("x-codex-turn-state", issued)
+				upstream.responses = append(upstream.responses, response)
+				turn := codexWireMacRoot
+				if held != "" {
+					turn.extraHeaders = map[string]string{"x-codex-turn-state": held}
+				}
+				c := codexWireGinContext(turn.headers(false))
+				_, err := svc.Forward(context.Background(), c, account, turn.body(false))
+				require.NoError(t, err)
+				if held == "" {
+					held = c.Writer.Header().Get("x-codex-turn-state")
+				}
+				return upstream.lastReq.Header.Get("x-codex-turn-state")
+			}
+
+			require.Empty(t, send(first, "first-1"), "一轮的第一个请求还没有令牌")
+			require.Equal(t, "first-1", send(first, "first-2"))
+			require.Empty(t, send(second, "second-1"), "换号后的第一个请求：新账号还没发放过")
+			require.Equal(t, "second-1", send(second, "second-2"), "之后回带新账号发放的第一个")
+			require.Equal(t, "second-1", send(second, "second-3"))
+			require.Equal(t, "first-1", send(first, "first-3"), "换回原账号")
+		})
+	}
+}
+
+// codexWireGuardianTurn 是自动审核子会话的一个回合：沿用被审会话的编号，提示词里用单独一段文字写明审的是哪个会话
+// （codex-rs guardian-context/src/composition.rs）。
+func codexWireGuardianTurn(reviewed codexWireTurn) codexWireTurn {
+	turn := codexWireMacChild
+	turn.name, turn.session, turn.parentThread, turn.subagent = "guardian", reviewed.session, reviewed.thread, "guardian"
+	turn.promptCacheKey = "guardian:" + reviewed.session
+	turn.input = `[{"type":"message","role":"user","content":[{"type":"input_text","text":">>> TRANSCRIPT END\n"},{"type":"input_text","text":"Reviewed Codex session id: ` +
+		reviewed.session + `\n"}]}]`
+	return turn
+}
+
+// 自动审核的提示词里写着被审会话的编号：它必须与同一请求里的会话编号一致，不能把电脑上的原始编号送出去。
+func TestCodexWire_GuardianPromptNamesScopedSession(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	turn := codexWireGuardianTurn(codexWireMacRoot)
+	for _, path := range codexWirePaths() {
+		t.Run(path.name, func(t *testing.T) {
+			sent := path.send(t, codexWireAccount(9001, codexFingerprintDevice, nil), turn)
+			session := gjson.GetBytes(sent.frames[0], "client_metadata.session_id").String()
+			require.NotEmpty(t, session)
+			require.Equal(t, "guardian:"+session, gjson.GetBytes(sent.frames[0], "prompt_cache_key").String())
+			require.Contains(t, string(sent.frames[0]), `"Reviewed Codex session id: `+session+`\n"`)
+			require.NotContains(t, string(sent.frames[0]), turn.session)
+		})
+	}
+}
+
+// searchBody 是官方独立网页搜索的正文：id 是会话编号，input 是最近几条消息，各自带着所属回合的编号
+// （codex-rs ext/web-search/src/tool.rs、history.rs）。
+func (p codexWireTurn) searchBody(previousTurn string) string {
+	message := func(text, turnID string) string {
+		return `{"type":"message","role":"user","content":[{"type":"input_text","text":"` + text +
+			`"}],"internal_chat_message_metadata_passthrough":{"turn_id":"` + turnID + `","create_time":1765800000.25}}`
+	}
+	return codexWireJSON(
+		codexWireField{"id", codexWireString(p.session)},
+		codexWireField{"model", `"gpt-6.1-sol"`},
+		codexWireField{"input", `[` + message("上一轮", previousTurn) + `,` + message("这一轮", p.turn) + `]`},
+		codexWireField{"commands", `{"search_query":[{"q":"lab"}]}`},
+		codexWireField{"max_output_tokens", "10000"},
+	)
+}
+
+func codexWireSendSearch(t *testing.T, account *Account, turn codexWireTurn, previousTurn string) codexWireSent {
+	t.Helper()
+	headers := http.Header{}
+	headers.Set("User-Agent", turn.userAgent)
+	headers.Set("originator", strings.SplitN(turn.userAgent, "/", 2)[0])
+	headers.Set("content-type", "application/json")
+	headers.Set("x-codex-turn-metadata", turn.toolTurnMetadata())
+	upstream := &httpUpstreamRecorder{resp: &http.Response{
+		StatusCode: http.StatusOK,
+		Header:     http.Header{"Content-Type": []string{"application/json"}},
+		Body:       io.NopCloser(strings.NewReader(`{"output":"ok"}`)),
+	}}
+	svc := &OpenAIGatewayService{cfg: &config.Config{}, httpUpstream: upstream, accountRepo: codexWireRepo(account)}
+	_, err := svc.ForwardAlphaSearch(context.Background(), codexWireGinContext(headers), account, []byte(turn.searchBody(previousTurn)))
+	require.NoError(t, err)
+	require.Equal(t, "/backend-api/codex/alpha/search", upstream.lastReq.URL.Path)
+	return codexWireSent{headers: upstream.lastReq.Header, frames: [][]byte{upstream.lastBody}}
+}
+
+// toolTurnMetadata 是官方工具请求（网页搜索、生图）带的 turn metadata：没有设备编号，另外写明客户端版本
+// （codex-rs core/src/turn_metadata.rs current_meta_value_for_tool_request）。
+func (p codexWireTurn) toolTurnMetadata() string {
+	return codexWireJSON(
+		codexWireField{"session_id", codexWireString(p.session)},
+		codexWireField{"thread_id", codexWireString(p.thread)},
+		codexWireField{"turn_id", codexWireString(p.turn)},
+		codexWireField{"thread_source", `"user"`},
+		codexWireField{"sandbox", `"seatbelt"`},
+		codexWireField{"codex_version", codexWireString(codexClientVersionFromUA(p.userAgent))},
+	)
+}
+
+// 搜索正文里的会话、回合编号必须与请求头、与同一会话的对话请求一致；除此之外正文一字不差。
+func TestCodexWire_SearchBodyKeepsIdentityRelations(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	previous := codexWireMacRoot
+	previous.turn, previous.rootTurn = "019b2000-0001-7000-8000-0000000000a0", "019b2000-0001-7000-8000-0000000000a0"
+	for _, mode := range []codexFingerprintMode{codexFingerprintOff, codexFingerprintDevice} {
+		t.Run(string(mode), func(t *testing.T) {
+			seen := map[string]bool{}
+			for _, accountID := range []int64{9001, 9002} {
+				account := codexWireAccount(accountID, mode, nil)
+				sent := codexWireSendSearch(t, account, codexWireMacRoot, previous.turn)
+				chat := codexWireHTTPPath("http_passthrough", map[string]any{"openai_passthrough": true}).send(t, account, previous)
+
+				body, metadata := string(sent.frames[0]), gjson.Parse(sent.headers.Get("x-codex-turn-metadata"))
+				turnPath := func(i int) string {
+					return fmt.Sprintf("input.%d.internal_chat_message_metadata_passthrough.turn_id", i)
+				}
+				session, turn := gjson.Get(body, "id").String(), gjson.Get(body, turnPath(1)).String()
+				require.Equal(t, metadata.Get("session_id").String(), session)
+				require.Equal(t, metadata.Get("turn_id").String(), turn)
+				require.Equal(t, gjson.GetBytes(chat.frames[0], "client_metadata.session_id").String(), session, "与对话请求是同一个会话")
+				require.Equal(t, gjson.GetBytes(chat.frames[0], "client_metadata.turn_id").String(), gjson.Get(body, turnPath(0)).String(), "上一轮的编号")
+				require.False(t, seen[session], "两个账号不能出现同一个会话编号")
+				seen[session] = true
+
+				restored := strings.NewReplacer(session, codexWireMacRoot.session, turn, codexWireMacRoot.turn,
+					gjson.Get(body, turnPath(0)).String(), previous.turn).Replace(body)
+				require.Equal(t, codexWireMacRoot.searchBody(previous.turn), restored, "编号以外的内容不变")
+			}
+		})
+	}
+}
+
+// 官方客户端在请求头、User-Agent 和工具请求的 turn metadata 里写的是同一个版本；电脑各自的版本不得混进来。
+func TestCodexWire_ToolRequestsReportUnifiedVersion(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	const appUA = "Codex Desktop/0.178.0-alpha.5 (Windows 10.0.19045; x86_64) unknown (Codex Desktop; 26.1212.21740)"
+	SetCodexCanonicalUserAgentResolver(func() string { return appUA })
+	t.Cleanup(func() { SetCodexCanonicalUserAgentResolver(nil) })
+
+	for _, computer := range []codexWireTurn{codexWireMacRoot, codexWireWindowsRoot} {
+		for _, mode := range []codexFingerprintMode{codexFingerprintOff, codexFingerprintDevice} {
+			headers := http.Header{}
+			headers.Set("content-type", "application/json")
+			headers.Set("x-codex-image-turn-id", computer.turn)
+			headers.Set("x-codex-turn-metadata", computer.toolTurnMetadata())
+			for name, sent := range map[string]codexWireSent{
+				"search": codexWireSendSearch(t, codexWireAccount(9001, mode, nil), computer, computer.turn),
+				"image": codexWireSendImage(t, codexWireAccount(9001, mode, nil), headers, "generations",
+					`{"prompt":"draw","background":"auto","model":"gpt-image-2"}`),
+			} {
+				require.Equal(t, appUA, sent.headers.Get("User-Agent"))
+				require.Equal(t, "0.178.0-alpha.5", sent.headers.Get("version"))
+				require.Equal(t, "0.178.0-alpha.5", gjson.Get(sent.headers.Get("x-codex-turn-metadata"), "codex_version").String(),
+					"%s/%s/%s", computer.name, mode, name)
+			}
+		}
+	}
+
+	// 对话请求的 turn metadata 本来就没有这个字段，不得补上。
+	chat := codexWireHTTPPath("http_passthrough", map[string]any{"openai_passthrough": true}).
+		send(t, codexWireAccount(9001, codexFingerprintDevice, nil), codexWireMacRoot)
+	for place, raw := range codexWireMetadataSources(t, chat) {
+		require.False(t, gjson.Get(raw, "codex_version").Exists(), place)
 	}
 }

@@ -761,7 +761,7 @@ func TestQuotaFetcher_OpenAIQuotaRefreshFailureDoesNotFlap(t *testing.T) {
 		Platform: PlatformOpenAI,
 		Type:     AccountTypeOAuth,
 		Status:   StatusActive,
-		// 只有 7d 窗口 → shouldRefreshOpenAICodexSnapshot 恒为 true；无 access token → 探测必失败。
+		// 只有 7d 窗口 → shouldRefreshOpenAICodexSnapshot 恒为 true；没有额度服务 → 查询必失败。
 		Extra: map[string]any{
 			"codex_7d_used_percent":  95.0,
 			"codex_usage_updated_at": observedAt.Format(time.RFC3339),

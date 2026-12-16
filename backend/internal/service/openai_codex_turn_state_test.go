@@ -28,19 +28,14 @@ func newTurnStateTestContext(t *testing.T, apiKeyID int64, sessionID string) (*g
 	return c, rec
 }
 
-func TestOpenAICodexTurnStateSeed(t *testing.T) {
-	c, _ := newTurnStateTestContext(t, 7, "sess-1")
-	require.Equal(t, "7\x00sess-1", openAICodexTurnStateSeed(c))
-
-	// 连字符形式优先（Codex CLI 标准头）
-	c.Request.Header.Set("session-id", "sess-hyphen")
-	require.Equal(t, "7\x00sess-hyphen", openAICodexTurnStateSeed(c))
-
-	// 无会话标识 → 不跟踪
-	cNoSession, _ := newTurnStateTestContext(t, 7, "")
-	require.Empty(t, openAICodexTurnStateSeed(cNoSession))
-
-	require.Empty(t, openAICodexTurnStateSeed(nil))
+// turnStateIssuer 返回溯源表里记录的铸造账号。
+func turnStateIssuer(svc *OpenAIGatewayService, state string) (openAICodexTurnStateOrigin, bool) {
+	raw, ok := svc.openaiCodexTurnStateOrigins.Load(newOpenAICodexTurnStateKey(state, 0))
+	if !ok {
+		return openAICodexTurnStateOrigin{}, false
+	}
+	origin, ok := raw.(openAICodexTurnStateOrigin)
+	return origin, ok
 }
 
 func TestRelayOpenAICodexTurnState_SetsHeaderAndRecordsProvenance(t *testing.T) {
@@ -54,9 +49,7 @@ func TestRelayOpenAICodexTurnState_SetsHeaderAndRecordsProvenance(t *testing.T) 
 
 	require.Equal(t, "blob-A", c.Writer.Header().Get("X-Codex-Turn-State"))
 
-	raw, ok := svc.openaiCodexTurnStateOrigins.Load("7\x00sess-relay")
-	require.True(t, ok)
-	origin, ok := raw.(openAICodexTurnStateOrigin)
+	origin, ok := turnStateIssuer(svc, "blob-A")
 	require.True(t, ok)
 	require.Equal(t, int64(42), origin.accountID)
 	require.True(t, origin.expiresAt.After(time.Now()))
@@ -71,7 +64,7 @@ func TestRelayOpenAICodexTurnState_ClearsStaleValueWhenUpstreamAbsent(t *testing
 	svc.relayOpenAICodexTurnState(c, &Account{ID: 43}, http.Header{})
 
 	require.Empty(t, c.Writer.Header().Get("X-Codex-Turn-State"))
-	_, ok := svc.openaiCodexTurnStateOrigins.Load("7\x00sess-stale")
+	_, ok := turnStateIssuer(svc, "blob-old")
 	require.False(t, ok)
 }
 
@@ -86,14 +79,12 @@ func TestStageOpenAICodexTurnState_StagedHeaders(t *testing.T) {
 	stageOpenAICodexTurnState(&staged, upstream)
 	require.NotNil(t, staged)
 	require.Equal(t, "blob-B", staged.Get("X-Codex-Turn-State"))
-	_, noted := svc.openaiCodexTurnStateOrigins.Load("9\x00sess-staged")
+	_, noted := turnStateIssuer(svc, "blob-B")
 	require.False(t, noted, "暂存阶段不得记录溯源：该 attempt 仍可能 failover 丢弃")
 
 	// 真正提交时才记录
 	svc.noteStagedOpenAICodexTurnStateCommitted(c, &Account{ID: 44}, staged)
-	raw, ok := svc.openaiCodexTurnStateOrigins.Load("9\x00sess-staged")
-	require.True(t, ok)
-	origin, ok := raw.(openAICodexTurnStateOrigin)
+	origin, ok := turnStateIssuer(svc, "blob-B")
 	require.True(t, ok)
 	require.Equal(t, int64(44), origin.accountID)
 
@@ -123,12 +114,10 @@ func TestStagedTurnState_AbandonedAttemptDoesNotPoisonProvenance(t *testing.T) {
 	// 客户端回带的 blob 来自 B，出站到 B 时不得被剥离
 	h := http.Header{}
 	h.Set("x-codex-turn-state", "blob-A")
-	svc.guardOpenAICodexTurnStateEcho(c, &Account{ID: 52}, h)
+	svc.guardOpenAICodexTurnStateEcho(&Account{ID: 52}, h)
 	require.Equal(t, "blob-A", h.Get("x-codex-turn-state"))
 
-	raw, ok := svc.openaiCodexTurnStateOrigins.Load("11\x00sess-abandoned")
-	require.True(t, ok)
-	origin, ok := raw.(openAICodexTurnStateOrigin)
+	origin, ok := turnStateIssuer(svc, "blob-A")
 	require.True(t, ok)
 	require.Equal(t, int64(52), origin.accountID)
 }
@@ -140,8 +129,10 @@ func TestNoteStagedOpenAICodexTurnStateCommitted_NoopWithoutState(t *testing.T) 
 	svc.noteStagedOpenAICodexTurnStateCommitted(c, &Account{ID: 60}, nil)
 	svc.noteStagedOpenAICodexTurnStateCommitted(c, &Account{ID: 60}, http.Header{"X-Request-Id": []string{"rid"}})
 
-	_, ok := svc.openaiCodexTurnStateOrigins.Load("12\x00sess-nostate")
-	require.False(t, ok)
+	svc.openaiCodexTurnStateOrigins.Range(func(key, _ any) bool {
+		t.Errorf("没有令牌时不应产生溯源记录：%v", key)
+		return true
+	})
 }
 
 func TestGuardOpenAICodexTurnStateEcho(t *testing.T) {
@@ -161,7 +152,7 @@ func TestGuardOpenAICodexTurnStateEcho(t *testing.T) {
 		svc.relayOpenAICodexTurnState(c, &Account{ID: 42}, upstream)
 
 		h := newOutbound("blob-A")
-		svc.guardOpenAICodexTurnStateEcho(c, &Account{ID: 42}, h)
+		svc.guardOpenAICodexTurnStateEcho(&Account{ID: 42}, h)
 		require.Equal(t, "blob-A", h.Get("x-codex-turn-state"))
 	})
 
@@ -174,47 +165,77 @@ func TestGuardOpenAICodexTurnStateEcho(t *testing.T) {
 
 		// failover 换到账号 43：blob 由 42 铸造，必须剥离
 		h := newOutbound("blob-A")
-		svc.guardOpenAICodexTurnStateEcho(c, &Account{ID: 43}, h)
+		svc.guardOpenAICodexTurnStateEcho(&Account{ID: 43}, h)
 		require.Empty(t, h.Get("x-codex-turn-state"))
 	})
 
 	t.Run("no_provenance_passthrough", func(t *testing.T) {
 		svc := &OpenAIGatewayService{}
-		c, _ := newTurnStateTestContext(t, 7, "sess-g3")
 		h := newOutbound("blob-unknown")
-		svc.guardOpenAICodexTurnStateEcho(c, &Account{ID: 43}, h)
+		svc.guardOpenAICodexTurnStateEcho(&Account{ID: 43}, h)
 		require.Equal(t, "blob-unknown", h.Get("x-codex-turn-state"))
 	})
 
 	t.Run("expired_provenance_passthrough_and_pruned", func(t *testing.T) {
 		svc := &OpenAIGatewayService{}
-		c, _ := newTurnStateTestContext(t, 7, "sess-g4")
-		svc.openaiCodexTurnStateOrigins.Store("7\x00sess-g4", openAICodexTurnStateOrigin{
+		svc.openaiCodexTurnStateOrigins.Store(newOpenAICodexTurnStateKey("blob-A", 0), openAICodexTurnStateOrigin{
 			accountID: 42,
 			expiresAt: time.Now().Add(-time.Minute),
 		})
 		h := newOutbound("blob-A")
-		svc.guardOpenAICodexTurnStateEcho(c, &Account{ID: 43}, h)
+		svc.guardOpenAICodexTurnStateEcho(&Account{ID: 43}, h)
 		require.Equal(t, "blob-A", h.Get("x-codex-turn-state"))
-		_, ok := svc.openaiCodexTurnStateOrigins.Load("7\x00sess-g4")
+		_, ok := turnStateIssuer(svc, "blob-A")
 		require.False(t, ok)
-	})
-
-	t.Run("no_session_seed_noop", func(t *testing.T) {
-		svc := &OpenAIGatewayService{}
-		c, _ := newTurnStateTestContext(t, 7, "")
-		h := newOutbound("blob-A")
-		svc.guardOpenAICodexTurnStateEcho(c, &Account{ID: 43}, h)
-		require.Equal(t, "blob-A", h.Get("x-codex-turn-state"))
 	})
 
 	t.Run("no_echo_noop", func(t *testing.T) {
 		svc := &OpenAIGatewayService{}
-		c, _ := newTurnStateTestContext(t, 7, "sess-g5")
 		h := newOutbound("")
-		svc.guardOpenAICodexTurnStateEcho(c, &Account{ID: 43}, h)
+		svc.guardOpenAICodexTurnStateEcho(&Account{ID: 43}, h)
 		require.Empty(t, h.Get("x-codex-turn-state"))
 	})
+}
+
+// 客户端整轮回带同一个令牌，而一轮可能比记录的有效期更长：只要还在回带，记录就不能过期。
+func TestGuardOpenAICodexTurnStateEcho_KeepsRecordWhileTurnIsActive(t *testing.T) {
+	svc := &OpenAIGatewayService{}
+	first, second := &Account{ID: 42}, &Account{ID: 43}
+	c, _ := newTurnStateTestContext(t, 7, "sess-long-turn")
+	svc.relayOpenAICodexTurnState(c, first, http.Header{"X-Codex-Turn-State": {"first-1"}})
+	c.Request.Header.Set("x-codex-turn-state", "first-1")
+	svc.relayOpenAICodexTurnState(c, second, http.Header{"X-Codex-Turn-State": {"second-1"}})
+
+	for name, account := range map[string]*Account{"发放它的账号": first, "换号后的账号": second} {
+		soon := time.Now().Add(time.Minute)
+		svc.openaiCodexTurnStateOrigins.Range(func(key, value any) bool {
+			origin, ok := value.(openAICodexTurnStateOrigin)
+			require.True(t, ok)
+			origin.expiresAt = soon
+			svc.openaiCodexTurnStateOrigins.Store(key, origin)
+			return true
+		})
+		svc.guardOpenAICodexTurnStateEcho(account, http.Header{"X-Codex-Turn-State": {"first-1"}})
+		extended := 0
+		svc.openaiCodexTurnStateOrigins.Range(func(_, value any) bool {
+			if origin, ok := value.(openAICodexTurnStateOrigin); ok && origin.expiresAt.After(soon) {
+				extended++
+			}
+			return true
+		})
+		require.Positive(t, extended, name)
+	}
+}
+
+// 令牌自身就说明了是谁发放的，请求没有会话头时同样要拦住跨账号回带。
+func TestGuardOpenAICodexTurnStateEcho_TracksRequestsWithoutSessionHeader(t *testing.T) {
+	svc := &OpenAIGatewayService{}
+	c, _ := newTurnStateTestContext(t, 7, "")
+	svc.relayOpenAICodexTurnState(c, &Account{ID: 42}, http.Header{"X-Codex-Turn-State": {"first-1"}})
+
+	outbound := http.Header{"X-Codex-Turn-State": {"first-1"}}
+	svc.guardOpenAICodexTurnStateEcho(&Account{ID: 43}, outbound)
+	require.Empty(t, outbound.Get("x-codex-turn-state"))
 }
 
 func TestSweepOpenAICodexTurnStateOrigins_PrunesExpiredEntries(t *testing.T) {

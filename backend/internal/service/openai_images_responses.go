@@ -1868,6 +1868,9 @@ func (s *OpenAIGatewayService) forwardOpenAIImagesOAuth(
 	if err != nil {
 		return nil, err
 	}
+	if _, err := s.prepareCodexAccountIdentitySource(upstreamCtx, c, account); err != nil {
+		return nil, err
+	}
 
 	var responsesBody []byte
 	var targetURL string
@@ -1892,11 +1895,13 @@ func (s *OpenAIGatewayService) forwardOpenAIImagesOAuth(
 	}
 	upstreamReq.Header.Set("Content-Type", "application/json")
 	upstreamReq.Header.Set("Accept", "text/event-stream")
+	convergeCodexTurnMetadataInstallation(c, account, upstreamReq.Header)
 	if direct {
 		upstreamReq.Header.Del("OpenAI-Beta")
 		if !parsed.Stream {
 			upstreamReq.Header.Set("Accept", "application/json")
 		}
+		applyCodexDirectImageHeaders(c, account, upstreamReq.Header)
 	} else {
 		upstreamReq.Header.Set("OpenAI-Beta", "responses=experimental")
 	}

@@ -2,6 +2,7 @@ package service
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -1583,7 +1584,7 @@ func TestMergeGroupConfiguredCodexModelsFiltersAccountMappedAutoReviewByDefault(
 					Platform: PlatformOpenAI,
 					Credentials: map[string]any{
 						"model_mapping": map[string]any{
-							openai.CodexUsageProbeModel: openai.CodexUsageProbeModel,
+							codexAutoReviewModel: codexAutoReviewModel,
 						},
 					},
 				},
@@ -1617,7 +1618,7 @@ func TestMergeGroupConfiguredCodexModelsKeepsExplicitAutoReviewSelection(t *test
 		Platform: PlatformOpenAI,
 		ModelAllowlist: GroupModelAllowlist{
 			Enabled: true,
-			Models:  []string{openai.CodexUsageProbeModel},
+			Models:  []string{codexAutoReviewModel},
 		},
 	}
 
@@ -1869,6 +1870,32 @@ func TestFetchCodexModelsManifestPassthrough(t *testing.T) {
 	}
 	if gotClientVersion != "0.137.0" {
 		t.Errorf("client_version query: got %q", gotClientVersion)
+	}
+}
+
+// 官方客户端取模型清单时，Version 头与 User-Agent 是同一个版本（codex-rs model-provider-info/src/lib.rs）。
+// 客户端身份由网关统一，各台电脑自己的版本只留在决定清单内容的 client_version 参数里。
+func TestFetchCodexModelsManifestVersionHeaderFollowsUnifiedIdentity(t *testing.T) {
+	SetCodexCanonicalUserAgentResolver(func() string {
+		return "Codex Desktop/0.178.0-alpha.5 (Windows 10.0.19045; x86_64) unknown (Codex Desktop; 26.1212.21740)"
+	})
+	t.Cleanup(func() { SetCodexCanonicalUserAgentResolver(nil) })
+	var got *http.Request
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		got = r
+		_, _ = w.Write([]byte(`{"models":[]}`))
+	}))
+	defer server.Close()
+	original := chatgptCodexModelsURL
+	chatgptCodexModelsURL = server.URL
+	defer func() { chatgptCodexModelsURL = original }()
+
+	for _, clientVersion := range []string{"0.137.0", "0.170.2", "0.178.0", "0.179.0", ""} {
+		_, err := (&OpenAIGatewayService{}).FetchCodexModelsManifest(context.Background(), newCodexModelsTestAccount(), clientVersion, "")
+		require.NoError(t, err)
+		require.Equal(t, "0.178.0-alpha.5", got.Header.Get("Version"), "client_version=%q", clientVersion)
+		require.Contains(t, got.Header.Get("User-Agent"), "/0.178.0-alpha.5 ")
+		require.Equal(t, cmp.Or(clientVersion, "0.178.0-alpha.5"), got.URL.Query().Get("client_version"))
 	}
 }
 
