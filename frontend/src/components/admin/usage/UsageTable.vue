@@ -104,16 +104,12 @@
         </template>
 
         <template #cell-reasoning_effort="{ row }">
-          <div v-if="hasReasoningEffortMapping(row)" data-testid="reasoning-effort-cell" class="space-y-0.5 text-xs">
-            <div class="font-medium text-gray-900 dark:text-white">
-              {{ formatReasoningEffort(row.reasoning_effort) }}
-            </div>
-            <div class="text-gray-500 dark:text-gray-400">
-              <span class="mr-0.5">↳</span>{{ formatReasoningEffort(row.upstream_reasoning_effort) }}
-            </div>
-          </div>
-          <span v-else data-testid="reasoning-effort-cell" class="text-sm text-gray-900 dark:text-white">
-            {{ formatReasoningEffort(row.reasoning_effort) }}
+          <span
+            data-testid="reasoning-effort-cell"
+            class="text-sm text-gray-900 dark:text-white"
+            :title="reasoningEffortConversionTitle(row)"
+          >
+            {{ formatReasoningEffort(displayedReasoningEffort(row)) }}
           </span>
         </template>
 
@@ -625,6 +621,8 @@ interface Props {
   defaultSortOrder?: 'asc' | 'desc'
   showAccountBilling?: boolean
   showUpstreamEndpoint?: boolean
+  /** 推理强度列显示实际发给上游的档位；默认显示用户所选的档位 */
+  showUpstreamReasoningEffort?: boolean
   /** 嵌入统一卡片内使用：去掉自身卡片外观 */
   flat?: boolean
 }
@@ -636,6 +634,7 @@ const props = withDefaults(defineProps<Props>(), {
   defaultSortOrder: 'asc',
   showAccountBilling: true,
   showUpstreamEndpoint: true,
+  showUpstreamReasoningEffort: false,
   flat: false
 })
 const emit = defineEmits<{
@@ -657,6 +656,19 @@ const hasReasoningEffortMapping = (row: AdminUsageLog): boolean => {
   const forwarded = row.upstream_reasoning_effort?.trim() || ''
   return requested !== '' && forwarded !== '' && !reasoningEffortValuesEqual(requested, forwarded)
 }
+
+// reasoning_effort 是用户所选（Codex 的 Ultra、Persistent 也记在这里）；upstream_reasoning_effort 只在实际发出的
+// 档位与之不同时才有值，没有时实际档位就是用户所选。
+const displayedReasoningEffort = (row: AdminUsageLog): string | null | undefined =>
+  props.showUpstreamReasoningEffort ? (row.upstream_reasoning_effort?.trim() || row.reasoning_effort) : row.reasoning_effort
+
+const reasoningEffortConversionTitle = (row: AdminUsageLog): string | undefined =>
+  hasReasoningEffortMapping(row)
+    ? t('usage.reasoningEffortConversion', {
+      selected: formatReasoningEffort(row.reasoning_effort),
+      actual: formatReasoningEffort(row.upstream_reasoning_effort),
+    })
+    : undefined
 
 const sentUpstreamModel = (row: AdminUsageLog): string => row.upstream_model?.trim() || row.model?.trim() || ''
 

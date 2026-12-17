@@ -146,6 +146,14 @@ const (
 	FieldMaxReasoningEffort = "max_reasoning_effort"
 	// FieldMaxReasoningEffortOverLimit holds the string denoting the max_reasoning_effort_over_limit field in the database.
 	FieldMaxReasoningEffortOverLimit = "max_reasoning_effort_over_limit"
+	// FieldCodexFilterUltra holds the string denoting the codex_filter_ultra field in the database.
+	FieldCodexFilterUltra = "codex_filter_ultra"
+	// FieldCodexFilterPersistent holds the string denoting the codex_filter_persistent field in the database.
+	FieldCodexFilterPersistent = "codex_filter_persistent"
+	// FieldCodexFilterUltraEffort holds the string denoting the codex_filter_ultra_effort field in the database.
+	FieldCodexFilterUltraEffort = "codex_filter_ultra_effort"
+	// FieldCodexFilterPersistentEffort holds the string denoting the codex_filter_persistent_effort field in the database.
+	FieldCodexFilterPersistentEffort = "codex_filter_persistent_effort"
 	// FieldReasoningEffortMappings holds the string denoting the reasoning_effort_mappings field in the database.
 	FieldReasoningEffortMappings = "reasoning_effort_mappings"
 	// FieldProfitControlEnabled holds the string denoting the profit_control_enabled field in the database.
@@ -294,6 +302,10 @@ var Columns = []string{
 	FieldRpmLimit,
 	FieldMaxReasoningEffort,
 	FieldMaxReasoningEffortOverLimit,
+	FieldCodexFilterUltra,
+	FieldCodexFilterPersistent,
+	FieldCodexFilterUltraEffort,
+	FieldCodexFilterPersistentEffort,
 	FieldReasoningEffortMappings,
 	FieldProfitControlEnabled,
 	FieldProfitMinMargin,
@@ -441,6 +453,18 @@ var (
 	DefaultMaxReasoningEffortOverLimit string
 	// MaxReasoningEffortOverLimitValidator is a validator for the "max_reasoning_effort_over_limit" field. It is called by the builders before save.
 	MaxReasoningEffortOverLimitValidator func(string) error
+	// DefaultCodexFilterUltra holds the default value on creation for the "codex_filter_ultra" field.
+	DefaultCodexFilterUltra bool
+	// DefaultCodexFilterPersistent holds the default value on creation for the "codex_filter_persistent" field.
+	DefaultCodexFilterPersistent bool
+	// DefaultCodexFilterUltraEffort holds the default value on creation for the "codex_filter_ultra_effort" field.
+	DefaultCodexFilterUltraEffort string
+	// CodexFilterUltraEffortValidator is a validator for the "codex_filter_ultra_effort" field. It is called by the builders before save.
+	CodexFilterUltraEffortValidator func(string) error
+	// DefaultCodexFilterPersistentEffort holds the default value on creation for the "codex_filter_persistent_effort" field.
+	DefaultCodexFilterPersistentEffort string
+	// CodexFilterPersistentEffortValidator is a validator for the "codex_filter_persistent_effort" field. It is called by the builders before save.
+	CodexFilterPersistentEffortValidator func(string) error
 	// DefaultReasoningEffortMappings holds the default value on creation for the "reasoning_effort_mappings" field.
 	DefaultReasoningEffortMappings []domain.ReasoningEffortMapping
 	// DefaultProfitControlEnabled holds the default value on creation for the "profit_control_enabled" field.
@@ -742,6 +766,26 @@ func ByMaxReasoningEffort(opts ...sql.OrderTermOption) OrderOption {
 // ByMaxReasoningEffortOverLimit orders the results by the max_reasoning_effort_over_limit field.
 func ByMaxReasoningEffortOverLimit(opts ...sql.OrderTermOption) OrderOption {
 	return sql.OrderByField(FieldMaxReasoningEffortOverLimit, opts...).ToFunc()
+}
+
+// ByCodexFilterUltra orders the results by the codex_filter_ultra field.
+func ByCodexFilterUltra(opts ...sql.OrderTermOption) OrderOption {
+	return sql.OrderByField(FieldCodexFilterUltra, opts...).ToFunc()
+}
+
+// ByCodexFilterPersistent orders the results by the codex_filter_persistent field.
+func ByCodexFilterPersistent(opts ...sql.OrderTermOption) OrderOption {
+	return sql.OrderByField(FieldCodexFilterPersistent, opts...).ToFunc()
+}
+
+// ByCodexFilterUltraEffort orders the results by the codex_filter_ultra_effort field.
+func ByCodexFilterUltraEffort(opts ...sql.OrderTermOption) OrderOption {
+	return sql.OrderByField(FieldCodexFilterUltraEffort, opts...).ToFunc()
+}
+
+// ByCodexFilterPersistentEffort orders the results by the codex_filter_persistent_effort field.
+func ByCodexFilterPersistentEffort(opts ...sql.OrderTermOption) OrderOption {
+	return sql.OrderByField(FieldCodexFilterPersistentEffort, opts...).ToFunc()
 }
 
 // ByProfitControlEnabled orders the results by the profit_control_enabled field.

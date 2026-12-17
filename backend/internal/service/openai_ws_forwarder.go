@@ -259,6 +259,10 @@ type OpenAIWSIngressHooks struct {
 	// MaxReasoningEffortOverLimit is the access control when an explicit effort
 	// exceeds the ceiling: downgrade (default) or deny.
 	MaxReasoningEffortOverLimit string
+	// CodexModeFilter 是分组的 Codex Ultra / Persistent 过滤开关，在上限之前作用于每个 response.create 帧。
+	CodexModeFilter CodexModeFilter
+	// codexModeFilterChain 记住这条连接上前一帧过滤完的档位状态，增量帧从这里接着算。
+	codexModeFilterChain *codexModeFilterChain
 	// ReasoningEffortMappings rewrites explicit effort values for this WS session.
 	ReasoningEffortMappings []ReasoningEffortMapping
 	TurnStarted             func(turn int, startedAt time.Time)

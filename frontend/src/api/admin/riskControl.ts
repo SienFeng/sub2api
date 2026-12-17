@@ -332,6 +332,10 @@ export interface ClearFlaggedHashesResponse {
   deleted: number
 }
 
+export interface ClearPromptRecordsResponse {
+  deleted: number
+}
+
 export async function listPromptRecords(params: ListUserPromptRecordsParams = {}): Promise<UserPromptRecordsResponse> {
   const { data } = await apiClient.get<UserPromptRecordsResponse>('/admin/risk-control/prompt-records', { params })
   return data
@@ -411,6 +415,12 @@ export async function deleteFlaggedHash(inputHash: string): Promise<DeleteFlagge
   return data
 }
 
+// 删除全部用户输入记录，不受列表筛选影响。
+export async function clearPromptRecords(): Promise<ClearPromptRecordsResponse> {
+  const { data } = await apiClient.delete<ClearPromptRecordsResponse>('/admin/risk-control/prompt-records/all')
+  return data
+}
+
 export async function clearFlaggedHashes(): Promise<ClearFlaggedHashesResponse> {
   const { data } = await apiClient.delete<ClearFlaggedHashesResponse>('/admin/risk-control/hashes/all')
   return data
@@ -429,6 +439,7 @@ export const riskControlAPI = {
   unbanUser,
   deleteFlaggedHash,
   clearFlaggedHashes,
+  clearPromptRecords,
 }
 
 export default riskControlAPI

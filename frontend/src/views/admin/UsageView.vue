@@ -85,6 +85,21 @@
 
         <UsageFilters v-model="filters" ref="usageFiltersRef" flat :mode="activeTab" class="border-b border-gray-100 dark:border-dark-700/50" :start-date="startDate" :end-date="endDate" :exporting="exporting" :model-options="modelNameOptions" @change="applyFilters" @refresh="refreshData" @reset="resetFilters" @cleanup="openCleanupDialog" @export="exportToExcel">
           <template #after-reset>
+            <template v-if="activeTab === 'usage' && isColumnVisible('reasoning_effort')">
+              <label
+                class="btn btn-secondary cursor-pointer select-none px-2 py-2 md:px-3"
+                :title="t('usage.showActualReasoningEffortHint')"
+              >
+                <Toggle
+                  v-model="showUpstreamReasoningEffort"
+                  data-testid="usage-reasoning-effort-source"
+                  aria-describedby="usage-reasoning-effort-source-hint"
+                />
+                <span>{{ t('usage.showActualReasoningEffort') }}</span>
+              </label>
+              <!-- Kept outside the label so the hint is read once as the description, not folded into the switch's name. -->
+              <span id="usage-reasoning-effort-source-hint" class="sr-only">{{ t('usage.showActualReasoningEffortHint') }}</span>
+            </template>
             <div v-if="activeTab !== 'ranking'" class="relative" ref="columnDropdownRef">
               <button
                 data-testid="usage-column-settings"
@@ -131,6 +146,7 @@
             :server-side-sort="true"
             :default-sort-key="'created_at'"
             :default-sort-order="'desc'"
+            :show-upstream-reasoning-effort="showUpstreamReasoningEffort"
             @sort="handleSort"
             @userClick="handleUserClick"
             @ipGeoBatchFailed="handleIpGeoBatchFailed"
@@ -195,6 +211,7 @@ import { resolveUsageRequestType, requestTypeToLegacyStream } from '@/utils/usag
 import AppLayout from '@/components/layout/AppLayout.vue'; import Pagination from '@/components/common/Pagination.vue'; import Select from '@/components/common/Select.vue'; import DateRangePicker from '@/components/common/DateRangePicker.vue'
 import UsageStatsCards from '@/components/admin/usage/UsageStatsCards.vue'; import UsageFilters from '@/components/admin/usage/UsageFilters.vue'
 import UsageTable from '@/components/admin/usage/UsageTable.vue'; import UsageExportProgress from '@/components/admin/usage/UsageExportProgress.vue'
+import Toggle from '@/components/common/Toggle.vue'
 import UserTokenRanking from '@/components/admin/usage/UserTokenRanking.vue'
 import UsageCleanupDialog from '@/components/admin/usage/UsageCleanupDialog.vue'
 import UserBalanceHistoryModal from '@/components/admin/user/UserBalanceHistoryModal.vue'
@@ -639,13 +656,31 @@ const HIDDEN_COLUMNS_VERSION_KEY = 'usage-hidden-columns-version'
 const HIDDEN_COLUMNS_PREV_VERSION = 'request-id-hidden-by-default'
 const HIDDEN_COLUMNS_CURRENT_VERSION = 'upstream-request-id-hidden-by-default'
 
+// 推理强度列显示哪一个：关闭时是用户在客户端选的档位，开启时是实际发给上游的档位。只影响列表，导出两列都有。
+const SHOW_UPSTREAM_REASONING_EFFORT_KEY = 'usage-show-upstream-reasoning-effort'
+const readShowUpstreamReasoningEffort = (): boolean => {
+  try {
+    return localStorage.getItem(SHOW_UPSTREAM_REASONING_EFFORT_KEY) === '1'
+  } catch {
+    return false
+  }
+}
+const showUpstreamReasoningEffort = ref(readShowUpstreamReasoningEffort())
+watch(showUpstreamReasoningEffort, (value) => {
+  try {
+    localStorage.setItem(SHOW_UPSTREAM_REASONING_EFFORT_KEY, value ? '1' : '0')
+  } catch (e) {
+    console.error('Failed to save reasoning effort view:', e)
+  }
+})
+
 const allColumns = computed(() => [
   { key: 'user', label: t('admin.usage.user'), sortable: false },
   { key: 'username', label: t('admin.usage.username'), sortable: false },
   { key: 'api_key', label: t('usage.apiKeyFilter'), sortable: false },
   { key: 'account', label: t('admin.usage.account'), sortable: false },
   { key: 'model', label: t('usage.model'), sortable: true },
-  { key: 'reasoning_effort', label: t('usage.reasoningEffort'), sortable: false },
+  { key: 'reasoning_effort', label: showUpstreamReasoningEffort.value ? t('usage.actualReasoningEffort') : t('usage.reasoningEffort'), sortable: false },
   { key: 'endpoint', label: t('usage.endpoint'), sortable: false },
   { key: 'group', label: t('admin.usage.group'), sortable: false },
   { key: 'stream', label: t('usage.type'), sortable: false },

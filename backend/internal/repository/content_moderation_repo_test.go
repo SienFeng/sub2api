@@ -128,3 +128,30 @@ func TestPromptTextCompressionRoundTrip(t *testing.T) {
 	require.NoError(t, err)
 	require.Equal(t, text, got)
 }
+
+// 一键删除先定下当时最大的 id，再按批删到删不满一批为止；空表不发 DELETE。
+func TestContentModerationRepositoryDeleteAllPromptRecords(t *testing.T) {
+	db, mock, err := sqlmock.New()
+	require.NoError(t, err)
+	repo, ok := NewContentModerationRepository(db).(service.UserPromptRecordRepository)
+	require.True(t, ok)
+
+	snapshot := regexp.QuoteMeta(`SELECT MAX(id) FROM user_prompt_records`)
+	batchDelete := `DELETE FROM user_prompt_records\s+WHERE id IN \(SELECT id FROM user_prompt_records WHERE id <= \$1 ORDER BY id LIMIT \$2\)`
+	mock.ExpectQuery(snapshot).WillReturnRows(sqlmock.NewRows([]string{"max"}).AddRow(int64(12000)))
+	mock.ExpectExec(batchDelete).WithArgs(int64(12000), promptRecordCleanupBatch).WillReturnResult(sqlmock.NewResult(0, promptRecordCleanupBatch))
+	mock.ExpectExec(batchDelete).WithArgs(int64(12000), promptRecordCleanupBatch).WillReturnResult(sqlmock.NewResult(0, promptRecordCleanupBatch))
+	mock.ExpectExec(batchDelete).WithArgs(int64(12000), promptRecordCleanupBatch).WillReturnResult(sqlmock.NewResult(0, 1999))
+	deleted, err := repo.DeleteAllPromptRecords(context.Background())
+	require.NoError(t, err)
+	require.EqualValues(t, 2*promptRecordCleanupBatch+1999, deleted)
+
+	mock.ExpectQuery(snapshot).WillReturnRows(sqlmock.NewRows([]string{"max"}).AddRow(nil))
+	deleted, err = repo.DeleteAllPromptRecords(context.Background())
+	require.NoError(t, err)
+	require.Zero(t, deleted)
+
+	require.NoError(t, mock.ExpectationsWereMet())
+	mock.ExpectClose()
+	require.NoError(t, db.Close())
+}

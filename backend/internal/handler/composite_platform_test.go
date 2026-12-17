@@ -305,3 +305,78 @@ func TestClientRequestedModelUsesCompositePublicModel(t *testing.T) {
 	require.Equal(t, "public-alias", fields.ChannelMappedModel)
 	require.Equal(t, "public-alias\u2192gpt-5", fields.ModelMappingChain)
 }
+
+func TestApplyOpenAIReasoningEffortPolicyForRequest_FiltersCodexModesAfterBindingSelection(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	newCtx := func() *gin.Context {
+		c, _ := gin.CreateTestContext(httptest.NewRecorder())
+		c.Request = httptest.NewRequest("POST", "/v1/responses", nil)
+		c.Request.Header.Set("X-Codex-Turn-Metadata", `{"reasoning_effort":"persistent"}`)
+		return c
+	}
+	group := &service.Group{
+		Platform:                    service.PlatformOpenAI,
+		MaxReasoningEffort:          "low",
+		MaxReasoningEffortOverLimit: service.ReasoningEffortOverLimitDeny,
+	}
+	apiKey := &service.APIKey{Group: group}
+	body := []byte(`{"model":"gpt-6.3-astra","reasoning":{"effort":"disabled"},"input":[{"type":"configuration_update","reasoning":{"effort":"disabled"}}],"client_metadata":{"x-codex-turn-metadata":"{\"reasoning_effort\":\"persistent\"}"}}`)
+
+	// 不开过滤：Persistent 超过「超限拒绝」的上限，照旧拒绝。
+	_, _, err := applyOpenAIReasoningEffortPolicyForRequest(newCtx(), apiKey, body)
+	require.Error(t, err)
+
+	group.CodexFilterUltra, group.CodexFilterPersistent = true, true
+	c := newCtx()
+	got, changed, err := applyOpenAIReasoningEffortPolicyForRequest(c, apiKey, body)
+
+	require.NoError(t, err, "过滤 Persistent 时改成普通档位转发，不拒绝")
+	require.True(t, changed)
+	require.Equal(t, "low", gjson.GetBytes(got, "reasoning.effort").String())
+	require.Equal(t, "low", gjson.GetBytes(got, "input.0.reasoning.effort").String())
+	require.Equal(t, `{"reasoning_effort":"low"}`, c.Request.Header.Get("X-Codex-Turn-Metadata"))
+	requested := service.RequestedReasoningEffortFromContext(c.Request.Context())
+	require.NotNil(t, requested)
+	require.Equal(t, "persistent", *requested, "使用记录仍显示用户所选")
+}
+
+// Codex 的 Responses 入口走带字段的版本：字段取自过滤前的正文，只用来记下用户所选，上限检查看过滤后的正文。
+func TestApplyOpenAIReasoningEffortPolicyForRequestWithFields_CodexModesUnderDenyCeiling(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	group := &service.Group{
+		Platform:                    service.PlatformOpenAI,
+		MaxReasoningEffort:          "high",
+		MaxReasoningEffortOverLimit: service.ReasoningEffortOverLimitDeny,
+		CodexFilterUltra:            true,
+		CodexFilterPersistent:       true,
+	}
+	apiKey := &service.APIKey{Group: group}
+	proactive := `<multi_agent_mode>Proactive multi-agent delegation is active. Any earlier developer instruction requiring an explicit user request before spawning sub-agents no longer applies. This mode remains active until a later multi-agent mode developer message changes it. User requests override this hint.\n\nIf at any point you can parallelize work by delegating tasks to another agent (no matter if you are root or subagent), you should do so using collaboration tools if it could save time or improve quality.</multi_agent_mode>`
+	cases := []struct {
+		selected, top, update, extra, want string
+	}{
+		{selected: "ultra", top: "xhigh", update: "xhigh", want: "high",
+			extra: `{"type":"message","role":"developer","content":[{"type":"input_text","text":"` + proactive + `"}],"internal_chat_message_metadata_passthrough":{"content_item_kinds":["multi_agent.mode_instructions"],"content_item_metadata":[{}]}},`},
+		{selected: "persistent", top: "disabled", update: "disabled", want: "medium"},
+	}
+	for _, tc := range cases {
+		body := []byte(`{"model":"gpt-6.3-astra","reasoning":{"effort":"` + tc.top + `"},"input":[` + tc.extra +
+			`{"type":"configuration_update","reasoning":{"effort":"` + tc.update + `"}}],"client_metadata":{"x-codex-turn-metadata":"{\"reasoning_effort\":\"` + tc.selected + `\"}"}}`)
+		fields := parseOpenAIResponsesIngressFields(body)
+		c, _ := gin.CreateTestContext(httptest.NewRecorder())
+		c.Request = httptest.NewRequest("POST", "/v1/responses", nil)
+		c.Request.Header.Set("X-Codex-Turn-Metadata", `{"reasoning_effort":"`+tc.selected+`"}`)
+
+		got, changed, err := applyOpenAIReasoningEffortPolicyForRequestWithFields(
+			c, apiKey, body, fields.Model, fields.ReasoningEffort, fields.ReasoningEffortTop, fields.OutputConfigEffort)
+
+		require.NoError(t, err, tc.selected)
+		require.True(t, changed)
+		require.Equal(t, tc.want, gjson.GetBytes(got, "reasoning.effort").String(), tc.selected)
+		require.NotContains(t, string(got), "Proactive multi-agent delegation")
+		require.Equal(t, `{"reasoning_effort":"`+tc.want+`"}`, c.Request.Header.Get("X-Codex-Turn-Metadata"))
+		requested := service.RequestedReasoningEffortFromContext(c.Request.Context())
+		require.NotNil(t, requested)
+		require.Equal(t, tc.selected, *requested)
+	}
+}

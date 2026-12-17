@@ -124,6 +124,14 @@ type Group struct {
 	// MaxReasoningEffortOverLimit is the access control when an explicit effort
 	// exceeds the ceiling: downgrade (default) or deny.
 	MaxReasoningEffortOverLimit string
+	// CodexFilterUltra / CodexFilterPersistent 打开后不拒绝 Codex 的 Ultra / Persistent，
+	// 而是改成普通档位的请求再转发（见 ApplyCodexModeFilter）；使用记录仍显示用户所选。
+	CodexFilterUltra      bool
+	CodexFilterPersistent bool
+	// CodexFilterUltraEffort / CodexFilterPersistentEffort 是两种过滤的转发档位（low/medium/high/xhigh/max），
+	// 空串表示默认：Ultra 按 xhigh、Persistent 按 medium。
+	CodexFilterUltraEffort      string
+	CodexFilterPersistentEffort string
 	// ReasoningEffortMappings rewrites explicit request values before applying the ceiling.
 	ReasoningEffortMappings []ReasoningEffortMapping
 

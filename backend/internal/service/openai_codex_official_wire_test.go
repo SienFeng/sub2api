@@ -662,7 +662,15 @@ func TestCodexWire_DeviceModeKeepsTurnMetadataLayout(t *testing.T) {
 		})
 		return fields
 	}
-	want := layout(codexWireMacChild.turnMetadata())
+	// 「仅设备」档去掉 workspaces（见 convergeCodexDeviceTurnMetadata），其余字段一字不差。
+	official := layout(codexWireMacChild.turnMetadata())
+	var want []string
+	for _, field := range official {
+		if !strings.HasPrefix(field, `"workspaces":`) {
+			want = append(want, field)
+		}
+	}
+	require.Len(t, want, len(official)-1)
 	for _, path := range codexWirePaths() {
 		t.Run(path.name, func(t *testing.T) {
 			sent := path.send(t, codexWireAccount(9001, codexFingerprintDevice, nil), codexWireMacChild)
@@ -670,6 +678,42 @@ func TestCodexWire_DeviceModeKeepsTurnMetadataLayout(t *testing.T) {
 				require.Equal(t, want, layout(raw), place)
 			}
 		})
+	}
+}
+
+// workspaces 带着每台电脑的仓库路径、远程地址和提交号。「仅设备」档在每条线路的请求头、每一帧和桥接的
+// 每个回合里都不发这一项（官方在非 git 目录工作时也不发）；其它档位保持原样。
+func TestCodexWire_DeviceModeDropsWorkspacesOnEveryPath(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	require.True(t, gjson.Get(codexWireMacChild.turnMetadata(), "workspaces").Exists(), "样例请求应带 workspaces")
+	for _, path := range codexWirePaths() {
+		t.Run(path.name, func(t *testing.T) {
+			sent := path.send(t, codexWireAccount(9001, codexFingerprintDevice, nil), codexWireMacChild)
+			places := map[string]string{"头": sent.headers.Get("x-codex-turn-metadata")}
+			for i, frame := range sent.frames {
+				places[fmt.Sprintf("第 %d 帧", i+1)] = gjson.GetBytes(frame, "client_metadata.x-codex-turn-metadata").String()
+			}
+			for i, header := range sent.bridged {
+				places[fmt.Sprintf("第 %d 个回合的头", i+1)] = header.Get("x-codex-turn-metadata")
+			}
+			for place, raw := range places {
+				require.NotEmpty(t, raw, place)
+				require.False(t, gjson.Get(raw, "workspaces").Exists(), "%s仍带 workspaces：%s", place, raw)
+			}
+		})
+	}
+	for _, path := range []codexWirePath{
+		codexWireHTTPPath("http", nil),
+		codexWireHTTPPath("http_passthrough", map[string]any{"openai_passthrough": true}),
+	} {
+		for _, mode := range []codexFingerprintMode{codexFingerprintOff, codexFingerprintSession, codexFingerprintFull} {
+			t.Run(path.name+"/"+string(mode), func(t *testing.T) {
+				sent := path.send(t, codexWireAccount(9001, mode, nil), codexWireMacChild)
+				for place, raw := range codexWireMetadataSources(t, sent) {
+					require.True(t, gjson.Get(raw, "workspaces").Exists(), "%s不该去掉 workspaces：%s", place, raw)
+				}
+			})
+		}
 	}
 }
 

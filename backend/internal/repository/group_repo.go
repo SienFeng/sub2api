@@ -149,6 +149,10 @@ func createGroupRecord(ctx context.Context, client *dbent.Client, groupIn *servi
 		SetRpmLimit(groupIn.RPMLimit).
 		SetMaxReasoningEffort(groupIn.MaxReasoningEffort).
 		SetMaxReasoningEffortOverLimit(groupIn.MaxReasoningEffortOverLimit).
+		SetCodexFilterUltra(groupIn.CodexFilterUltra).
+		SetCodexFilterPersistent(groupIn.CodexFilterPersistent).
+		SetCodexFilterUltraEffort(groupIn.CodexFilterUltraEffort).
+		SetCodexFilterPersistentEffort(groupIn.CodexFilterPersistentEffort).
 		SetReasoningEffortMappings(groupIn.ReasoningEffortMappings).
 		SetPeakRateEnabled(groupIn.PeakRateEnabled).
 		SetPeakStart(groupIn.PeakStart).
@@ -335,6 +339,10 @@ func (r *groupRepository) Update(ctx context.Context, groupIn *service.Group) er
 		SetRpmLimit(groupIn.RPMLimit).
 		SetMaxReasoningEffort(groupIn.MaxReasoningEffort).
 		SetMaxReasoningEffortOverLimit(groupIn.MaxReasoningEffortOverLimit).
+		SetCodexFilterUltra(groupIn.CodexFilterUltra).
+		SetCodexFilterPersistent(groupIn.CodexFilterPersistent).
+		SetCodexFilterUltraEffort(groupIn.CodexFilterUltraEffort).
+		SetCodexFilterPersistentEffort(groupIn.CodexFilterPersistentEffort).
 		SetReasoningEffortMappings(groupIn.ReasoningEffortMappings).
 		SetPeakRateEnabled(groupIn.PeakRateEnabled).
 		SetPeakStart(groupIn.PeakStart).

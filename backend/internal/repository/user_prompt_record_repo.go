@@ -157,6 +157,36 @@ WHERE id IN (SELECT id FROM user_prompt_records WHERE last_seen_at < $1 ORDER BY
 	}
 }
 
+// DeleteAllPromptRecords 删除调用时已有的全部记录：先取当时最大的 id，再按 id 分批删除，避免长时间持锁；
+// 之后才写进来的记录不受影响，循环也不会被持续写入拖住。
+func (r *contentModerationRepository) DeleteAllPromptRecords(ctx context.Context) (int64, error) {
+	var maxID sql.NullInt64
+	if err := r.db.QueryRowContext(ctx, `SELECT MAX(id) FROM user_prompt_records`).Scan(&maxID); err != nil {
+		return 0, fmt.Errorf("find latest user prompt record: %w", err)
+	}
+	if !maxID.Valid {
+		return 0, nil
+	}
+	var total int64
+	for {
+		result, err := r.db.ExecContext(ctx, `
+DELETE FROM user_prompt_records
+WHERE id IN (SELECT id FROM user_prompt_records WHERE id <= $1 ORDER BY id LIMIT $2)
+`, maxID.Int64, promptRecordCleanupBatch)
+		if err != nil {
+			return total, fmt.Errorf("delete all user prompt records: %w", err)
+		}
+		deleted, err := result.RowsAffected()
+		if err != nil {
+			return total, fmt.Errorf("delete all user prompt records: %w", err)
+		}
+		total += deleted
+		if deleted < promptRecordCleanupBatch {
+			return total, nil
+		}
+	}
+}
+
 func (r *contentModerationRepository) GetLogPrompt(ctx context.Context, logID int64) (*service.ContentModerationLogPrompt, error) {
 	var evidence []byte
 	var result service.ContentModerationLogPrompt

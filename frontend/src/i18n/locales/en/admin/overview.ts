@@ -929,7 +929,7 @@ export default {
         rpmLimitHint: 'Max requests per minute for each user in this group; 0 = unlimited. Once set, it takes over per-user rate limiting in this group (overrides the user-level rpm_limit fallback).',
         maxReasoningEffort: 'Max reasoning effort',
         maxReasoningEffortUnlimited: 'Unlimited (follow request)',
-        maxReasoningEffortHint: 'Limits explicit Anthropic and OpenAI reasoning effort requests. For Composite groups, it applies to the resolved target platform. Omitted effort stays omitted. The ceiling takes precedence over reasoning effort mappings.',
+        maxReasoningEffortHint: 'Limits explicit Anthropic and OpenAI reasoning effort requests. For Composite groups, it applies to the resolved target platform. Omitted effort stays omitted. The ceiling takes precedence over reasoning effort mappings. Codex Ultra and Persistent above the ceiling are downgraded or denied by the setting below as well; the client and the request list on the user side still show what the user selected.',
         maxReasoningEffortOverLimit: 'Over-limit access control',
         maxReasoningEffortOverLimitDowngrade: 'Automatically downgrade when over limit',
         maxReasoningEffortOverLimitDeny: 'Deny access',
@@ -1283,6 +1283,16 @@ export default {
         ultrafastHint: 'Forces Ultra Fast (service_tier=ultrafast) on supported models. Pro 200 includes GPT-6.2 Sol Ultrafast. Pro 500 includes both Sol and Astra Ultrafast. Other subscriptions use the tiers advertised by their account. If unavailable, Force Fast takes precedence over the client tier. GPT-6.2 Sol and Astra cost 3× Standard through February 28, 2027 (Pacific time), then 6×. GPT-6 Astra and GPT-6.1 Sol cost 6×. Free Fast excludes Ultra Fast.',
         free: 'Free Fast',
         freeHint: 'Fast requests in this group still use the priority tier, but customers are charged the equivalent Standard price.'
+      },
+      codexModeFilter: {
+        title: 'Codex Ultra / Persistent filters',
+        ultra: 'Filter Ultra',
+        ultraHint: 'Clients can still choose Ultra and the request is not rejected. The gateway removes the instruction to proactively delegate work to parallel sub-agents and forwards an ordinary request at the effort chosen below (XHigh by default), or at the reasoning ceiling if that is lower. Usage records still show Ultra.',
+        ultraEffort: 'Ultra forward effort',
+        persistent: 'Filter Persistent',
+        persistentHint: 'Clients can still turn on persistent mode and the request is not rejected. The gateway removes the persistent-work instructions, deadline and time reminders and forwards the request at the effort chosen below (Medium by default), or at the reasoning ceiling if that is lower. Usage records still show Persistent. The switches and forward efforts apply to new requests as soon as you save; existing WebSocket sessions must reconnect.',
+        persistentEffort: 'Persistent forward effort',
+        forwardEffort: 'Forward effort'
       },
       invalidRequestFallback: {
         title: 'Invalid Request Fallback Group',

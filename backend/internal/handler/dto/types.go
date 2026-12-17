@@ -176,6 +176,12 @@ type AdminGroup struct {
 	ForceOpenAIUltrafast bool `json:"force_openai_ultrafast"`
 	// FreeOpenAIFast 是管理端计费策略，用户侧分组 DTO 无需暴露。
 	FreeOpenAIFast bool `json:"free_openai_fast"`
+	// Codex Ultra / Persistent 过滤是管理端转发策略，用户侧分组 DTO 无需暴露。
+	CodexFilterUltra      bool `json:"codex_filter_ultra"`
+	CodexFilterPersistent bool `json:"codex_filter_persistent"`
+	// 过滤后的转发档位，空字符串表示默认（Ultra 按 xhigh、Persistent 按 medium）。
+	CodexFilterUltraEffort      string `json:"codex_filter_ultra_effort"`
+	CodexFilterPersistentEffort string `json:"codex_filter_persistent_effort"`
 
 	// 分组利润控制（五个 token 平台分组可启用；margin/buffer 为小数存储）。
 	// 仅管理员可见：这三个字段与同响应中的 rate_multiplier 相乘即可反推出

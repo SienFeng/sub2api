@@ -377,6 +377,25 @@ func sanitizeGroupOpenAIFast(group *Group) {
 	}
 }
 
+// sanitizeGroupCodexModeFilters 只有 OpenAI 与组合分组会接 Codex 请求，其它平台不保存这两个开关和转发档位。
+func sanitizeGroupCodexModeFilters(group *Group) {
+	if group != nil && !groupSupportsOpenAIFast(group.Platform) {
+		group.CodexFilterUltra = false
+		group.CodexFilterPersistent = false
+		group.CodexFilterUltraEffort = ""
+		group.CodexFilterPersistentEffort = ""
+	}
+}
+
+// normalizeCodexModeFilterEffortInput 校验分组选的 Ultra / Persistent 转发档位，不认识的值直接报错，不悄悄改成默认。
+func normalizeCodexModeFilterEffortInput(raw string) (string, error) {
+	value, err := NormalizeCodexModeFilterEffort(raw)
+	if err != nil {
+		return "", infraerrors.Newf(http.StatusBadRequest, "INVALID_CODEX_MODE_FILTER_EFFORT", "%v", err)
+	}
+	return value, nil
+}
+
 func normalizeCreateGroupInputForSimpleMode(input *CreateGroupInput) {
 	if input == nil {
 		return
@@ -430,6 +449,14 @@ func (s *adminServiceImpl) CreateGroup(ctx context.Context, input *CreateGroupIn
 	reasoningEffortMappings, err := NormalizeReasoningEffortMappings(platform, input.ReasoningEffortMappings)
 	if err != nil {
 		return nil, infraerrors.Newf(http.StatusBadRequest, "INVALID_REASONING_EFFORT_MAPPING", "%v", err)
+	}
+	codexFilterUltraEffort, err := normalizeCodexModeFilterEffortInput(input.CodexFilterUltraEffort)
+	if err != nil {
+		return nil, err
+	}
+	codexFilterPersistentEffort, err := normalizeCodexModeFilterEffortInput(input.CodexFilterPersistentEffort)
+	if err != nil {
+		return nil, err
 	}
 
 	subscriptionType := input.SubscriptionType
@@ -642,10 +669,15 @@ func (s *adminServiceImpl) CreateGroup(ctx context.Context, input *CreateGroupIn
 		RPMLimit:                    input.RPMLimit,
 		MaxReasoningEffort:          maxReasoningEffort,
 		MaxReasoningEffortOverLimit: maxReasoningEffortOverLimit,
+		CodexFilterUltra:            input.CodexFilterUltra,
+		CodexFilterPersistent:       input.CodexFilterPersistent,
+		CodexFilterUltraEffort:      codexFilterUltraEffort,
+		CodexFilterPersistentEffort: codexFilterPersistentEffort,
 		ReasoningEffortMappings:     reasoningEffortMappings,
 	}
 	sanitizeGroupMessagesDispatchFields(group)
 	sanitizeGroupOpenAIFast(group)
+	sanitizeGroupCodexModeFilters(group)
 	if group.Platform != PlatformOpenAI && group.Platform != PlatformComposite {
 		group.AllowLive = false
 	}
@@ -1075,8 +1107,29 @@ func (s *adminServiceImpl) UpdateGroup(ctx context.Context, id int64, input *Upd
 		}
 		group.ReasoningEffortMappings = reasoningEffortMappings
 	}
+	if input.CodexFilterUltra != nil {
+		group.CodexFilterUltra = *input.CodexFilterUltra
+	}
+	if input.CodexFilterPersistent != nil {
+		group.CodexFilterPersistent = *input.CodexFilterPersistent
+	}
+	if input.CodexFilterUltraEffort != nil {
+		value, err := normalizeCodexModeFilterEffortInput(*input.CodexFilterUltraEffort)
+		if err != nil {
+			return nil, err
+		}
+		group.CodexFilterUltraEffort = value
+	}
+	if input.CodexFilterPersistentEffort != nil {
+		value, err := normalizeCodexModeFilterEffortInput(*input.CodexFilterPersistentEffort)
+		if err != nil {
+			return nil, err
+		}
+		group.CodexFilterPersistentEffort = value
+	}
 	sanitizeGroupMessagesDispatchFields(group)
 	sanitizeGroupOpenAIFast(group)
+	sanitizeGroupCodexModeFilters(group)
 	if group.Platform != PlatformOpenAI && group.Platform != PlatformComposite {
 		group.AllowLive = false
 	}

@@ -680,7 +680,12 @@ func applyReasoningEffortPolicy(body []byte, modelOverride, maxEffort string, ma
 }
 
 func applyOpenAIWSReasoningEffortPolicy(payload []byte, hooks *OpenAIWSIngressHooks) ([]byte, error) {
-	if hooks == nil || (hooks.MaxReasoningEffort == "" && len(hooks.ReasoningEffortMappings) == 0) {
+	if hooks == nil {
+		return payload, nil
+	}
+	// 先过滤 Codex 的 Ultra / Persistent，再按普通档位套映射和上限；调用方在此之前已记下用户所选。
+	payload, _ = applyCodexModeFilter(payload, hooks.CodexModeFilter, hooks.codexModeFilterChainState())
+	if hooks.MaxReasoningEffort == "" && len(hooks.ReasoningEffortMappings) == 0 {
 		return payload, nil
 	}
 	capped, changed, err := ApplyOpenAIReasoningEffortPolicy(payload, hooks.MaxReasoningEffort, hooks.ReasoningEffortMappings, hooks.MaxReasoningEffortOverLimit)

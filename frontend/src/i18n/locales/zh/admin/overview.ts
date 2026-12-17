@@ -911,7 +911,7 @@ export default {
         rpmLimitHint: '每用户在本分组每分钟最大请求数，0 = 不限制；一旦设置即接管该用户的限流（覆盖用户级 rpm_limit）',
         maxReasoningEffort: '推理强度上限',
         maxReasoningEffortUnlimited: '不限制（跟随请求）',
-        maxReasoningEffortHint: '仅限制客户端主动请求的 Anthropic/OpenAI 推理强度；Composite 分组按实际目标平台生效。不会为缺省请求主动开启推理。上限优先级高于推理强度映射。',
+        maxReasoningEffortHint: '仅限制客户端主动请求的 Anthropic/OpenAI 推理强度；Composite 分组按实际目标平台生效。不会为缺省请求主动开启推理。上限优先级高于推理强度映射。Codex 的 Ultra、Persistent 超过上限时同样按下方设置降档或拒绝，客户端和用户的请求记录仍显示用户选的档位。',
         maxReasoningEffortOverLimit: '超限访问控制',
         maxReasoningEffortOverLimitDowngrade: '超过上限时自动降档',
         maxReasoningEffortOverLimitDeny: '拒绝访问',
@@ -1281,6 +1281,16 @@ export default {
         ultrafastHint: '对支持的模型强制使用 Ultra Fast（service_tier=ultrafast）。GPT-6.2 订阅档位按套餐补全：Pro 200 支持 Sol，Pro 500 支持 Sol 和 Astra；其他账号使用其目录明确提供的档位。不可用时，若同时开启强制 Fast 则使用 Fast，否则跟随客户端。6.2 Sol 和 Astra 在太平洋时间 2027 年 2 月 28 日及之前按标准价 3 倍计费，之后为 6 倍。GPT-6 Astra 和 GPT-6.1 Sol 为 6 倍。免费 Fast 不包含 Ultra Fast。',
         free: '免费 Fast',
         freeHint: '该分组的 Fast 请求仍使用 priority 档位，但客户实际费用按同一请求的 Standard 价格计算。'
+      },
+      codexModeFilter: {
+        title: 'Codex Ultra / Persistent 过滤',
+        ultra: '过滤 Ultra',
+        ultraHint: '客户端照常可以选 Ultra，请求不会被拒绝。网关去掉“主动派子代理并行处理”的说明，按下面选的推理强度转发（默认 XHigh）；推理上限更低时按上限转发。使用记录里仍显示 Ultra。',
+        ultraEffort: 'Ultra 转发强度',
+        persistent: '过滤 Persistent',
+        persistentHint: '客户端照常可以打开持续模式，请求不会被拒绝。网关去掉持续工作的说明、截止时间和时间提醒，按下面选的推理强度转发（默认 Medium）；推理上限更低时按上限转发。使用记录里仍显示 Persistent。开关和转发强度保存后对新请求立即生效，已建立的 WebSocket 会话需重连。',
+        persistentEffort: 'Persistent 转发强度',
+        forwardEffort: '转发强度'
       },
       invalidRequestFallback: {
         title: '无效请求兜底分组',

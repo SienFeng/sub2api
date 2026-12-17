@@ -47,3 +47,14 @@ func TestWSPassthroughUsageMeta_UpdateFromResponseCreate_MappedModelCandidate(t 
 	require.NotNil(t, got)
 	require.Equal(t, "max", *got, "mapped model should preserve max on multi-turn update")
 }
+
+func TestWSPassthroughUsageMeta_CapturesCodexUltraSelection(t *testing.T) {
+	body := []byte(`{"type":"response.create","model":"gpt-6.3-astra","reasoning":{"effort":"xhigh"},"client_metadata":{"x-codex-turn-metadata":"{\"reasoning_effort\":\"ultra\"}"}}`)
+
+	meta := newOpenAIWSPassthroughUsageMeta("gpt-6.3-astra", body)
+	meta.initFromFirstFrame(body, "gpt-6.3-astra")
+	meta.captureRequestedReasoningEffort(body, "gpt-6.3-astra")
+
+	require.Equal(t, "xhigh", *meta.reasoningEffort.Load(), "forwarded effort stays the wire value")
+	require.Equal(t, "ultra", *meta.requestedReasoningEffort.Load(), "requested effort keeps the Codex UI selection")
+}

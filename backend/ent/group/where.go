@@ -340,6 +340,26 @@ func MaxReasoningEffortOverLimit(v string) predicate.Group {
 	return predicate.Group(sql.FieldEQ(FieldMaxReasoningEffortOverLimit, v))
 }
 
+// CodexFilterUltra applies equality check predicate on the "codex_filter_ultra" field. It's identical to CodexFilterUltraEQ.
+func CodexFilterUltra(v bool) predicate.Group {
+	return predicate.Group(sql.FieldEQ(FieldCodexFilterUltra, v))
+}
+
+// CodexFilterPersistent applies equality check predicate on the "codex_filter_persistent" field. It's identical to CodexFilterPersistentEQ.
+func CodexFilterPersistent(v bool) predicate.Group {
+	return predicate.Group(sql.FieldEQ(FieldCodexFilterPersistent, v))
+}
+
+// CodexFilterUltraEffort applies equality check predicate on the "codex_filter_ultra_effort" field. It's identical to CodexFilterUltraEffortEQ.
+func CodexFilterUltraEffort(v string) predicate.Group {
+	return predicate.Group(sql.FieldEQ(FieldCodexFilterUltraEffort, v))
+}
+
+// CodexFilterPersistentEffort applies equality check predicate on the "codex_filter_persistent_effort" field. It's identical to CodexFilterPersistentEffortEQ.
+func CodexFilterPersistentEffort(v string) predicate.Group {
+	return predicate.Group(sql.FieldEQ(FieldCodexFilterPersistentEffort, v))
+}
+
 // ProfitControlEnabled applies equality check predicate on the "profit_control_enabled" field. It's identical to ProfitControlEnabledEQ.
 func ProfitControlEnabled(v bool) predicate.Group {
 	return predicate.Group(sql.FieldEQ(FieldProfitControlEnabled, v))
@@ -2588,6 +2608,156 @@ func MaxReasoningEffortOverLimitEqualFold(v string) predicate.Group {
 // MaxReasoningEffortOverLimitContainsFold applies the ContainsFold predicate on the "max_reasoning_effort_over_limit" field.
 func MaxReasoningEffortOverLimitContainsFold(v string) predicate.Group {
 	return predicate.Group(sql.FieldContainsFold(FieldMaxReasoningEffortOverLimit, v))
+}
+
+// CodexFilterUltraEQ applies the EQ predicate on the "codex_filter_ultra" field.
+func CodexFilterUltraEQ(v bool) predicate.Group {
+	return predicate.Group(sql.FieldEQ(FieldCodexFilterUltra, v))
+}
+
+// CodexFilterUltraNEQ applies the NEQ predicate on the "codex_filter_ultra" field.
+func CodexFilterUltraNEQ(v bool) predicate.Group {
+	return predicate.Group(sql.FieldNEQ(FieldCodexFilterUltra, v))
+}
+
+// CodexFilterPersistentEQ applies the EQ predicate on the "codex_filter_persistent" field.
+func CodexFilterPersistentEQ(v bool) predicate.Group {
+	return predicate.Group(sql.FieldEQ(FieldCodexFilterPersistent, v))
+}
+
+// CodexFilterPersistentNEQ applies the NEQ predicate on the "codex_filter_persistent" field.
+func CodexFilterPersistentNEQ(v bool) predicate.Group {
+	return predicate.Group(sql.FieldNEQ(FieldCodexFilterPersistent, v))
+}
+
+// CodexFilterUltraEffortEQ applies the EQ predicate on the "codex_filter_ultra_effort" field.
+func CodexFilterUltraEffortEQ(v string) predicate.Group {
+	return predicate.Group(sql.FieldEQ(FieldCodexFilterUltraEffort, v))
+}
+
+// CodexFilterUltraEffortNEQ applies the NEQ predicate on the "codex_filter_ultra_effort" field.
+func CodexFilterUltraEffortNEQ(v string) predicate.Group {
+	return predicate.Group(sql.FieldNEQ(FieldCodexFilterUltraEffort, v))
+}
+
+// CodexFilterUltraEffortIn applies the In predicate on the "codex_filter_ultra_effort" field.
+func CodexFilterUltraEffortIn(vs ...string) predicate.Group {
+	return predicate.Group(sql.FieldIn(FieldCodexFilterUltraEffort, vs...))
+}
+
+// CodexFilterUltraEffortNotIn applies the NotIn predicate on the "codex_filter_ultra_effort" field.
+func CodexFilterUltraEffortNotIn(vs ...string) predicate.Group {
+	return predicate.Group(sql.FieldNotIn(FieldCodexFilterUltraEffort, vs...))
+}
+
+// CodexFilterUltraEffortGT applies the GT predicate on the "codex_filter_ultra_effort" field.
+func CodexFilterUltraEffortGT(v string) predicate.Group {
+	return predicate.Group(sql.FieldGT(FieldCodexFilterUltraEffort, v))
+}
+
+// CodexFilterUltraEffortGTE applies the GTE predicate on the "codex_filter_ultra_effort" field.
+func CodexFilterUltraEffortGTE(v string) predicate.Group {
+	return predicate.Group(sql.FieldGTE(FieldCodexFilterUltraEffort, v))
+}
+
+// CodexFilterUltraEffortLT applies the LT predicate on the "codex_filter_ultra_effort" field.
+func CodexFilterUltraEffortLT(v string) predicate.Group {
+	return predicate.Group(sql.FieldLT(FieldCodexFilterUltraEffort, v))
+}
+
+// CodexFilterUltraEffortLTE applies the LTE predicate on the "codex_filter_ultra_effort" field.
+func CodexFilterUltraEffortLTE(v string) predicate.Group {
+	return predicate.Group(sql.FieldLTE(FieldCodexFilterUltraEffort, v))
+}
+
+// CodexFilterUltraEffortContains applies the Contains predicate on the "codex_filter_ultra_effort" field.
+func CodexFilterUltraEffortContains(v string) predicate.Group {
+	return predicate.Group(sql.FieldContains(FieldCodexFilterUltraEffort, v))
+}
+
+// CodexFilterUltraEffortHasPrefix applies the HasPrefix predicate on the "codex_filter_ultra_effort" field.
+func CodexFilterUltraEffortHasPrefix(v string) predicate.Group {
+	return predicate.Group(sql.FieldHasPrefix(FieldCodexFilterUltraEffort, v))
+}
+
+// CodexFilterUltraEffortHasSuffix applies the HasSuffix predicate on the "codex_filter_ultra_effort" field.
+func CodexFilterUltraEffortHasSuffix(v string) predicate.Group {
+	return predicate.Group(sql.FieldHasSuffix(FieldCodexFilterUltraEffort, v))
+}
+
+// CodexFilterUltraEffortEqualFold applies the EqualFold predicate on the "codex_filter_ultra_effort" field.
+func CodexFilterUltraEffortEqualFold(v string) predicate.Group {
+	return predicate.Group(sql.FieldEqualFold(FieldCodexFilterUltraEffort, v))
+}
+
+// CodexFilterUltraEffortContainsFold applies the ContainsFold predicate on the "codex_filter_ultra_effort" field.
+func CodexFilterUltraEffortContainsFold(v string) predicate.Group {
+	return predicate.Group(sql.FieldContainsFold(FieldCodexFilterUltraEffort, v))
+}
+
+// CodexFilterPersistentEffortEQ applies the EQ predicate on the "codex_filter_persistent_effort" field.
+func CodexFilterPersistentEffortEQ(v string) predicate.Group {
+	return predicate.Group(sql.FieldEQ(FieldCodexFilterPersistentEffort, v))
+}
+
+// CodexFilterPersistentEffortNEQ applies the NEQ predicate on the "codex_filter_persistent_effort" field.
+func CodexFilterPersistentEffortNEQ(v string) predicate.Group {
+	return predicate.Group(sql.FieldNEQ(FieldCodexFilterPersistentEffort, v))
+}
+
+// CodexFilterPersistentEffortIn applies the In predicate on the "codex_filter_persistent_effort" field.
+func CodexFilterPersistentEffortIn(vs ...string) predicate.Group {
+	return predicate.Group(sql.FieldIn(FieldCodexFilterPersistentEffort, vs...))
+}
+
+// CodexFilterPersistentEffortNotIn applies the NotIn predicate on the "codex_filter_persistent_effort" field.
+func CodexFilterPersistentEffortNotIn(vs ...string) predicate.Group {
+	return predicate.Group(sql.FieldNotIn(FieldCodexFilterPersistentEffort, vs...))
+}
+
+// CodexFilterPersistentEffortGT applies the GT predicate on the "codex_filter_persistent_effort" field.
+func CodexFilterPersistentEffortGT(v string) predicate.Group {
+	return predicate.Group(sql.FieldGT(FieldCodexFilterPersistentEffort, v))
+}
+
+// CodexFilterPersistentEffortGTE applies the GTE predicate on the "codex_filter_persistent_effort" field.
+func CodexFilterPersistentEffortGTE(v string) predicate.Group {
+	return predicate.Group(sql.FieldGTE(FieldCodexFilterPersistentEffort, v))
+}
+
+// CodexFilterPersistentEffortLT applies the LT predicate on the "codex_filter_persistent_effort" field.
+func CodexFilterPersistentEffortLT(v string) predicate.Group {
+	return predicate.Group(sql.FieldLT(FieldCodexFilterPersistentEffort, v))
+}
+
+// CodexFilterPersistentEffortLTE applies the LTE predicate on the "codex_filter_persistent_effort" field.
+func CodexFilterPersistentEffortLTE(v string) predicate.Group {
+	return predicate.Group(sql.FieldLTE(FieldCodexFilterPersistentEffort, v))
+}
+
+// CodexFilterPersistentEffortContains applies the Contains predicate on the "codex_filter_persistent_effort" field.
+func CodexFilterPersistentEffortContains(v string) predicate.Group {
+	return predicate.Group(sql.FieldContains(FieldCodexFilterPersistentEffort, v))
+}
+
+// CodexFilterPersistentEffortHasPrefix applies the HasPrefix predicate on the "codex_filter_persistent_effort" field.
+func CodexFilterPersistentEffortHasPrefix(v string) predicate.Group {
+	return predicate.Group(sql.FieldHasPrefix(FieldCodexFilterPersistentEffort, v))
+}
+
+// CodexFilterPersistentEffortHasSuffix applies the HasSuffix predicate on the "codex_filter_persistent_effort" field.
+func CodexFilterPersistentEffortHasSuffix(v string) predicate.Group {
+	return predicate.Group(sql.FieldHasSuffix(FieldCodexFilterPersistentEffort, v))
+}
+
+// CodexFilterPersistentEffortEqualFold applies the EqualFold predicate on the "codex_filter_persistent_effort" field.
+func CodexFilterPersistentEffortEqualFold(v string) predicate.Group {
+	return predicate.Group(sql.FieldEqualFold(FieldCodexFilterPersistentEffort, v))
+}
+
+// CodexFilterPersistentEffortContainsFold applies the ContainsFold predicate on the "codex_filter_persistent_effort" field.
+func CodexFilterPersistentEffortContainsFold(v string) predicate.Group {
+	return predicate.Group(sql.FieldContainsFold(FieldCodexFilterPersistentEffort, v))
 }
 
 // ProfitControlEnabledEQ applies the EQ predicate on the "profit_control_enabled" field.

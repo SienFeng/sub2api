@@ -1,7 +1,14 @@
 <template>
   <section aria-labelledby="prompt-records-title" class="py-6">
-    <h2 id="prompt-records-title" class="text-base font-semibold text-gray-950 dark:text-white">{{ t('admin.promptAudit.records.title') }}</h2>
-    <p class="mt-1 max-w-3xl text-sm text-gray-500 dark:text-dark-300">{{ t('admin.promptAudit.records.description') }}</p>
+    <div class="flex flex-wrap items-start justify-between gap-3">
+      <div>
+        <h2 id="prompt-records-title" class="text-base font-semibold text-gray-950 dark:text-white">{{ t('admin.promptAudit.records.title') }}</h2>
+        <p class="mt-1 max-w-3xl text-sm text-gray-500 dark:text-dark-300">{{ t('admin.promptAudit.records.description') }}</p>
+      </div>
+      <button type="button" class="btn btn-danger btn-sm" data-test="record-clear-all" :disabled="clearing" @click="clearConfirmOpen = true">
+        {{ clearing ? t('admin.promptAudit.records.clearing') : t('admin.promptAudit.records.clearAll') }}
+      </button>
+    </div>
 
     <div v-if="configError" role="alert" class="mt-5 flex flex-wrap items-center justify-between gap-3 rounded-lg bg-red-50 px-4 py-3 text-sm text-red-700 dark:bg-red-950/30 dark:text-red-300">
       <span>{{ configError }}</span>
@@ -115,6 +122,15 @@
         <pre class="mt-4 max-h-[min(50vh,30rem)] overflow-auto whitespace-pre-wrap break-words rounded-lg bg-gray-50 p-4 text-sm text-gray-700 dark:bg-dark-900 dark:text-dark-200" tabindex="0" data-test="record-content">{{ detail.content }}</pre>
       </div>
     </BaseDialog>
+    <ConfirmDialog
+      :show="clearConfirmOpen"
+      :title="t('admin.promptAudit.records.clearConfirmTitle')"
+      :message="t('admin.promptAudit.records.clearConfirmMessage')"
+      :confirm-text="t('admin.promptAudit.records.clearConfirmAction')"
+      danger
+      @confirm="confirmClearAll"
+      @cancel="clearConfirmOpen = false"
+    />
   </section>
 </template>
 
@@ -122,6 +138,7 @@
 import { computed, onMounted, reactive, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
 import BaseDialog from '@/components/common/BaseDialog.vue'
+import ConfirmDialog from '@/components/common/ConfirmDialog.vue'
 import Pagination from '@/components/common/Pagination.vue'
 import Toggle from '@/components/common/Toggle.vue'
 import riskControlAPI from '@/api/admin/riskControl'
@@ -152,6 +169,8 @@ const loading = ref(false)
 const listError = ref('')
 const detailOpen = ref(false)
 const detail = ref<UserPromptRecord | null>(null)
+const clearConfirmOpen = ref(false)
+const clearing = ref(false)
 let listRequest = 0
 let detailRequest = 0
 
@@ -242,6 +261,23 @@ async function openRecord(id: number) {
 function closeRecord() {
   detailRequest++
   detailOpen.value = false
+}
+
+// 删除全部记录不跟筛选走；删除中途失败时也可能已删掉一部分，所以成功与失败都回到第一页重新加载。
+async function confirmClearAll() {
+  clearConfirmOpen.value = false
+  if (clearing.value) return
+  clearing.value = true
+  try {
+    const result = await riskControlAPI.clearPromptRecords()
+    appStore.showSuccess(t('admin.promptAudit.records.cleared', { count: result.deleted }))
+  } catch (error) {
+    appStore.showError(extractApiErrorMessage(error, t('admin.promptAudit.records.clearFailed')))
+  } finally {
+    clearing.value = false
+    page.value = 1
+    void loadRecords()
+  }
 }
 
 function userLabel(record: UserPromptRecord): string {

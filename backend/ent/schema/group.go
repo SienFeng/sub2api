@@ -296,6 +296,21 @@ func (Group) Fields() []ent.Field {
 			MaxLen(20).
 			Default("downgrade").
 			Comment("超过推理强度上限时的访问控制：downgrade 自动降档，deny 拒绝访问"),
+		// Codex 的 Ultra / Persistent 不拒绝，改成普通档位的请求再转发；使用记录里仍显示用户所选。
+		field.Bool("codex_filter_ultra").
+			Default(false).
+			Comment("过滤 Codex Ultra：去掉主动派子代理的说明，按 codex_filter_ultra_effort 转发（分组推理上限更低时取上限）"),
+		field.Bool("codex_filter_persistent").
+			Default(false).
+			Comment("过滤 Codex Persistent：去掉持续模式说明，按 codex_filter_persistent_effort 转发（分组推理上限更低时取上限）"),
+		field.String("codex_filter_ultra_effort").
+			MaxLen(20).
+			Default("").
+			Comment("过滤 Ultra 后的转发档位：low/medium/high/xhigh/max，空字符串表示 xhigh"),
+		field.String("codex_filter_persistent_effort").
+			MaxLen(20).
+			Default("").
+			Comment("过滤 Persistent 后的转发档位：low/medium/high/xhigh/max，空字符串表示 medium"),
 		field.JSON("reasoning_effort_mappings", []domain.ReasoningEffortMapping{}).
 			Default([]domain.ReasoningEffortMapping{}).
 			SchemaType(map[string]string{dialect.Postgres: "jsonb"}).

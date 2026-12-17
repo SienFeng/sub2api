@@ -22173,6 +22173,10 @@ type GroupMutation struct {
 	addrpm_limit                            *int
 	max_reasoning_effort                    *string
 	max_reasoning_effort_over_limit         *string
+	codex_filter_ultra                      *bool
+	codex_filter_persistent                 *bool
+	codex_filter_ultra_effort               *string
+	codex_filter_persistent_effort          *string
 	reasoning_effort_mappings               *[]domain.ReasoningEffortMapping
 	appendreasoning_effort_mappings         []domain.ReasoningEffortMapping
 	profit_control_enabled                  *bool
@@ -25475,6 +25479,150 @@ func (m *GroupMutation) ResetMaxReasoningEffortOverLimit() {
 	m.max_reasoning_effort_over_limit = nil
 }
 
+// SetCodexFilterUltra sets the "codex_filter_ultra" field.
+func (m *GroupMutation) SetCodexFilterUltra(b bool) {
+	m.codex_filter_ultra = &b
+}
+
+// CodexFilterUltra returns the value of the "codex_filter_ultra" field in the mutation.
+func (m *GroupMutation) CodexFilterUltra() (r bool, exists bool) {
+	v := m.codex_filter_ultra
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldCodexFilterUltra returns the old "codex_filter_ultra" field's value of the Group entity.
+// If the Group object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *GroupMutation) OldCodexFilterUltra(ctx context.Context) (v bool, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldCodexFilterUltra is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldCodexFilterUltra requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldCodexFilterUltra: %w", err)
+	}
+	return oldValue.CodexFilterUltra, nil
+}
+
+// ResetCodexFilterUltra resets all changes to the "codex_filter_ultra" field.
+func (m *GroupMutation) ResetCodexFilterUltra() {
+	m.codex_filter_ultra = nil
+}
+
+// SetCodexFilterPersistent sets the "codex_filter_persistent" field.
+func (m *GroupMutation) SetCodexFilterPersistent(b bool) {
+	m.codex_filter_persistent = &b
+}
+
+// CodexFilterPersistent returns the value of the "codex_filter_persistent" field in the mutation.
+func (m *GroupMutation) CodexFilterPersistent() (r bool, exists bool) {
+	v := m.codex_filter_persistent
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldCodexFilterPersistent returns the old "codex_filter_persistent" field's value of the Group entity.
+// If the Group object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *GroupMutation) OldCodexFilterPersistent(ctx context.Context) (v bool, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldCodexFilterPersistent is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldCodexFilterPersistent requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldCodexFilterPersistent: %w", err)
+	}
+	return oldValue.CodexFilterPersistent, nil
+}
+
+// ResetCodexFilterPersistent resets all changes to the "codex_filter_persistent" field.
+func (m *GroupMutation) ResetCodexFilterPersistent() {
+	m.codex_filter_persistent = nil
+}
+
+// SetCodexFilterUltraEffort sets the "codex_filter_ultra_effort" field.
+func (m *GroupMutation) SetCodexFilterUltraEffort(s string) {
+	m.codex_filter_ultra_effort = &s
+}
+
+// CodexFilterUltraEffort returns the value of the "codex_filter_ultra_effort" field in the mutation.
+func (m *GroupMutation) CodexFilterUltraEffort() (r string, exists bool) {
+	v := m.codex_filter_ultra_effort
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldCodexFilterUltraEffort returns the old "codex_filter_ultra_effort" field's value of the Group entity.
+// If the Group object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *GroupMutation) OldCodexFilterUltraEffort(ctx context.Context) (v string, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldCodexFilterUltraEffort is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldCodexFilterUltraEffort requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldCodexFilterUltraEffort: %w", err)
+	}
+	return oldValue.CodexFilterUltraEffort, nil
+}
+
+// ResetCodexFilterUltraEffort resets all changes to the "codex_filter_ultra_effort" field.
+func (m *GroupMutation) ResetCodexFilterUltraEffort() {
+	m.codex_filter_ultra_effort = nil
+}
+
+// SetCodexFilterPersistentEffort sets the "codex_filter_persistent_effort" field.
+func (m *GroupMutation) SetCodexFilterPersistentEffort(s string) {
+	m.codex_filter_persistent_effort = &s
+}
+
+// CodexFilterPersistentEffort returns the value of the "codex_filter_persistent_effort" field in the mutation.
+func (m *GroupMutation) CodexFilterPersistentEffort() (r string, exists bool) {
+	v := m.codex_filter_persistent_effort
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldCodexFilterPersistentEffort returns the old "codex_filter_persistent_effort" field's value of the Group entity.
+// If the Group object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *GroupMutation) OldCodexFilterPersistentEffort(ctx context.Context) (v string, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldCodexFilterPersistentEffort is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldCodexFilterPersistentEffort requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldCodexFilterPersistentEffort: %w", err)
+	}
+	return oldValue.CodexFilterPersistentEffort, nil
+}
+
+// ResetCodexFilterPersistentEffort resets all changes to the "codex_filter_persistent_effort" field.
+func (m *GroupMutation) ResetCodexFilterPersistentEffort() {
+	m.codex_filter_persistent_effort = nil
+}
+
 // SetReasoningEffortMappings sets the "reasoning_effort_mappings" field.
 func (m *GroupMutation) SetReasoningEffortMappings(dem []domain.ReasoningEffortMapping) {
 	m.reasoning_effort_mappings = &dem
@@ -26032,7 +26180,7 @@ func (m *GroupMutation) Type() string {
 // order to get all numeric fields that were incremented/decremented, call
 // AddedFields().
 func (m *GroupMutation) Fields() []string {
-	fields := make([]string, 0, 69)
+	fields := make([]string, 0, 73)
 	if m.created_at != nil {
 		fields = append(fields, group.FieldCreatedAt)
 	}
@@ -26228,6 +26376,18 @@ func (m *GroupMutation) Fields() []string {
 	if m.max_reasoning_effort_over_limit != nil {
 		fields = append(fields, group.FieldMaxReasoningEffortOverLimit)
 	}
+	if m.codex_filter_ultra != nil {
+		fields = append(fields, group.FieldCodexFilterUltra)
+	}
+	if m.codex_filter_persistent != nil {
+		fields = append(fields, group.FieldCodexFilterPersistent)
+	}
+	if m.codex_filter_ultra_effort != nil {
+		fields = append(fields, group.FieldCodexFilterUltraEffort)
+	}
+	if m.codex_filter_persistent_effort != nil {
+		fields = append(fields, group.FieldCodexFilterPersistentEffort)
+	}
 	if m.reasoning_effort_mappings != nil {
 		fields = append(fields, group.FieldReasoningEffortMappings)
 	}
@@ -26378,6 +26538,14 @@ func (m *GroupMutation) Field(name string) (ent.Value, bool) {
 		return m.MaxReasoningEffort()
 	case group.FieldMaxReasoningEffortOverLimit:
 		return m.MaxReasoningEffortOverLimit()
+	case group.FieldCodexFilterUltra:
+		return m.CodexFilterUltra()
+	case group.FieldCodexFilterPersistent:
+		return m.CodexFilterPersistent()
+	case group.FieldCodexFilterUltraEffort:
+		return m.CodexFilterUltraEffort()
+	case group.FieldCodexFilterPersistentEffort:
+		return m.CodexFilterPersistentEffort()
 	case group.FieldReasoningEffortMappings:
 		return m.ReasoningEffortMappings()
 	case group.FieldProfitControlEnabled:
@@ -26525,6 +26693,14 @@ func (m *GroupMutation) OldField(ctx context.Context, name string) (ent.Value, e
 		return m.OldMaxReasoningEffort(ctx)
 	case group.FieldMaxReasoningEffortOverLimit:
 		return m.OldMaxReasoningEffortOverLimit(ctx)
+	case group.FieldCodexFilterUltra:
+		return m.OldCodexFilterUltra(ctx)
+	case group.FieldCodexFilterPersistent:
+		return m.OldCodexFilterPersistent(ctx)
+	case group.FieldCodexFilterUltraEffort:
+		return m.OldCodexFilterUltraEffort(ctx)
+	case group.FieldCodexFilterPersistentEffort:
+		return m.OldCodexFilterPersistentEffort(ctx)
 	case group.FieldReasoningEffortMappings:
 		return m.OldReasoningEffortMappings(ctx)
 	case group.FieldProfitControlEnabled:
@@ -26996,6 +27172,34 @@ func (m *GroupMutation) SetField(name string, value ent.Value) error {
 			return fmt.Errorf("unexpected type %T for field %s", value, name)
 		}
 		m.SetMaxReasoningEffortOverLimit(v)
+		return nil
+	case group.FieldCodexFilterUltra:
+		v, ok := value.(bool)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetCodexFilterUltra(v)
+		return nil
+	case group.FieldCodexFilterPersistent:
+		v, ok := value.(bool)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetCodexFilterPersistent(v)
+		return nil
+	case group.FieldCodexFilterUltraEffort:
+		v, ok := value.(string)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetCodexFilterUltraEffort(v)
+		return nil
+	case group.FieldCodexFilterPersistentEffort:
+		v, ok := value.(string)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetCodexFilterPersistentEffort(v)
 		return nil
 	case group.FieldReasoningEffortMappings:
 		v, ok := value.([]domain.ReasoningEffortMapping)
@@ -27730,6 +27934,18 @@ func (m *GroupMutation) ResetField(name string) error {
 		return nil
 	case group.FieldMaxReasoningEffortOverLimit:
 		m.ResetMaxReasoningEffortOverLimit()
+		return nil
+	case group.FieldCodexFilterUltra:
+		m.ResetCodexFilterUltra()
+		return nil
+	case group.FieldCodexFilterPersistent:
+		m.ResetCodexFilterPersistent()
+		return nil
+	case group.FieldCodexFilterUltraEffort:
+		m.ResetCodexFilterUltraEffort()
+		return nil
+	case group.FieldCodexFilterPersistentEffort:
+		m.ResetCodexFilterPersistentEffort()
 		return nil
 	case group.FieldReasoningEffortMappings:
 		m.ResetReasoningEffortMappings()

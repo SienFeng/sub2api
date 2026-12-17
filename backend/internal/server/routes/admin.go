@@ -181,6 +181,7 @@ func registerContentModerationRoutes(admin *gin.RouterGroup, h *handler.Handlers
 		risk.GET("/logs/:id/prompt", h.Admin.ContentModeration.GetLogPrompt)
 		risk.GET("/prompt-records", h.Admin.ContentModeration.ListPromptRecords)
 		risk.GET("/prompt-records/:id", h.Admin.ContentModeration.GetPromptRecord)
+		risk.DELETE("/prompt-records/all", h.Admin.ContentModeration.ClearPromptRecords)
 		risk.POST("/users/:user_id/unban", h.Admin.ContentModeration.UnbanUser)
 		risk.DELETE("/hashes", h.Admin.ContentModeration.DeleteFlaggedHash)
 		risk.DELETE("/hashes/all", h.Admin.ContentModeration.ClearFlaggedHashes)

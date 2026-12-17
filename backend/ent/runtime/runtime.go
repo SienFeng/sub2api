@@ -1233,20 +1233,40 @@ func init() {
 	group.DefaultMaxReasoningEffortOverLimit = groupDescMaxReasoningEffortOverLimit.Default.(string)
 	// group.MaxReasoningEffortOverLimitValidator is a validator for the "max_reasoning_effort_over_limit" field. It is called by the builders before save.
 	group.MaxReasoningEffortOverLimitValidator = groupDescMaxReasoningEffortOverLimit.Validators[0].(func(string) error)
+	// groupDescCodexFilterUltra is the schema descriptor for codex_filter_ultra field.
+	groupDescCodexFilterUltra := groupFields[62].Descriptor()
+	// group.DefaultCodexFilterUltra holds the default value on creation for the codex_filter_ultra field.
+	group.DefaultCodexFilterUltra = groupDescCodexFilterUltra.Default.(bool)
+	// groupDescCodexFilterPersistent is the schema descriptor for codex_filter_persistent field.
+	groupDescCodexFilterPersistent := groupFields[63].Descriptor()
+	// group.DefaultCodexFilterPersistent holds the default value on creation for the codex_filter_persistent field.
+	group.DefaultCodexFilterPersistent = groupDescCodexFilterPersistent.Default.(bool)
+	// groupDescCodexFilterUltraEffort is the schema descriptor for codex_filter_ultra_effort field.
+	groupDescCodexFilterUltraEffort := groupFields[64].Descriptor()
+	// group.DefaultCodexFilterUltraEffort holds the default value on creation for the codex_filter_ultra_effort field.
+	group.DefaultCodexFilterUltraEffort = groupDescCodexFilterUltraEffort.Default.(string)
+	// group.CodexFilterUltraEffortValidator is a validator for the "codex_filter_ultra_effort" field. It is called by the builders before save.
+	group.CodexFilterUltraEffortValidator = groupDescCodexFilterUltraEffort.Validators[0].(func(string) error)
+	// groupDescCodexFilterPersistentEffort is the schema descriptor for codex_filter_persistent_effort field.
+	groupDescCodexFilterPersistentEffort := groupFields[65].Descriptor()
+	// group.DefaultCodexFilterPersistentEffort holds the default value on creation for the codex_filter_persistent_effort field.
+	group.DefaultCodexFilterPersistentEffort = groupDescCodexFilterPersistentEffort.Default.(string)
+	// group.CodexFilterPersistentEffortValidator is a validator for the "codex_filter_persistent_effort" field. It is called by the builders before save.
+	group.CodexFilterPersistentEffortValidator = groupDescCodexFilterPersistentEffort.Validators[0].(func(string) error)
 	// groupDescReasoningEffortMappings is the schema descriptor for reasoning_effort_mappings field.
-	groupDescReasoningEffortMappings := groupFields[62].Descriptor()
+	groupDescReasoningEffortMappings := groupFields[66].Descriptor()
 	// group.DefaultReasoningEffortMappings holds the default value on creation for the reasoning_effort_mappings field.
 	group.DefaultReasoningEffortMappings = groupDescReasoningEffortMappings.Default.([]domain.ReasoningEffortMapping)
 	// groupDescProfitControlEnabled is the schema descriptor for profit_control_enabled field.
-	groupDescProfitControlEnabled := groupFields[63].Descriptor()
+	groupDescProfitControlEnabled := groupFields[67].Descriptor()
 	// group.DefaultProfitControlEnabled holds the default value on creation for the profit_control_enabled field.
 	group.DefaultProfitControlEnabled = groupDescProfitControlEnabled.Default.(bool)
 	// groupDescProfitMinMargin is the schema descriptor for profit_min_margin field.
-	groupDescProfitMinMargin := groupFields[64].Descriptor()
+	groupDescProfitMinMargin := groupFields[68].Descriptor()
 	// group.DefaultProfitMinMargin holds the default value on creation for the profit_min_margin field.
 	group.DefaultProfitMinMargin = groupDescProfitMinMargin.Default.(float64)
 	// groupDescProfitSafetyBuffer is the schema descriptor for profit_safety_buffer field.
-	groupDescProfitSafetyBuffer := groupFields[65].Descriptor()
+	groupDescProfitSafetyBuffer := groupFields[69].Descriptor()
 	// group.DefaultProfitSafetyBuffer holds the default value on creation for the profit_safety_buffer field.
 	group.DefaultProfitSafetyBuffer = groupDescProfitSafetyBuffer.Default.(float64)
 	idempotencyrecordMixin := schema.IdempotencyRecord{}.Mixin()

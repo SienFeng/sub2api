@@ -234,6 +234,33 @@ func TestUsageLogFromService_UsersSeeRequestedReasoningEffortOnly(t *testing.T) 
 	require.Contains(t, string(adminJSON), `"upstream_reasoning_effort":"xhigh"`)
 }
 
+// Codex 的 Ultra / Persistent 记在「用户所选」里；管理员看到的实际档位仍是转发出去的值，转发时没有档位则不填。
+func TestUsageLogFromService_CodexUISelectionsKeepForwardedEffortForAdmins(t *testing.T) {
+	t.Parallel()
+
+	high := "high"
+	for _, tc := range []struct {
+		requested    string
+		forwarded    *string
+		wantUpstream *string
+	}{
+		{requested: "ultra", forwarded: &high, wantUpstream: &high},
+		{requested: "persistent", forwarded: &high, wantUpstream: &high},
+		{requested: "persistent"},
+	} {
+		requested := tc.requested
+		log := &service.UsageLog{RequestID: "req_" + requested, Model: "gpt-6.3-astra", ReasoningEffort: tc.forwarded, RequestedReasoningEffort: &requested}
+
+		userDTO := UsageLogFromService(log)
+		require.NotNil(t, userDTO.ReasoningEffort)
+		require.Equal(t, requested, *userDTO.ReasoningEffort)
+
+		adminDTO := UsageLogFromServiceAdmin(log)
+		require.Equal(t, requested, *adminDTO.ReasoningEffort)
+		require.Equal(t, tc.wantUpstream, adminDTO.UpstreamReasoningEffort)
+	}
+}
+
 func TestUsageLogFromService_OmitsUpstreamReasoningEffortWhenUnmapped(t *testing.T) {
 	t.Parallel()
 

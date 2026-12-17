@@ -4,6 +4,7 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
+	"fmt"
 	"log/slog"
 	"strings"
 	"sync/atomic"
@@ -81,7 +82,13 @@ type UserPromptRecordRepository interface {
 	ListPromptRecords(ctx context.Context, filter UserPromptRecordFilter) ([]UserPromptRecord, *pagination.PaginationResult, error)
 	GetPromptRecord(ctx context.Context, id int64) (*UserPromptRecord, error)
 	CleanupExpiredPromptRecords(ctx context.Context, before time.Time) (int64, error)
+	DeleteAllPromptRecords(ctx context.Context) (int64, error)
 	GetLogPrompt(ctx context.Context, logID int64) (*ContentModerationLogPrompt, error)
+}
+
+// UserPromptRecordClearResult 是一键删除全部用户输入记录的结果。
+type UserPromptRecordClearResult struct {
+	Deleted int64 `json:"deleted"`
 }
 
 type userPromptRecorder struct {
@@ -274,6 +281,21 @@ func (s *ContentModerationService) GetPromptRecord(ctx context.Context, id int64
 		return nil, ErrPromptRecordNotFound
 	}
 	return s.promptRecorder.repo.GetPromptRecord(ctx, id)
+}
+
+// ClearPromptRecords 删除当前已保存的全部用户输入记录，不受列表筛选影响。记录是异步写入的，
+// 删除时还在写入队列里的输入稍后仍会出现；记录开关保持原样。
+func (s *ContentModerationService) ClearPromptRecords(ctx context.Context) (*UserPromptRecordClearResult, error) {
+	if s.promptRecorder == nil {
+		return nil, infraerrors.ServiceUnavailable("PROMPT_RECORD_UNAVAILABLE", "提示词记录不可用")
+	}
+	deleted, err := s.promptRecorder.repo.DeleteAllPromptRecords(ctx)
+	if err != nil {
+		slog.Warn("user_prompt_record.clear_failed", "deleted", deleted, "error", err)
+		return nil, fmt.Errorf("clear user prompt records: %w", err)
+	}
+	slog.Info("user_prompt_record.cleared", "deleted", deleted)
+	return &UserPromptRecordClearResult{Deleted: deleted}, nil
 }
 
 func (s *ContentModerationService) GetLogPrompt(ctx context.Context, logID int64) (*ContentModerationLogPrompt, error) {

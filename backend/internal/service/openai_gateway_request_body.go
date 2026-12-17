@@ -2188,7 +2188,10 @@ func isOpenAICodexModel(model string) bool {
 }
 
 func extractOpenAIReasoningEffortFromView(view openAIRequestView, modelCandidates ...string) *string {
-	reasoningEffort := view.ReasoningEffort
+	reasoningEffort := latestResponsesInputEffortFromInput(view.Input)
+	if reasoningEffort == "" {
+		reasoningEffort = view.ReasoningEffort
+	}
 	if reasoningEffort == "" {
 		reasoningEffort = view.ReasoningEffortTop
 	}
@@ -2211,8 +2214,13 @@ func extractOpenAIReasoningEffortFromView(view openAIRequestView, modelCandidate
 // billingModel, originalModel）：显式 effort 的模型归一化（max 保留判定）用第一个
 // 非空候选；body 未携带 effort 时的模型后缀推导依次尝试每个候选——OAuth 的
 // normalizeCodexModel 会剥掉 upstreamModel 的 effort 后缀，只有原始模型名还留着。
+// 实际档位以 input 里最后一次 configuration_update 为准：Codex 中途换档时顶层 effort
+// 保持对话开始时的值（为了提示缓存），只在 input 里追加切换记录。
 func extractOpenAIReasoningEffortFromBody(body []byte, modelCandidates ...string) *string {
-	reasoningEffort := strings.TrimSpace(gjson.GetBytes(body, "reasoning.effort").String())
+	reasoningEffort := latestResponsesInputEffort(body)
+	if reasoningEffort == "" {
+		reasoningEffort = strings.TrimSpace(gjson.GetBytes(body, "reasoning.effort").String())
+	}
 	if reasoningEffort == "" {
 		reasoningEffort = strings.TrimSpace(gjson.GetBytes(body, "reasoning_effort").String())
 	}
@@ -2239,7 +2247,41 @@ func latestResponsesInputEffort(body []byte) string {
 	if !bytes.Contains(body, []byte(responsesConfigurationUpdate)) && !JSONMayEscapePlainASCII(body) {
 		return ""
 	}
-	input := parseRawJSONView(body).Get("input")
+	return latestResponsesInputEffortFromInput(parseRawJSONView(body).Get("input"))
+}
+
+// openAIWSInputEffortTracker 记住一条 WebSocket 连接上最后一次换档（configuration_update）的值。
+// Codex 的增量帧（带 previous_response_id）只含新条目：没换档的帧里没有 configuration_update，
+// 顶层 effort 又固定为对话开始时的值，只看本帧会把实际档位记错。只在处理帧的那个 goroutine 里使用。
+type openAIWSInputEffortTracker struct {
+	last string
+}
+
+func (t *openAIWSInputEffortTracker) observe(payload []byte) string {
+	latest := latestResponsesInputEffort(payload)
+	if latest == "" && gjson.GetBytes(payload, "previous_response_id").Exists() {
+		return t.last
+	}
+	// 带完整历史的帧开始一条新链：以本帧为准（没有换档记录时清空）。
+	t.last = latest
+	return latest
+}
+
+// extractOpenAIWSFrameReasoningEffort 给出 WebSocket 帧的实际档位，增量帧沿用连接上最后一次换档的值。
+func extractOpenAIWSFrameReasoningEffort(tracker *openAIWSInputEffortTracker, payload []byte, modelCandidates ...string) *string {
+	if tracker != nil {
+		if latest := tracker.observe(payload); latest != "" {
+			normalized := normalizeOpenAIReasoningEffortForModel(latest, firstNonEmpty(modelCandidates...))
+			if normalized == "" {
+				return nil
+			}
+			return &normalized
+		}
+	}
+	return extractOpenAIReasoningEffortFromBody(payload, modelCandidates...)
+}
+
+func latestResponsesInputEffortFromInput(input gjson.Result) string {
 	if !input.IsArray() {
 		return ""
 	}
@@ -2313,9 +2355,46 @@ func explicitRequestedReasoningEffortFromBody(body []byte) string {
 	return ""
 }
 
+// Codex 界面上的 Ultra / Persistent 档位不会出现在请求体的 effort 里：客户端发出前会换算成模型支持的档位
+// （Ultra 换成模型的多代理档位、max 或最高档，Persistent 换成 "disabled"，见 codex-rs
+// protocol/src/openai_models/reasoning_effort.rs resolve_reasoning_effort）。换算前的选择只留在
+// client_metadata["x-codex-turn-metadata"] 的 reasoning_effort 里（core/src/turn_metadata.rs ExecutionMetadata::apply_to）。
+const (
+	codexReasoningEffortUltra      = "ultra"
+	codexReasoningEffortPersistent = "persistent"
+)
+
+var (
+	codexUltraEffortProbe      = []byte(codexReasoningEffortUltra)
+	codexPersistentEffortProbe = []byte(codexReasoningEffortPersistent)
+)
+
+// codexSelectedUIReasoningEffort 返回用户在 Codex 里选的 Ultra / Persistent，只用于使用记录里的「用户所选」；
+// 选的是其它档位或读不到时返回 ""，仍以请求体里的 effort 为准。先按字节查关键字，大请求不必解析。
+func codexSelectedUIReasoningEffort(body []byte) string {
+	if len(body) == 0 {
+		return ""
+	}
+	if !bytes.Contains(body, codexUltraEffortProbe) && !bytes.Contains(body, codexPersistentEffortProbe) && !JSONMayEscapePlainASCII(body) {
+		return ""
+	}
+	turnMetadata := gjson.GetBytes(body, "client_metadata.x-codex-turn-metadata")
+	if turnMetadata.Type != gjson.String {
+		return ""
+	}
+	switch effort := strings.ToLower(strings.TrimSpace(gjson.Get(turnMetadata.Str, "reasoning_effort").String())); effort {
+	case codexReasoningEffortUltra, codexReasoningEffortPersistent:
+		return effort
+	}
+	return ""
+}
+
 // CanonicalRequestedReasoningEffortWithFields 与 CanonicalRequestedReasoningEffort 语义一致，
 // 直接消费入口单次扫描已提取的顶层 effort 字段与模型名，避免对大请求体重复扫描。
 func CanonicalRequestedReasoningEffortWithFields(body []byte, reasoningEffort, reasoningEffortTop, outputConfigEffort string, modelCandidates ...string) *string {
+	if selected := codexSelectedUIReasoningEffort(body); selected != "" {
+		return &selected
+	}
 	raw := latestResponsesInputEffort(body)
 	if raw == "" {
 		raw = strings.TrimSpace(reasoningEffort)
@@ -2340,8 +2419,12 @@ func CanonicalRequestedReasoningEffortWithFields(body []byte, reasoningEffort, r
 // CanonicalRequestedReasoningEffort extracts the client-requested effort before
 // group policy rewriting and before model-family remapping (max -> xhigh).
 // Empty or unknown values return nil. "max" is preserved even for models that
-// later persist "xhigh".
+// later persist "xhigh". Codex's UI-only "ultra" / "persistent" selections are
+// read from its turn metadata (see codexSelectedUIReasoningEffort).
 func CanonicalRequestedReasoningEffort(body []byte, modelCandidates ...string) *string {
+	if selected := codexSelectedUIReasoningEffort(body); selected != "" {
+		return &selected
+	}
 	if raw := explicitRequestedReasoningEffortFromBody(body); raw != "" {
 		return optionalTrimmedStringPtr(normalizeReasoningEffortMappingSource(raw))
 	}
@@ -3270,8 +3353,16 @@ func getOpenAIRequestBodyMap(_ *gin.Context, body []byte) (map[string]any, error
 	return reqBody, nil
 }
 
-// extractOpenAIReasoningEffort 的模型候选语义同 extractOpenAIReasoningEffortFromBody。
+// extractOpenAIReasoningEffort 的模型候选语义同 extractOpenAIReasoningEffortFromBody，同样以 input 里
+// 最后一次 configuration_update 为准。
 func extractOpenAIReasoningEffort(reqBody map[string]any, modelCandidates ...string) *string {
+	if latest := latestResponsesInputEffortFromReqBody(reqBody); latest != "" {
+		normalized := normalizeOpenAIReasoningEffortForModel(latest, firstNonEmpty(modelCandidates...))
+		if normalized == "" {
+			return nil
+		}
+		return &normalized
+	}
 	if value, present := getOpenAIReasoningEffortFromReqBody(reqBody, firstNonEmpty(modelCandidates...)); present {
 		if value == "" {
 			return nil
@@ -3284,6 +3375,20 @@ func extractOpenAIReasoningEffort(reqBody map[string]any, modelCandidates ...str
 		return nil
 	}
 	return &value
+}
+
+func latestResponsesInputEffortFromReqBody(reqBody map[string]any) string {
+	items, _ := reqBody["input"].([]any)
+	for i := len(items) - 1; i >= 0; i-- {
+		item, _ := items[i].(map[string]any)
+		if item["type"] == responsesConfigurationUpdate {
+			reasoning, _ := item["reasoning"].(map[string]any)
+			if effort, _ := reasoning["effort"].(string); strings.TrimSpace(effort) != "" {
+				return strings.TrimSpace(effort)
+			}
+		}
+	}
+	return ""
 }
 
 func CanonicalRequestedReasoningEffortFromReqBody(reqBody map[string]any, modelCandidates ...string) *string {

@@ -512,18 +512,14 @@ describe('admin UsageTable tooltip', () => {
     expect(text.includes('↳gpt-5.5-2026-01-01') || text.includes('↳ gpt-5.5-2026-01-01')).toBe(visible)
   })
 
-  it('shows requested and forwarded reasoning effort separately when they differ', () => {
-    const wrapper = mount(UsageTable, {
-      props: {
-        data: [{
-          request_id: 'req-admin-effort-1',
-          model: 'gpt-5.4',
-          reasoning_effort: 'max',
-          upstream_reasoning_effort: 'xhigh',
-        }],
-        loading: false,
-        columns: [],
-      },
+  it('shows the selected reasoning effort by default and the forwarded one when the switch is on', () => {
+    const rows = [
+      { request_id: 'req-admin-effort-1', model: 'gpt-5.4', reasoning_effort: 'max', upstream_reasoning_effort: 'xhigh' },
+      { request_id: 'req-admin-effort-ultra', model: 'gpt-6.3-astra', reasoning_effort: 'ultra', upstream_reasoning_effort: 'high' },
+      { request_id: 'req-admin-effort-persistent', model: 'gpt-6.3-astra', reasoning_effort: 'persistent' },
+    ]
+    const cells = (showUpstreamReasoningEffort: boolean) => mount(UsageTable, {
+      props: { data: rows, loading: false, columns: [], showUpstreamReasoningEffort },
       global: {
         stubs: {
           DataTable: DataTableStub,
@@ -532,12 +528,17 @@ describe('admin UsageTable tooltip', () => {
           Teleport: true,
         },
       },
-    })
+    }).findAll('[data-testid="reasoning-effort-cell"]')
 
-    const text = wrapper.text()
-    expect(text).toContain('Max')
-    expect(text).toContain('XHigh')
-    expect(text).toContain('↳')
+    const selected = cells(false)
+    expect(selected.map((cell) => cell.text())).toEqual(['Max', 'Ultra', 'Persistent'])
+    expect(selected[0].attributes('title')).toBe('usage.reasoningEffortConversion')
+    expect(selected[1].attributes('title')).toBe('usage.reasoningEffortConversion')
+    expect(selected[2].attributes('title')).toBeUndefined()
+    expect(selected.some((cell) => cell.text().includes('↳'))).toBe(false)
+
+    // 转发时没有档位（如不设上限的 Persistent）就没有 upstream 值，实际一栏沿用用户所选。
+    expect(cells(true).map((cell) => cell.text())).toEqual(['XHigh', 'High', 'Persistent'])
   })
 
   it('shows a single reasoning effort when requested matches forwarded', () => {

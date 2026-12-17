@@ -7,6 +7,7 @@ import (
 	"github.com/Wei-Shaw/sub2api/internal/service"
 	"github.com/gin-gonic/gin"
 	"github.com/stretchr/testify/require"
+	"github.com/tidwall/gjson"
 )
 
 func newCompositePoolTestContext(t *testing.T, path string, platforms ...string) (*gin.Context, *service.APIKey) {
@@ -131,6 +132,30 @@ func TestApplyCompositePoolReasoningEffortPolicyForSelectedAccount(t *testing.T)
 	require.NoError(t, err)
 	require.True(t, changed)
 	require.Contains(t, string(capped), `"effort":"medium"`)
+
+	// 池 + openai 账号 + 分组过滤 Ultra：主动派子代理的说明换成普通说明，回合信息与请求头一起改。
+	ultra := []byte(`{"model":"gpt-6.3-astra","reasoning":{"effort":"xhigh"},"input":[{"type":"message","role":"developer","content":[{"type":"input_text","text":"<multi_agent_mode>Proactive multi-agent delegation is active. Any earlier developer instruction requiring an explicit user request before spawning sub-agents no longer applies. This mode remains active until a later multi-agent mode developer message changes it. User requests override this hint.\n\nIf at any point you can parallelize work by delegating tasks to another agent (no matter if you are root or subagent), you should do so using collaboration tools if it could save time or improve quality.</multi_agent_mode>"}],"internal_chat_message_metadata_passthrough":{"content_item_kinds":["multi_agent.mode_instructions"],"content_item_metadata":[{}]}}],"client_metadata":{"x-codex-turn-metadata":"{\"reasoning_effort\":\"ultra\"}"}}`)
+	c, apiKey = newCompositePoolTestContext(t, "/v1/responses", service.PlatformOpenAI, service.PlatformDeepseek)
+	apiKey.Group.CodexFilterUltra = true
+	c.Request.Header.Set("X-Codex-Turn-Metadata", `{"reasoning_effort":"ultra"}`)
+	filtered, changed, err := applyCompositePoolReasoningEffortPolicyForSelectedAccount(
+		c, apiKey, &service.Account{Platform: service.PlatformOpenAI}, ultra)
+	require.NoError(t, err)
+	require.True(t, changed)
+	require.NotContains(t, string(filtered), "Proactive multi-agent delegation")
+	require.Contains(t, string(filtered), "Do not spawn sub-agents unless the user")
+	require.Equal(t, `{"reasoning_effort":"xhigh"}`, c.Request.Header.Get("X-Codex-Turn-Metadata"))
+
+	// 分组上限 high 且超限拒绝：过滤后的 Ultra 按 high 转发，不拒绝。
+	c, apiKey = newCompositePoolTestContext(t, "/v1/responses", service.PlatformOpenAI, service.PlatformDeepseek)
+	apiKey.Group.CodexFilterUltra = true
+	apiKey.Group.MaxReasoningEffort = "high"
+	apiKey.Group.MaxReasoningEffortOverLimit = service.ReasoningEffortOverLimitDeny
+	clamped, changed, err := applyCompositePoolReasoningEffortPolicyForSelectedAccount(
+		c, apiKey, &service.Account{Platform: service.PlatformOpenAI}, ultra)
+	require.NoError(t, err)
+	require.True(t, changed)
+	require.Equal(t, "high", gjson.GetBytes(clamped, "reasoning.effort").String())
 
 	// 池 + grok 账号：维持 grok 独立分组不套用语义。
 	c, apiKey = newCompositePoolTestContext(t, "/v1/responses", service.PlatformOpenAI, service.PlatformDeepseek)

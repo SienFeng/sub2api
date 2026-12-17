@@ -315,3 +315,37 @@ export function validateReasoningEffortMappings(
 
   return errors;
 }
+
+// 过滤 Codex Ultra / Persistent 后可选的转发档位：能选这两档的模型都支持这五档（没有 minimal）。
+export const codexModeFilterEffortValues = [
+  "low",
+  "medium",
+  "high",
+  "xhigh",
+  "max",
+] as const;
+export const codexFilterUltraDefaultEffort = "xhigh";
+export const codexFilterPersistentDefaultEffort = "medium";
+
+const isCodexModeFilterEffort = (value: string): boolean =>
+  (codexModeFilterEffortValues as readonly string[]).includes(value);
+
+// 后端用空字符串表示默认档位；表单里直接显示默认档位。
+export function codexModeFilterEffortFromAPI(
+  value: string | null | undefined,
+  fallback: string,
+): string {
+  const normalized = (value ?? "").trim().toLowerCase();
+  return isCodexModeFilterEffort(normalized) ? normalized : fallback;
+}
+
+// 选的是默认档位时仍提交空字符串，库里只记管理员另选的档位；不支持的平台一律提交空字符串。
+export function codexModeFilterEffortToAPI(
+  supported: boolean,
+  value: string,
+  fallback: string,
+): string {
+  return supported && value !== fallback && isCodexModeFilterEffort(value)
+    ? value
+    : "";
+}

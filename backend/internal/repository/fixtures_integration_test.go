@@ -93,6 +93,10 @@ func mustCreateGroup(t *testing.T, client *dbent.Client, g *service.Group) *serv
 		SetForceOpenaiFast(g.ForceOpenAIFast).
 		SetForceOpenaiUltrafast(g.ForceOpenAIUltrafast).
 		SetFreeOpenaiFast(g.FreeOpenAIFast).
+		SetCodexFilterUltra(g.CodexFilterUltra).
+		SetCodexFilterPersistent(g.CodexFilterPersistent).
+		SetCodexFilterUltraEffort(g.CodexFilterUltraEffort).
+		SetCodexFilterPersistentEffort(g.CodexFilterPersistentEffort).
 		SetModelAllowlist(service.DomainGroupModelAllowlist(g.ModelAllowlist)).
 		SetCodexModelsManifestConfig(g.CodexModelsManifestConfig).
 		SetProfitControlEnabled(g.ProfitControlEnabled).

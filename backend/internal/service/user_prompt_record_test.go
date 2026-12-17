@@ -9,6 +9,7 @@ import (
 	"time"
 	"unicode/utf8"
 
+	infraerrors "github.com/Wei-Shaw/sub2api/internal/pkg/errors"
 	"github.com/Wei-Shaw/sub2api/internal/pkg/pagination"
 	"github.com/stretchr/testify/require"
 )
@@ -71,6 +72,7 @@ type promptRecordTestRepo struct {
 	records       []UserPromptRecord
 	cleanupBefore time.Time
 	upsertErr     error
+	deleteAllErr  error
 }
 
 func (r *promptRecordTestRepo) UpsertPromptRecord(_ context.Context, record *UserPromptRecord) error {
@@ -91,6 +93,17 @@ func (r *promptRecordTestRepo) GetPromptRecord(context.Context, int64) (*UserPro
 func (r *promptRecordTestRepo) CleanupExpiredPromptRecords(_ context.Context, before time.Time) (int64, error) {
 	r.cleanupBefore = before
 	return 3, nil
+}
+
+func (r *promptRecordTestRepo) DeleteAllPromptRecords(context.Context) (int64, error) {
+	r.recordMu.Lock()
+	defer r.recordMu.Unlock()
+	if r.deleteAllErr != nil {
+		return 0, r.deleteAllErr
+	}
+	deleted := int64(len(r.records))
+	r.records = nil
+	return deleted, nil
 }
 
 func (r *promptRecordTestRepo) GetLogPrompt(context.Context, int64) (*ContentModerationLogPrompt, error) {
@@ -173,6 +186,29 @@ func TestPromptRecordRetentionConfig(t *testing.T) {
 		_, err = svc.UpdateConfig(context.Background(), UpdateContentModerationConfigInput{PromptRecordRetentionDays: &invalid})
 		require.Error(t, err, "越界天数必须报错，不能静默改写")
 	}
+}
+
+// 一键删除不跟列表筛选走，删掉库里全部记录；记录器不可用或删除失败时如实报错。
+func TestClearPromptRecordsDeletesEverything(t *testing.T) {
+	settings := &contentModerationTestSettingRepo{values: map[string]string{SettingKeyContentModerationConfig: `{}`}}
+	repo := &promptRecordTestRepo{records: []UserPromptRecord{{ID: 1, UserID: 7}, {ID: 2, UserID: 8}}}
+	svc := NewContentModerationService(settings, repo, nil, nil, nil, nil, nil, nil)
+	t.Cleanup(svc.Stop)
+
+	result, err := svc.ClearPromptRecords(context.Background())
+	require.NoError(t, err)
+	require.EqualValues(t, 2, result.Deleted)
+	require.Empty(t, repo.records)
+
+	repo.deleteAllErr = errors.New("database unavailable")
+	result, err = svc.ClearPromptRecords(context.Background())
+	require.Nil(t, result)
+	require.ErrorContains(t, err, "database unavailable")
+
+	unavailable := NewContentModerationService(settings, &contentModerationTestRepo{}, nil, nil, nil, nil, nil, nil)
+	t.Cleanup(unavailable.Stop)
+	_, err = unavailable.ClearPromptRecords(context.Background())
+	require.True(t, infraerrors.IsServiceUnavailable(err), "记录器不可用时不能假装删除成功: %v", err)
 }
 
 func TestRecordCyberPolicyEventKeepsPromptEvidence(t *testing.T) {

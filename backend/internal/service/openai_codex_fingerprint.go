@@ -492,11 +492,15 @@ func applyCodexFingerprintHeaders(h http.Header, ids *codexFingerprintIDs) {
 	})
 }
 
-// convergeCodexDeviceTurnMetadata 换上账号的设备编号，其余内容与字段顺序不变。官方在部分请求里
+// convergeCodexDeviceTurnMetadata 换上账号的设备编号并去掉 workspaces，其余内容与字段顺序不变。官方在部分请求里
 // 不写 installation_id（core/src/responses_metadata.rs 的 memory 请求），此时也不补。
+// workspaces 是每台电脑自己的仓库路径、远程地址和提交号；官方在工作目录不在 git 仓库里时整项不带
+// （core/src/turn_metadata.rs collect_git_workspaces、responses_metadata.rs non_empty_workspaces），
+// 去掉后各电脑发出的这一项一致。它只在请求头和 client_metadata 里，不进模型看到的正文。
 // 非法或非对象的值与其它档位一样重建，避免留下客户端自己的身份。
 func convergeCodexDeviceTurnMetadata(raw, installationID string) string {
-	if next, ok := rewriteCodexTurnMetadataStrings(raw, func(name, value string) string {
+	dropWorkspaces := func(name string) bool { return name == codexTurnMetadataWorkspacesKey }
+	if next, ok := rewriteCodexTurnMetadataTopLevel(raw, dropWorkspaces, func(name, value string) string {
 		if name == "installation_id" {
 			return installationID
 		}

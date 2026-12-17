@@ -213,6 +213,23 @@ const sharedPageStubs = {
   EmptyState: true,
 }
 
+function mountAdminUsage() {
+  return mount(AdminUsageView, {
+    global: {
+      stubs: {
+        ...sharedPageStubs,
+        UsageFilters: adminFiltersStub,
+        UsageExportProgress: true,
+        UsageCleanupDialog: true,
+        UserBalanceHistoryModal: true,
+        UserTokenRanking: true,
+        OpsErrorLogTable: true,
+        OpsErrorDetailModal: true,
+      },
+    },
+  })
+}
+
 function reasoningCellText(wrapper: ReturnType<typeof mount>): string {
   return wrapper.get('[data-testid="reasoning-effort-cell"]').text()
 }
@@ -257,35 +274,48 @@ describe('usage reasoning effort page display', () => {
     expect(cell).not.toContain('XHigh')
     expect(cell).not.toContain('↳')
     expect(wrapper.text()).not.toContain('XHigh')
+
+    // 「实际推理强度」开关只属于管理端：用户端既没有这个开关，也不出现它的文字和「实际」列名。
+    expect(wrapper.find('[data-testid="usage-reasoning-effort-source"]').exists()).toBe(false)
+    expect(wrapper.text()).not.toContain('usage.showActualReasoningEffort')
+    expect(wrapper.text()).not.toContain('usage.actualReasoningEffort')
   })
 
-  it('admin usage page shows requested and mapped effort after the column is enabled', async () => {
-    const wrapper = mount(AdminUsageView, {
-      global: {
-        stubs: {
-          ...sharedPageStubs,
-          UsageFilters: adminFiltersStub,
-          UsageExportProgress: true,
-          UsageCleanupDialog: true,
-          UserBalanceHistoryModal: true,
-          UserTokenRanking: true,
-          OpsErrorLogTable: true,
-          OpsErrorDetailModal: true,
-        },
-      },
-    })
+  it('admin usage page shows the selected effort and switches to the forwarded one', async () => {
+    const wrapper = mountAdminUsage()
     await flushPromises()
 
     expect(wrapper.find('[data-testid="reasoning-effort-cell"]').exists()).toBe(false)
+    expect(wrapper.find('[data-testid="usage-reasoning-effort-source"]').exists()).toBe(false)
 
     await wrapper.get('[data-testid="usage-column-settings"]').trigger('click')
     await wrapper.get('[data-testid="usage-column-toggle-reasoning_effort"]').trigger('click')
     await flushPromises()
 
-    const cell = reasoningCellText(wrapper)
-    expect(cell).toContain('Max')
-    expect(cell).toContain('XHigh')
-    expect(cell).toContain('↳')
+    expect(reasoningCellText(wrapper)).toBe('Max')
+    const source = wrapper.get('[data-testid="usage-reasoning-effort-source"]')
+    expect(source.attributes('role')).toBe('switch')
+    expect(source.attributes('aria-checked')).toBe('false')
+
+    await source.trigger('click')
+    await flushPromises()
+
+    expect(reasoningCellText(wrapper)).toBe('XHigh')
+    expect(wrapper.get('[data-testid="usage-reasoning-effort-source"]').attributes('aria-checked')).toBe('true')
+    expect(localStorage.getItem('usage-show-upstream-reasoning-effort')).toBe('1')
+  })
+
+  it('admin usage page remembers the forwarded-effort view', async () => {
+    localStorage.setItem('usage-show-upstream-reasoning-effort', '1')
+    const wrapper = mountAdminUsage()
+    await flushPromises()
+
+    await wrapper.get('[data-testid="usage-column-settings"]').trigger('click')
+    await wrapper.get('[data-testid="usage-column-toggle-reasoning_effort"]').trigger('click')
+    await flushPromises()
+
+    expect(reasoningCellText(wrapper)).toBe('XHigh')
+    expect(wrapper.get('[data-testid="usage-reasoning-effort-source"]').attributes('aria-checked')).toBe('true')
   })
 
   it('admin usage page shows a single value when reasoning effort was not mapped', async () => {

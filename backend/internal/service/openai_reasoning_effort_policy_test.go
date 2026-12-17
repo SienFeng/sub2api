@@ -52,6 +52,89 @@ func TestCanonicalRequestedReasoningEffort(t *testing.T) {
 	require.Nil(t, CanonicalRequestedReasoningEffort([]byte(`{"model":"gpt-5.4"}`), "gpt-5.4"))
 }
 
+// Codex 的 Ultra / Persistent 只留在 turn metadata 里，请求体的 effort 是换算后的值；使用记录的「用户所选」
+// 要记成界面上的档位。其它档位、turn metadata 读不到或不是 Codex 写法时，仍按请求体记录。
+func TestCanonicalRequestedReasoningEffortReadsCodexUISelection(t *testing.T) {
+	codexBody := func(wireEffort, clientMetadata string) []byte {
+		return []byte(`{"model":"gpt-6.3-astra","reasoning":{"effort":"` + wireEffort + `","summary":"auto"},` +
+			`"input":[{"role":"user","content":"ultra persistent mode please"}],"client_metadata":` + clientMetadata + `}`)
+	}
+	turnMetadata := func(selected string) string {
+		return `{"x-codex-installation-id":"install","x-codex-turn-metadata":"{\"installation_id\":\"install\",\"model\":\"gpt-6.3-astra\",\"reasoning_effort\":\"` + selected + `\"}"}`
+	}
+	for _, tc := range []struct {
+		name, wire, clientMetadata, want string
+	}{
+		{"ultra", "xhigh", turnMetadata("ultra"), "ultra"},
+		{"persistent", "disabled", turnMetadata("persistent"), "persistent"},
+		{"case_insensitive", "disabled", turnMetadata("Persistent"), "persistent"},
+		{"ordinary_selection_uses_wire", "high", turnMetadata("high"), "high"},
+		{"prompt_words_do_not_count", "xhigh", turnMetadata("xhigh"), "xhigh"},
+		{"metadata_not_string", "xhigh", `{"x-codex-turn-metadata":{"reasoning_effort":"ultra"}}`, "xhigh"},
+		{"metadata_not_json", "xhigh", `{"x-codex-turn-metadata":"ultra"}`, "xhigh"},
+		{"other_metadata_key", "max", `{"reasoning_effort":"ultra"}`, "max"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			body := codexBody(tc.wire, tc.clientMetadata)
+			for name, got := range map[string]*string{
+				"body":   CanonicalRequestedReasoningEffort(body, "gpt-6.3-astra"),
+				"fields": CanonicalRequestedReasoningEffortWithFields(body, tc.wire, "", "", "gpt-6.3-astra"),
+			} {
+				if tc.want == "" {
+					require.Nil(t, got, name)
+					continue
+				}
+				require.NotNil(t, got, name)
+				require.Equal(t, tc.want, *got, name)
+			}
+		})
+	}
+}
+
+// 分组设了推理上限时，Codex 选 Ultra（请求体里是换算后的 xhigh）或 Persistent（"disabled"）都按上限转发；
+// 使用记录的「用户所选」仍是界面档位，实际档位取转发出去的请求体。上限只往下压，不会把 Ultra 抬到 max。
+func TestCodexUISelectionsFollowGroupCeiling(t *testing.T) {
+	const model = "gpt-6.3-astra"
+	body := func(wire, selected string) []byte {
+		return []byte(`{"model":"` + model + `","reasoning":{"effort":"` + wire + `"},"client_metadata":{"x-codex-turn-metadata":"{\"reasoning_effort\":\"` + selected + `\"}"}}`)
+	}
+	for _, tc := range []struct {
+		name, wire, selected, ceiling, overLimit string
+		wantWire, wantForwarded                  string // wantForwarded 为空表示请求体里没有可识别的档位
+		wantDenied                               bool
+	}{
+		{name: "ultra_capped", wire: "xhigh", selected: "ultra", ceiling: "high", overLimit: ReasoningEffortOverLimitDowngrade, wantWire: "high", wantForwarded: "high"},
+		{name: "persistent_capped", wire: "disabled", selected: "persistent", ceiling: "high", overLimit: ReasoningEffortOverLimitDowngrade, wantWire: "high", wantForwarded: "high"},
+		{name: "ultra_denied", wire: "xhigh", selected: "ultra", ceiling: "high", overLimit: ReasoningEffortOverLimitDeny, wantDenied: true},
+		{name: "persistent_denied", wire: "disabled", selected: "persistent", ceiling: "high", overLimit: ReasoningEffortOverLimitDeny, wantDenied: true},
+		{name: "ultra_unlimited", wire: "xhigh", selected: "ultra", wantWire: "xhigh", wantForwarded: "xhigh"},
+		{name: "persistent_unlimited", wire: "disabled", selected: "persistent", wantWire: "disabled"},
+		{name: "ultra_under_max_ceiling", wire: "xhigh", selected: "ultra", ceiling: "max", overLimit: ReasoningEffortOverLimitDowngrade, wantWire: "xhigh", wantForwarded: "xhigh"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			original := body(tc.wire, tc.selected)
+			requested := CanonicalRequestedReasoningEffort(original, model)
+			require.NotNil(t, requested)
+			require.Equal(t, tc.selected, *requested)
+
+			forwarded, _, err := ApplyOpenAIReasoningEffortPolicy(original, tc.ceiling, nil, tc.overLimit)
+			if tc.wantDenied {
+				require.True(t, IsReasoningEffortPolicyDenied(err), "err=%v", err)
+				return
+			}
+			require.NoError(t, err)
+			require.Equal(t, tc.wantWire, gjson.GetBytes(forwarded, "reasoning.effort").String())
+			effective := extractOpenAIReasoningEffortFromBody(forwarded, model)
+			if tc.wantForwarded == "" {
+				require.Nil(t, effective)
+			} else {
+				require.NotNil(t, effective)
+				require.Equal(t, tc.wantForwarded, *effective)
+			}
+		})
+	}
+}
+
 func TestCanonicalRequestedReasoningEffortFromConfigurationUpdates(t *testing.T) {
 	for _, tc := range []struct {
 		name, input, want string

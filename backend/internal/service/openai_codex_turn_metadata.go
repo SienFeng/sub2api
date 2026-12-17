@@ -18,9 +18,18 @@ func marshalCodexTurnMetadata(metadata map[string]any) ([]byte, error) {
 	return escapeCodexTurnMetadata(raw), nil
 }
 
+// codexTurnMetadataWorkspacesKey 是 turn metadata 里各电脑仓库信息（本机路径、git 远程地址、最新提交号）的字段。
+const codexTurnMetadataWorkspacesKey = "workspaces"
+
 // rewriteCodexTurnMetadataStrings 改写 turn metadata 顶层的字符串字段，字段顺序和其余内容原样保留：
 // 官方按固定顺序序列化这段 JSON，经 map 重新编码会变成字母序。raw 不是 JSON 对象时返回 false。
 func rewriteCodexTurnMetadataStrings(raw string, rewrite func(name, value string) string) (string, bool) {
+	return rewriteCodexTurnMetadataTopLevel(raw, nil, rewrite)
+}
+
+// rewriteCodexTurnMetadataTopLevel 与 rewriteCodexTurnMetadataStrings 相同，另外删掉 drop 返回 true 的顶层字段；
+// 剩下字段的顺序和写法不变。drop 为 nil 时不删。
+func rewriteCodexTurnMetadataTopLevel(raw string, drop func(name string) bool, rewrite func(name, value string) string) (string, bool) {
 	var compact bytes.Buffer
 	if err := json.Compact(&compact, []byte(raw)); err != nil {
 		return raw, false
@@ -32,6 +41,9 @@ func rewriteCodexTurnMetadataStrings(raw string, rewrite func(name, value string
 	out := make([]byte, 0, compact.Len())
 	out = append(out, '{')
 	root.ForEach(func(key, value gjson.Result) bool {
+		if drop != nil && drop(key.String()) {
+			return true
+		}
 		if len(out) > 1 {
 			out = append(out, ',')
 		}

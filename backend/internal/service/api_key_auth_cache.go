@@ -126,6 +126,11 @@ type APIKeyAuthGroupSnapshot struct {
 	MaxReasoningEffort string `json:"max_reasoning_effort,omitempty"`
 	// MaxReasoningEffortOverLimit 超过上限时的访问控制：downgrade（默认）或 deny。
 	MaxReasoningEffortOverLimit string `json:"max_reasoning_effort_over_limit,omitempty"`
+	// Codex Ultra / Persistent 过滤开关；转发路径从缓存里的分组读取，必须随快照缓存。
+	CodexFilterUltra            bool   `json:"codex_filter_ultra,omitempty"`
+	CodexFilterPersistent       bool   `json:"codex_filter_persistent,omitempty"`
+	CodexFilterUltraEffort      string `json:"codex_filter_ultra_effort,omitempty"`
+	CodexFilterPersistentEffort string `json:"codex_filter_persistent_effort,omitempty"`
 	// ReasoningEffortMappings rewrites explicit effort values before the ceiling.
 	ReasoningEffortMappings []ReasoningEffortMapping `json:"reasoning_effort_mappings"`
 

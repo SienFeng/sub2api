@@ -85,6 +85,10 @@ const sourceGroup = {
   force_openai_fast: false,
   force_openai_ultrafast: false,
   free_openai_fast: false,
+  codex_filter_ultra: false,
+  codex_filter_persistent: false,
+  codex_filter_ultra_effort: "",
+  codex_filter_persistent_effort: "",
   model_pricing: [],
   profit_control_enabled: false,
   profit_min_margin: 0,
@@ -319,6 +323,142 @@ describe("GroupsView OpenAI forced service tier", () => {
     expect(await submit(wrapper)).toMatchObject({
       force_openai_fast: false,
       force_openai_ultrafast: false,
+    });
+
+    wrapper.unmount();
+  });
+});
+
+const codexFilter = (
+  wrapper: ReturnType<typeof mountView>,
+  name: "ultra" | "persistent",
+) => wrapper.find(`[data-testid="edit-codex-filter-${name}"]`);
+
+// Select 被替换成桩组件，直接读它的 props、发 update:modelValue 模拟选择。
+const codexFilterEffort = (
+  wrapper: ReturnType<typeof mountView>,
+  name: "ultra" | "persistent",
+) => wrapper.findComponent(`[data-testid="edit-codex-filter-${name}-effort"]`);
+
+describe("GroupsView Codex mode filters", () => {
+  beforeEach(() => {
+    localStorage.clear();
+    listGroups.mockReset();
+    getModelAllowlistCandidates.mockReset();
+    getUsageSummary.mockReset();
+    getCapacitySummary.mockReset();
+    getLiveCapability.mockReset();
+    createGroup.mockReset();
+    updateGroup.mockReset();
+
+    getModelAllowlistCandidates.mockResolvedValue([]);
+    getUsageSummary.mockResolvedValue([]);
+    getCapacitySummary.mockResolvedValue([]);
+    getLiveCapability.mockResolvedValue({ supported: false });
+    updateGroup.mockResolvedValue({});
+  });
+
+  it("loads the stored filters and resaves them unchanged", async () => {
+    const wrapper = await openEditDialog({
+      ...sourceGroup,
+      codex_filter_ultra: true,
+      codex_filter_persistent: false,
+    });
+
+    expect(codexFilter(wrapper, "ultra").attributes("aria-checked")).toBe("true");
+    expect(codexFilter(wrapper, "persistent").attributes("aria-checked")).toBe("false");
+    expect(await submit(wrapper)).toMatchObject({
+      codex_filter_ultra: true,
+      codex_filter_persistent: false,
+    });
+
+    wrapper.unmount();
+  });
+
+  it("turns each filter on independently", async () => {
+    const wrapper = await openEditDialog(sourceGroup);
+
+    await codexFilter(wrapper, "persistent").trigger("click");
+    expect(codexFilter(wrapper, "ultra").attributes("aria-checked")).toBe("false");
+    expect(codexFilter(wrapper, "persistent").attributes("aria-checked")).toBe("true");
+
+    expect(await submit(wrapper)).toMatchObject({
+      codex_filter_ultra: false,
+      codex_filter_persistent: true,
+    });
+
+    wrapper.unmount();
+  });
+
+  it("hides the filters and submits them off for groups outside OpenAI", async () => {
+    const wrapper = await openEditDialog({
+      ...sourceGroup,
+      platform: "anthropic",
+      codex_filter_ultra: true,
+      codex_filter_persistent: true,
+      codex_filter_ultra_effort: "high",
+      codex_filter_persistent_effort: "low",
+    });
+
+    expect(codexFilter(wrapper, "ultra").exists()).toBe(false);
+    expect(codexFilter(wrapper, "persistent").exists()).toBe(false);
+    expect(codexFilterEffort(wrapper, "ultra").exists()).toBe(false);
+    expect(await submit(wrapper)).toMatchObject({
+      codex_filter_ultra: false,
+      codex_filter_persistent: false,
+      codex_filter_ultra_effort: "",
+      codex_filter_persistent_effort: "",
+    });
+
+    wrapper.unmount();
+  });
+
+  it("shows the forward effort only while its filter is on and saves the choice", async () => {
+    const wrapper = await openEditDialog(sourceGroup);
+
+    expect(codexFilterEffort(wrapper, "ultra").exists()).toBe(false);
+    expect(codexFilterEffort(wrapper, "persistent").exists()).toBe(false);
+
+    await codexFilter(wrapper, "ultra").trigger("click");
+    const ultra = codexFilterEffort(wrapper, "ultra");
+    expect(ultra.exists()).toBe(true);
+    expect(codexFilterEffort(wrapper, "persistent").exists()).toBe(false);
+    expect(ultra.props("modelValue")).toBe("xhigh");
+    expect(
+      (ultra.props("options") as Array<{ value: string; label: string }>).map((option) => option.label),
+    ).toEqual(["Low", "Medium", "High", "XHigh", "Max"]);
+
+    ultra.vm.$emit("update:modelValue", "high");
+    await flushPromises();
+
+    expect(await submit(wrapper)).toMatchObject({
+      codex_filter_ultra: true,
+      codex_filter_ultra_effort: "high",
+      codex_filter_persistent_effort: "",
+    });
+
+    wrapper.unmount();
+  });
+
+  it("loads stored forward efforts and submits the default as empty", async () => {
+    const wrapper = await openEditDialog({
+      ...sourceGroup,
+      codex_filter_ultra: true,
+      codex_filter_persistent: true,
+      codex_filter_ultra_effort: "max",
+      codex_filter_persistent_effort: "low",
+    });
+
+    expect(codexFilterEffort(wrapper, "ultra").props("modelValue")).toBe("max");
+    const persistent = codexFilterEffort(wrapper, "persistent");
+    expect(persistent.props("modelValue")).toBe("low");
+
+    persistent.vm.$emit("update:modelValue", "medium");
+    await flushPromises();
+
+    expect(await submit(wrapper)).toMatchObject({
+      codex_filter_ultra_effort: "max",
+      codex_filter_persistent_effort: "",
     });
 
     wrapper.unmount();

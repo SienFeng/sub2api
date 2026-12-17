@@ -14,7 +14,7 @@ import (
 	"github.com/dgraph-io/ristretto"
 )
 
-const apiKeyAuthSnapshotVersion = 29 // v29: user disabled_reason (auth middleware reads it for the ban message)
+const apiKeyAuthSnapshotVersion = 30 // v30: group codex_filter_ultra / codex_filter_persistent and their forward efforts (OpenAI gateway reads them from ctx)
 
 type apiKeyAuthCacheConfig struct {
 	l1Size        int
@@ -431,6 +431,10 @@ func (s *APIKeyService) snapshotFromAPIKey(ctx context.Context, apiKey *APIKey) 
 			RPMLimit:                        apiKey.Group.RPMLimit,
 			MaxReasoningEffort:              apiKey.Group.MaxReasoningEffort,
 			MaxReasoningEffortOverLimit:     apiKey.Group.MaxReasoningEffortOverLimit,
+			CodexFilterUltra:                apiKey.Group.CodexFilterUltra,
+			CodexFilterPersistent:           apiKey.Group.CodexFilterPersistent,
+			CodexFilterUltraEffort:          apiKey.Group.CodexFilterUltraEffort,
+			CodexFilterPersistentEffort:     apiKey.Group.CodexFilterPersistentEffort,
 			ReasoningEffortMappings:         apiKey.Group.ReasoningEffortMappings,
 			PeakRateEnabled:                 apiKey.Group.PeakRateEnabled,
 			PeakStart:                       apiKey.Group.PeakStart,
@@ -538,6 +542,10 @@ func (s *APIKeyService) snapshotToAPIKey(key string, snapshot *APIKeyAuthSnapsho
 			RPMLimit:                        snapshot.Group.RPMLimit,
 			MaxReasoningEffort:              snapshot.Group.MaxReasoningEffort,
 			MaxReasoningEffortOverLimit:     snapshot.Group.MaxReasoningEffortOverLimit,
+			CodexFilterUltra:                snapshot.Group.CodexFilterUltra,
+			CodexFilterPersistent:           snapshot.Group.CodexFilterPersistent,
+			CodexFilterUltraEffort:          snapshot.Group.CodexFilterUltraEffort,
+			CodexFilterPersistentEffort:     snapshot.Group.CodexFilterPersistentEffort,
 			ReasoningEffortMappings:         snapshot.Group.ReasoningEffortMappings,
 			PeakRateEnabled:                 snapshot.Group.PeakRateEnabled,
 			PeakStart:                       snapshot.Group.PeakStart,

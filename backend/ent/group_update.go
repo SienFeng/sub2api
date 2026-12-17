@@ -1184,6 +1184,62 @@ func (_u *GroupUpdate) SetNillableMaxReasoningEffortOverLimit(v *string) *GroupU
 	return _u
 }
 
+// SetCodexFilterUltra sets the "codex_filter_ultra" field.
+func (_u *GroupUpdate) SetCodexFilterUltra(v bool) *GroupUpdate {
+	_u.mutation.SetCodexFilterUltra(v)
+	return _u
+}
+
+// SetNillableCodexFilterUltra sets the "codex_filter_ultra" field if the given value is not nil.
+func (_u *GroupUpdate) SetNillableCodexFilterUltra(v *bool) *GroupUpdate {
+	if v != nil {
+		_u.SetCodexFilterUltra(*v)
+	}
+	return _u
+}
+
+// SetCodexFilterPersistent sets the "codex_filter_persistent" field.
+func (_u *GroupUpdate) SetCodexFilterPersistent(v bool) *GroupUpdate {
+	_u.mutation.SetCodexFilterPersistent(v)
+	return _u
+}
+
+// SetNillableCodexFilterPersistent sets the "codex_filter_persistent" field if the given value is not nil.
+func (_u *GroupUpdate) SetNillableCodexFilterPersistent(v *bool) *GroupUpdate {
+	if v != nil {
+		_u.SetCodexFilterPersistent(*v)
+	}
+	return _u
+}
+
+// SetCodexFilterUltraEffort sets the "codex_filter_ultra_effort" field.
+func (_u *GroupUpdate) SetCodexFilterUltraEffort(v string) *GroupUpdate {
+	_u.mutation.SetCodexFilterUltraEffort(v)
+	return _u
+}
+
+// SetNillableCodexFilterUltraEffort sets the "codex_filter_ultra_effort" field if the given value is not nil.
+func (_u *GroupUpdate) SetNillableCodexFilterUltraEffort(v *string) *GroupUpdate {
+	if v != nil {
+		_u.SetCodexFilterUltraEffort(*v)
+	}
+	return _u
+}
+
+// SetCodexFilterPersistentEffort sets the "codex_filter_persistent_effort" field.
+func (_u *GroupUpdate) SetCodexFilterPersistentEffort(v string) *GroupUpdate {
+	_u.mutation.SetCodexFilterPersistentEffort(v)
+	return _u
+}
+
+// SetNillableCodexFilterPersistentEffort sets the "codex_filter_persistent_effort" field if the given value is not nil.
+func (_u *GroupUpdate) SetNillableCodexFilterPersistentEffort(v *string) *GroupUpdate {
+	if v != nil {
+		_u.SetCodexFilterPersistentEffort(*v)
+	}
+	return _u
+}
+
 // SetReasoningEffortMappings sets the "reasoning_effort_mappings" field.
 func (_u *GroupUpdate) SetReasoningEffortMappings(v []domain.ReasoningEffortMapping) *GroupUpdate {
 	_u.mutation.SetReasoningEffortMappings(v)
@@ -1582,6 +1638,16 @@ func (_u *GroupUpdate) check() error {
 			return &ValidationError{Name: "max_reasoning_effort_over_limit", err: fmt.Errorf(`ent: validator failed for field "Group.max_reasoning_effort_over_limit": %w`, err)}
 		}
 	}
+	if v, ok := _u.mutation.CodexFilterUltraEffort(); ok {
+		if err := group.CodexFilterUltraEffortValidator(v); err != nil {
+			return &ValidationError{Name: "codex_filter_ultra_effort", err: fmt.Errorf(`ent: validator failed for field "Group.codex_filter_ultra_effort": %w`, err)}
+		}
+	}
+	if v, ok := _u.mutation.CodexFilterPersistentEffort(); ok {
+		if err := group.CodexFilterPersistentEffortValidator(v); err != nil {
+			return &ValidationError{Name: "codex_filter_persistent_effort", err: fmt.Errorf(`ent: validator failed for field "Group.codex_filter_persistent_effort": %w`, err)}
+		}
+	}
 	return nil
 }
 
@@ -1936,6 +2002,18 @@ func (_u *GroupUpdate) sqlSave(ctx context.Context) (_node int, err error) {
 	}
 	if value, ok := _u.mutation.MaxReasoningEffortOverLimit(); ok {
 		_spec.SetField(group.FieldMaxReasoningEffortOverLimit, field.TypeString, value)
+	}
+	if value, ok := _u.mutation.CodexFilterUltra(); ok {
+		_spec.SetField(group.FieldCodexFilterUltra, field.TypeBool, value)
+	}
+	if value, ok := _u.mutation.CodexFilterPersistent(); ok {
+		_spec.SetField(group.FieldCodexFilterPersistent, field.TypeBool, value)
+	}
+	if value, ok := _u.mutation.CodexFilterUltraEffort(); ok {
+		_spec.SetField(group.FieldCodexFilterUltraEffort, field.TypeString, value)
+	}
+	if value, ok := _u.mutation.CodexFilterPersistentEffort(); ok {
+		_spec.SetField(group.FieldCodexFilterPersistentEffort, field.TypeString, value)
 	}
 	if value, ok := _u.mutation.ReasoningEffortMappings(); ok {
 		_spec.SetField(group.FieldReasoningEffortMappings, field.TypeJSON, value)
@@ -3421,6 +3499,62 @@ func (_u *GroupUpdateOne) SetNillableMaxReasoningEffortOverLimit(v *string) *Gro
 	return _u
 }
 
+// SetCodexFilterUltra sets the "codex_filter_ultra" field.
+func (_u *GroupUpdateOne) SetCodexFilterUltra(v bool) *GroupUpdateOne {
+	_u.mutation.SetCodexFilterUltra(v)
+	return _u
+}
+
+// SetNillableCodexFilterUltra sets the "codex_filter_ultra" field if the given value is not nil.
+func (_u *GroupUpdateOne) SetNillableCodexFilterUltra(v *bool) *GroupUpdateOne {
+	if v != nil {
+		_u.SetCodexFilterUltra(*v)
+	}
+	return _u
+}
+
+// SetCodexFilterPersistent sets the "codex_filter_persistent" field.
+func (_u *GroupUpdateOne) SetCodexFilterPersistent(v bool) *GroupUpdateOne {
+	_u.mutation.SetCodexFilterPersistent(v)
+	return _u
+}
+
+// SetNillableCodexFilterPersistent sets the "codex_filter_persistent" field if the given value is not nil.
+func (_u *GroupUpdateOne) SetNillableCodexFilterPersistent(v *bool) *GroupUpdateOne {
+	if v != nil {
+		_u.SetCodexFilterPersistent(*v)
+	}
+	return _u
+}
+
+// SetCodexFilterUltraEffort sets the "codex_filter_ultra_effort" field.
+func (_u *GroupUpdateOne) SetCodexFilterUltraEffort(v string) *GroupUpdateOne {
+	_u.mutation.SetCodexFilterUltraEffort(v)
+	return _u
+}
+
+// SetNillableCodexFilterUltraEffort sets the "codex_filter_ultra_effort" field if the given value is not nil.
+func (_u *GroupUpdateOne) SetNillableCodexFilterUltraEffort(v *string) *GroupUpdateOne {
+	if v != nil {
+		_u.SetCodexFilterUltraEffort(*v)
+	}
+	return _u
+}
+
+// SetCodexFilterPersistentEffort sets the "codex_filter_persistent_effort" field.
+func (_u *GroupUpdateOne) SetCodexFilterPersistentEffort(v string) *GroupUpdateOne {
+	_u.mutation.SetCodexFilterPersistentEffort(v)
+	return _u
+}
+
+// SetNillableCodexFilterPersistentEffort sets the "codex_filter_persistent_effort" field if the given value is not nil.
+func (_u *GroupUpdateOne) SetNillableCodexFilterPersistentEffort(v *string) *GroupUpdateOne {
+	if v != nil {
+		_u.SetCodexFilterPersistentEffort(*v)
+	}
+	return _u
+}
+
 // SetReasoningEffortMappings sets the "reasoning_effort_mappings" field.
 func (_u *GroupUpdateOne) SetReasoningEffortMappings(v []domain.ReasoningEffortMapping) *GroupUpdateOne {
 	_u.mutation.SetReasoningEffortMappings(v)
@@ -3832,6 +3966,16 @@ func (_u *GroupUpdateOne) check() error {
 			return &ValidationError{Name: "max_reasoning_effort_over_limit", err: fmt.Errorf(`ent: validator failed for field "Group.max_reasoning_effort_over_limit": %w`, err)}
 		}
 	}
+	if v, ok := _u.mutation.CodexFilterUltraEffort(); ok {
+		if err := group.CodexFilterUltraEffortValidator(v); err != nil {
+			return &ValidationError{Name: "codex_filter_ultra_effort", err: fmt.Errorf(`ent: validator failed for field "Group.codex_filter_ultra_effort": %w`, err)}
+		}
+	}
+	if v, ok := _u.mutation.CodexFilterPersistentEffort(); ok {
+		if err := group.CodexFilterPersistentEffortValidator(v); err != nil {
+			return &ValidationError{Name: "codex_filter_persistent_effort", err: fmt.Errorf(`ent: validator failed for field "Group.codex_filter_persistent_effort": %w`, err)}
+		}
+	}
 	return nil
 }
 
@@ -4203,6 +4347,18 @@ func (_u *GroupUpdateOne) sqlSave(ctx context.Context) (_node *Group, err error)
 	}
 	if value, ok := _u.mutation.MaxReasoningEffortOverLimit(); ok {
 		_spec.SetField(group.FieldMaxReasoningEffortOverLimit, field.TypeString, value)
+	}
+	if value, ok := _u.mutation.CodexFilterUltra(); ok {
+		_spec.SetField(group.FieldCodexFilterUltra, field.TypeBool, value)
+	}
+	if value, ok := _u.mutation.CodexFilterPersistent(); ok {
+		_spec.SetField(group.FieldCodexFilterPersistent, field.TypeBool, value)
+	}
+	if value, ok := _u.mutation.CodexFilterUltraEffort(); ok {
+		_spec.SetField(group.FieldCodexFilterUltraEffort, field.TypeString, value)
+	}
+	if value, ok := _u.mutation.CodexFilterPersistentEffort(); ok {
+		_spec.SetField(group.FieldCodexFilterPersistentEffort, field.TypeString, value)
 	}
 	if value, ok := _u.mutation.ReasoningEffortMappings(); ok {
 		_spec.SetField(group.FieldReasoningEffortMappings, field.TypeJSON, value)

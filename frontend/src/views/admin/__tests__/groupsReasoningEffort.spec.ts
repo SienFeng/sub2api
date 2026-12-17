@@ -1,6 +1,10 @@
 import { describe, expect, it } from "vitest";
 
 import {
+  codexFilterPersistentDefaultEffort,
+  codexFilterUltraDefaultEffort,
+  codexModeFilterEffortFromAPI,
+  codexModeFilterEffortToAPI,
   createReasoningEffortMappingPair,
   createReasoningEffortMappingRow,
   normalizeReasoningEffortForPlatform,
@@ -343,5 +347,23 @@ describe("groupsReasoningEffort", () => {
     expect(normalizeReasoningEffortOverLimit("block")).toBe(
       reasoningEffortOverLimitDowngrade,
     );
+  });
+});
+
+describe("Codex mode filter forward effort", () => {
+  it("shows the default effort for empty or unknown stored values", () => {
+    expect(codexModeFilterEffortFromAPI("", codexFilterUltraDefaultEffort)).toBe("xhigh");
+    expect(codexModeFilterEffortFromAPI(undefined, codexFilterPersistentDefaultEffort)).toBe("medium");
+    expect(codexModeFilterEffortFromAPI("minimal", codexFilterPersistentDefaultEffort)).toBe("medium");
+    expect(codexModeFilterEffortFromAPI(" High ", codexFilterUltraDefaultEffort)).toBe("high");
+    expect(codexModeFilterEffortFromAPI("max", codexFilterPersistentDefaultEffort)).toBe("max");
+  });
+
+  it("submits only a non-default effort on supported platforms", () => {
+    expect(codexModeFilterEffortToAPI(true, "high", codexFilterUltraDefaultEffort)).toBe("high");
+    expect(codexModeFilterEffortToAPI(true, "xhigh", codexFilterUltraDefaultEffort)).toBe("");
+    expect(codexModeFilterEffortToAPI(true, "medium", codexFilterPersistentDefaultEffort)).toBe("");
+    expect(codexModeFilterEffortToAPI(true, "minimal", codexFilterPersistentDefaultEffort)).toBe("");
+    expect(codexModeFilterEffortToAPI(false, "high", codexFilterUltraDefaultEffort)).toBe("");
   });
 });

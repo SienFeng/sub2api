@@ -43,3 +43,22 @@ func TestGroupRequestsDecodeForceOpenAIUltrafast(t *testing.T) {
 	require.NoError(t, json.Unmarshal([]byte(`{}`), &omitted))
 	require.Nil(t, omitted.ForceOpenAIUltrafast)
 }
+
+func TestGroupRequestsDecodeCodexModeFilters(t *testing.T) {
+	var createReq CreateGroupRequest
+	require.NoError(t, json.Unmarshal([]byte(`{"name":"codex","codex_filter_ultra":true,"codex_filter_persistent":true,`+
+		`"codex_filter_ultra_effort":"high","codex_filter_persistent_effort":"low"}`), &createReq))
+	require.True(t, createReq.CodexFilterUltra)
+	require.True(t, createReq.CodexFilterPersistent)
+	require.Equal(t, "high", createReq.CodexFilterUltraEffort)
+	require.Equal(t, "low", createReq.CodexFilterPersistentEffort)
+
+	var updateReq UpdateGroupRequest
+	require.NoError(t, json.Unmarshal([]byte(`{"codex_filter_ultra":false,"codex_filter_persistent_effort":""}`), &updateReq))
+	require.NotNil(t, updateReq.CodexFilterUltra)
+	require.False(t, *updateReq.CodexFilterUltra)
+	require.Nil(t, updateReq.CodexFilterPersistent, "没传的开关不改")
+	require.Nil(t, updateReq.CodexFilterUltraEffort, "没传的档位不改")
+	require.NotNil(t, updateReq.CodexFilterPersistentEffort, "传空串表示恢复默认档位")
+	require.Empty(t, *updateReq.CodexFilterPersistentEffort)
+}

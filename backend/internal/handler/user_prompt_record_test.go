@@ -40,6 +40,10 @@ func (r *promptRecordHandlerTestRepo) CleanupExpiredPromptRecords(context.Contex
 	return 0, nil
 }
 
+func (r *promptRecordHandlerTestRepo) DeleteAllPromptRecords(context.Context) (int64, error) {
+	return 0, nil
+}
+
 func (r *promptRecordHandlerTestRepo) GetLogPrompt(context.Context, int64) (*service.ContentModerationLogPrompt, error) {
 	return nil, service.ErrPromptRecordNotFound
 }

@@ -34,6 +34,8 @@ func (h *OpenAIGatewayHandler) AlphaSearch(c *gin.Context) {
 		h.errorResponse(c, http.StatusNotFound, "not_found_error", "Codex alpha search is only available for OpenAI and Composite groups")
 		return
 	}
+	// 搜索请求原样带着对话的回合信息头；分组过滤 Ultra / Persistent 时与对话请求一样改写。
+	service.ApplyCodexModeFilterToHeader(c.Request.Header, service.CodexModeFilterForGroup(apiKey.Group))
 	subject, ok := middleware2.GetAuthSubjectFromContext(c)
 	if !ok {
 		h.errorResponse(c, http.StatusInternalServerError, "api_error", "User context not found")

@@ -4,6 +4,7 @@ import UserPromptRecords from '../components/UserPromptRecords.vue'
 
 const mocks = vi.hoisted(() => ({
   getConfig: vi.fn(), updateConfig: vi.fn(), getStatus: vi.fn(), listPromptRecords: vi.fn(), getPromptRecord: vi.fn(),
+  clearPromptRecords: vi.fn(),
   showSuccess: vi.fn(), showError: vi.fn(),
 }))
 vi.mock('@/api/admin/riskControl', () => ({ default: mocks }))
@@ -20,7 +21,17 @@ const record = {
 }
 const mountView = async () => {
   const wrapper = mount(UserPromptRecords, {
-    global: { stubs: { Pagination: true, BaseDialog: { props: ['show'], template: '<div v-if="show"><slot /></div>' } } },
+    global: {
+      stubs: {
+        Pagination: true,
+        BaseDialog: { props: ['show'], template: '<div v-if="show"><slot /></div>' },
+        ConfirmDialog: {
+          props: ['show', 'message'],
+          emits: ['confirm', 'cancel'],
+          template: '<div v-if="show" data-test="clear-confirm">{{ message }}<button data-test="clear-yes" @click="$emit(\'confirm\')" /><button data-test="clear-no" @click="$emit(\'cancel\')" /></div>',
+        },
+      },
+    },
   })
   await flushPromises()
   return wrapper
@@ -68,5 +79,42 @@ describe('UserPromptRecords', () => {
     mocks.listPromptRecords.mockResolvedValue({ items: [], total: 0, page: 1, page_size: 20, pages: 0 })
     const empty = await mountView()
     expect(empty.get('[data-test="record-empty"]').text()).toContain('emptyDisabled')
+  })
+
+  it('deletes every record only after an explicit confirmation and reloads from page one', async () => {
+    mocks.clearPromptRecords.mockResolvedValue({ deleted: 12 })
+    const wrapper = await mountView()
+    await wrapper.get('[data-test="record-9"] button').trigger('click')
+    await flushPromises()
+
+    await wrapper.get('[data-test="record-clear-all"]').trigger('click')
+    expect(wrapper.get('[data-test="clear-confirm"]').text()).toContain('clearConfirmMessage')
+    await wrapper.get('[data-test="clear-no"]').trigger('click')
+    expect(wrapper.find('[data-test="clear-confirm"]').exists()).toBe(false)
+    expect(mocks.clearPromptRecords).not.toHaveBeenCalled()
+
+    mocks.listPromptRecords.mockClear()
+    await wrapper.get('[data-test="record-clear-all"]').trigger('click')
+    await wrapper.get('[data-test="clear-yes"]').trigger('click')
+    await flushPromises()
+    expect(mocks.clearPromptRecords).toHaveBeenCalledTimes(1)
+    expect(mocks.clearPromptRecords).toHaveBeenCalledWith()
+    expect(mocks.showSuccess).toHaveBeenCalledWith('admin.promptAudit.records.cleared')
+    expect(mocks.listPromptRecords).toHaveBeenCalledTimes(1)
+    expect(mocks.listPromptRecords).toHaveBeenLastCalledWith(expect.objectContaining({ page: 1 }))
+    expect(wrapper.find('[data-test="clear-confirm"]').exists()).toBe(false)
+  })
+
+  it('reports a failed delete-all and still reloads the list', async () => {
+    mocks.clearPromptRecords.mockRejectedValue(new Error('boom'))
+    const wrapper = await mountView()
+    mocks.listPromptRecords.mockClear()
+    await wrapper.get('[data-test="record-clear-all"]').trigger('click')
+    await wrapper.get('[data-test="clear-yes"]').trigger('click')
+    await flushPromises()
+    expect(mocks.showError).toHaveBeenCalled()
+    expect(mocks.showSuccess).not.toHaveBeenCalled()
+    expect(mocks.listPromptRecords).toHaveBeenCalledTimes(1)
+    expect(wrapper.get('[data-test="record-clear-all"]').attributes('disabled')).toBeUndefined()
   })
 })

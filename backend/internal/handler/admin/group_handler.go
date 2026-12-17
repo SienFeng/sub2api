@@ -254,6 +254,12 @@ type CreateGroupRequest struct {
 	MaxReasoningEffort string `json:"max_reasoning_effort"`
 	// 超过上限时的访问控制：downgrade（默认）或 deny。
 	MaxReasoningEffortOverLimit string `json:"max_reasoning_effort_over_limit"`
+	// 过滤 Codex 的 Ultra / Persistent（不拒绝，改成普通档位再转发），仅 OpenAI 与组合分组生效。
+	CodexFilterUltra      bool `json:"codex_filter_ultra"`
+	CodexFilterPersistent bool `json:"codex_filter_persistent"`
+	// 过滤后的转发档位（low/medium/high/xhigh/max），空字符串表示默认：Ultra 按 xhigh、Persistent 按 medium。
+	CodexFilterUltraEffort      string `json:"codex_filter_ultra_effort"`
+	CodexFilterPersistentEffort string `json:"codex_filter_persistent_effort"`
 	// Anthropic/OpenAI 推理强度映射，可按模型精确名、前缀或后缀限定。
 	ReasoningEffortMappings []service.ReasoningEffortMapping `json:"reasoning_effort_mappings"`
 	// 从指定分组复制账号（创建后自动绑定）
@@ -332,6 +338,12 @@ type UpdateGroupRequest struct {
 	MaxReasoningEffort *string `json:"max_reasoning_effort"`
 	// 超过上限时的访问控制；空字符串视为 downgrade，nil 不修改。
 	MaxReasoningEffortOverLimit *string `json:"max_reasoning_effort_over_limit"`
+	// 过滤 Codex 的 Ultra / Persistent；nil 不修改。
+	CodexFilterUltra      *bool `json:"codex_filter_ultra"`
+	CodexFilterPersistent *bool `json:"codex_filter_persistent"`
+	// 过滤后的转发档位；nil 不修改，空字符串恢复默认档位。
+	CodexFilterUltraEffort      *string `json:"codex_filter_ultra_effort"`
+	CodexFilterPersistentEffort *string `json:"codex_filter_persistent_effort"`
 	// nil 不修改，空数组清空，非空数组替换。
 	ReasoningEffortMappings *[]service.ReasoningEffortMapping `json:"reasoning_effort_mappings"`
 	// 从指定分组复制账号（同步操作：先清空当前分组的账号绑定，再绑定源分组的账号）
@@ -732,6 +744,10 @@ func (h *GroupHandler) Create(c *gin.Context) {
 		RPMLimit:                        req.RPMLimit,
 		MaxReasoningEffort:              req.MaxReasoningEffort,
 		MaxReasoningEffortOverLimit:     req.MaxReasoningEffortOverLimit,
+		CodexFilterUltra:                req.CodexFilterUltra,
+		CodexFilterPersistent:           req.CodexFilterPersistent,
+		CodexFilterUltraEffort:          req.CodexFilterUltraEffort,
+		CodexFilterPersistentEffort:     req.CodexFilterPersistentEffort,
 		ReasoningEffortMappings:         req.ReasoningEffortMappings,
 		CopyAccountsFromGroupIDs:        req.CopyAccountsFromGroupIDs,
 	})
@@ -881,6 +897,10 @@ func (h *GroupHandler) Update(c *gin.Context) {
 		RPMLimit:                        req.RPMLimit,
 		MaxReasoningEffort:              req.MaxReasoningEffort,
 		MaxReasoningEffortOverLimit:     req.MaxReasoningEffortOverLimit,
+		CodexFilterUltra:                req.CodexFilterUltra,
+		CodexFilterPersistent:           req.CodexFilterPersistent,
+		CodexFilterUltraEffort:          req.CodexFilterUltraEffort,
+		CodexFilterPersistentEffort:     req.CodexFilterPersistentEffort,
 		ReasoningEffortMappings:         req.ReasoningEffortMappings,
 		CopyAccountsFromGroupIDs:        req.CopyAccountsFromGroupIDs,
 	})

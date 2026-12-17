@@ -1138,6 +1138,10 @@ func TestAdminService_UpdateGroup_ClearsReasoningPolicyForUnsupportedPlatform(t 
 		Status:                      StatusActive,
 		MaxReasoningEffort:          "medium",
 		MaxReasoningEffortOverLimit: ReasoningEffortOverLimitDeny,
+		CodexFilterUltra:            true,
+		CodexFilterPersistent:       true,
+		CodexFilterUltraEffort:      "high",
+		CodexFilterPersistentEffort: "low",
 		ReasoningEffortMappings:     []ReasoningEffortMapping{{From: "max", To: "xhigh"}},
 	}
 	repo := &groupRepoStubForAdmin{getByID: existing}
@@ -1149,6 +1153,92 @@ func TestAdminService_UpdateGroup_ClearsReasoningPolicyForUnsupportedPlatform(t 
 	require.Empty(t, repo.updated.MaxReasoningEffort)
 	require.Equal(t, ReasoningEffortOverLimitDowngrade, repo.updated.MaxReasoningEffortOverLimit)
 	require.Empty(t, repo.updated.ReasoningEffortMappings)
+	require.False(t, repo.updated.CodexFilterUltra)
+	require.False(t, repo.updated.CodexFilterPersistent)
+	require.Empty(t, repo.updated.CodexFilterUltraEffort)
+	require.Empty(t, repo.updated.CodexFilterPersistentEffort)
+}
+
+func TestAdminService_UpdateGroup_CodexModeFilters(t *testing.T) {
+	existing := &Group{ID: 1, Name: "openai-group", Platform: PlatformOpenAI, Status: StatusActive, CodexFilterUltra: true}
+	repo := &groupRepoStubForAdmin{getByID: existing}
+	svc := &adminServiceImpl{groupRepo: repo}
+
+	enabled := true
+	_, err := svc.UpdateGroup(context.Background(), existing.ID, &UpdateGroupInput{CodexFilterPersistent: &enabled})
+
+	require.NoError(t, err)
+	require.True(t, repo.updated.CodexFilterUltra, "未提供的开关保持原值")
+	require.True(t, repo.updated.CodexFilterPersistent)
+
+	disabled := false
+	_, err = svc.UpdateGroup(context.Background(), existing.ID, &UpdateGroupInput{CodexFilterUltra: &disabled})
+
+	require.NoError(t, err)
+	require.False(t, repo.updated.CodexFilterUltra)
+}
+
+func TestAdminService_UpdateGroup_CodexModeFilterEfforts(t *testing.T) {
+	existing := &Group{ID: 1, Name: "openai-group", Platform: PlatformOpenAI, Status: StatusActive,
+		CodexFilterUltra: true, CodexFilterUltraEffort: "high", CodexFilterPersistentEffort: "low"}
+	repo := &groupRepoStubForAdmin{getByID: existing}
+	svc := &adminServiceImpl{groupRepo: repo}
+
+	ultra := " XHigh "
+	_, err := svc.UpdateGroup(context.Background(), existing.ID, &UpdateGroupInput{CodexFilterUltraEffort: &ultra})
+	require.NoError(t, err)
+	require.Equal(t, "xhigh", repo.updated.CodexFilterUltraEffort, "保存规范写法")
+	require.Equal(t, "low", repo.updated.CodexFilterPersistentEffort, "未提供的档位保持原值")
+
+	cleared := ""
+	_, err = svc.UpdateGroup(context.Background(), existing.ID, &UpdateGroupInput{CodexFilterPersistentEffort: &cleared})
+	require.NoError(t, err)
+	require.Empty(t, repo.updated.CodexFilterPersistentEffort, "空串恢复默认档位")
+
+	for _, invalid := range []string{"minimal", "ultra", "persistent", "disabled", "turbo"} {
+		repo.updated = nil
+		value := invalid
+		_, err = svc.UpdateGroup(context.Background(), existing.ID, &UpdateGroupInput{CodexFilterUltraEffort: &value})
+		require.Error(t, err, "invalid=%q", invalid)
+		require.Equal(t, http.StatusBadRequest, infraerrors.Code(err), "invalid=%q", invalid)
+		require.Nil(t, repo.updated, "不认识的档位不保存，invalid=%q", invalid)
+	}
+}
+
+func TestAdminService_CreateGroup_CodexModeFiltersOnlyForOpenAIGroups(t *testing.T) {
+	repo := &groupRepoStubForAdmin{}
+	svc := &adminServiceImpl{groupRepo: repo}
+
+	_, err := svc.CreateGroup(context.Background(), &CreateGroupInput{
+		Name: "openai-group", Platform: PlatformOpenAI, RateMultiplier: 1,
+		CodexFilterUltra: true, CodexFilterPersistent: true,
+		CodexFilterUltraEffort: "max", CodexFilterPersistentEffort: "High",
+	})
+	require.NoError(t, err)
+	require.True(t, repo.created.CodexFilterUltra)
+	require.True(t, repo.created.CodexFilterPersistent)
+	require.Equal(t, "max", repo.created.CodexFilterUltraEffort)
+	require.Equal(t, "high", repo.created.CodexFilterPersistentEffort)
+
+	_, err = svc.CreateGroup(context.Background(), &CreateGroupInput{
+		Name: "anthropic-group", Platform: PlatformAnthropic, RateMultiplier: 1,
+		CodexFilterUltra: true, CodexFilterPersistent: true,
+		CodexFilterUltraEffort: "high", CodexFilterPersistentEffort: "low",
+	})
+	require.NoError(t, err)
+	require.False(t, repo.created.CodexFilterUltra)
+	require.False(t, repo.created.CodexFilterPersistent)
+	require.Empty(t, repo.created.CodexFilterUltraEffort)
+	require.Empty(t, repo.created.CodexFilterPersistentEffort)
+
+	repo.created = nil
+	_, err = svc.CreateGroup(context.Background(), &CreateGroupInput{
+		Name: "openai-invalid", Platform: PlatformOpenAI, RateMultiplier: 1,
+		CodexFilterPersistent: true, CodexFilterPersistentEffort: "minimal",
+	})
+	require.Error(t, err)
+	require.Equal(t, http.StatusBadRequest, infraerrors.Code(err))
+	require.Nil(t, repo.created)
 }
 
 func TestAdminService_CreateGroup_InvalidPeakRateReturnsBadRequest(t *testing.T) {

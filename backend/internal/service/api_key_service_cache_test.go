@@ -303,6 +303,10 @@ func TestAPIKeyService_SnapshotRoundTrip_PreservesReasoningEffortPolicy(t *testi
 			RateMultiplier:              1,
 			MaxReasoningEffort:          "medium",
 			MaxReasoningEffortOverLimit: ReasoningEffortOverLimitDeny,
+			CodexFilterUltra:            true,
+			CodexFilterPersistent:       true,
+			CodexFilterUltraEffort:      "high",
+			CodexFilterPersistentEffort: "low",
 			ReasoningEffortMappings: []ReasoningEffortMapping{
 				{From: "max", To: "xhigh"},
 			},
@@ -317,6 +321,10 @@ func TestAPIKeyService_SnapshotRoundTrip_PreservesReasoningEffortPolicy(t *testi
 	require.Equal(t, PlatformComposite, roundTrip.Group.Platform)
 	require.Equal(t, "medium", roundTrip.Group.MaxReasoningEffort)
 	require.Equal(t, ReasoningEffortOverLimitDeny, roundTrip.Group.MaxReasoningEffortOverLimit)
+	require.True(t, roundTrip.Group.CodexFilterUltra)
+	require.True(t, roundTrip.Group.CodexFilterPersistent)
+	require.Equal(t, "high", roundTrip.Group.CodexFilterUltraEffort, "转发路径从快照读分组，转发档位必须随快照缓存")
+	require.Equal(t, "low", roundTrip.Group.CodexFilterPersistentEffort)
 	require.Equal(t, apiKey.Group.ReasoningEffortMappings, roundTrip.Group.ReasoningEffortMappings)
 }
 

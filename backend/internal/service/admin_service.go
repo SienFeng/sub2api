@@ -309,6 +309,12 @@ type CreateGroupInput struct {
 	MaxReasoningEffort string
 	// MaxReasoningEffortOverLimit 超过上限时的访问控制：downgrade（默认）或 deny。
 	MaxReasoningEffortOverLimit string
+	// CodexFilterUltra / CodexFilterPersistent 过滤 Codex 的 Ultra / Persistent，仅 OpenAI 与组合分组生效。
+	CodexFilterUltra      bool
+	CodexFilterPersistent bool
+	// CodexFilterUltraEffort / CodexFilterPersistentEffort 过滤后的转发档位，空串表示默认（xhigh / medium）。
+	CodexFilterUltraEffort      string
+	CodexFilterPersistentEffort string
 	// ReasoningEffortMappings Anthropic/OpenAI 推理强度映射，可按模型精确名、前缀或后缀限定。
 	ReasoningEffortMappings []ReasoningEffortMapping
 	// 分组利润控制（五个 token 平台分组可启用；margin/buffer 为小数，nil 按 0 处理）
@@ -393,6 +399,12 @@ type UpdateGroupInput struct {
 	MaxReasoningEffort *string
 	// MaxReasoningEffortOverLimit 空字符串视为 downgrade；nil 表示未提供不改动。
 	MaxReasoningEffortOverLimit *string
+	// CodexFilterUltra / CodexFilterPersistent nil 表示未提供不改动。
+	CodexFilterUltra      *bool
+	CodexFilterPersistent *bool
+	// CodexFilterUltraEffort / CodexFilterPersistentEffort nil 表示未提供不改动，空串表示恢复默认档位。
+	CodexFilterUltraEffort      *string
+	CodexFilterPersistentEffort *string
 	// ReasoningEffortMappings nil 表示不修改，空数组表示清空，非空数组表示替换。
 	ReasoningEffortMappings *[]ReasoningEffortMapping
 	// 分组利润控制（nil 表示不修改；margin/buffer 为小数）

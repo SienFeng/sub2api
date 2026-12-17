@@ -1563,6 +1563,82 @@
           </p>
         </div>
 
+        <!-- Codex Ultra / Persistent 过滤（OpenAI 与 Composite 平台）：不拒绝请求，转发前改成普通档位 -->
+        <div
+          v-if="supportsGroupOpenAIFast(createForm.platform)"
+          class="border-t border-gray-200 dark:border-dark-400 pt-4 mt-4"
+        >
+          <h4 class="text-sm font-medium text-gray-700 dark:text-gray-300 mb-3">
+            {{ t("admin.groups.codexModeFilter.title") }}
+          </h4>
+          <div class="flex items-center justify-between gap-4">
+            <label class="text-sm text-gray-600 dark:text-gray-400">
+              {{ t("admin.groups.codexModeFilter.ultra") }}
+            </label>
+            <Toggle
+              data-testid="create-codex-filter-ultra"
+              :aria-label="t('admin.groups.codexModeFilter.ultra')"
+              v-model="createForm.codex_filter_ultra"
+            />
+          </div>
+          <p class="text-xs text-gray-500 dark:text-gray-400 mt-1">
+            {{ t("admin.groups.codexModeFilter.ultraHint") }}
+          </p>
+          <div
+            v-if="createForm.codex_filter_ultra"
+            class="flex items-center justify-between gap-4 mt-2"
+          >
+            <label
+              for="create-codex-filter-ultra-effort"
+              class="text-sm text-gray-600 dark:text-gray-400"
+            >
+              {{ t("admin.groups.codexModeFilter.forwardEffort") }}
+            </label>
+            <Select
+              id="create-codex-filter-ultra-effort"
+              data-testid="create-codex-filter-ultra-effort"
+              v-model="createForm.codex_filter_ultra_effort"
+              :options="codexModeFilterEffortOptions"
+              :aria-label="t('admin.groups.codexModeFilter.ultraEffort')"
+              :searchable="false"
+              class="w-36 shrink-0"
+            />
+          </div>
+          <div class="flex items-center justify-between gap-4 mt-4">
+            <label class="text-sm text-gray-600 dark:text-gray-400">
+              {{ t("admin.groups.codexModeFilter.persistent") }}
+            </label>
+            <Toggle
+              data-testid="create-codex-filter-persistent"
+              :aria-label="t('admin.groups.codexModeFilter.persistent')"
+              v-model="createForm.codex_filter_persistent"
+            />
+          </div>
+          <p class="text-xs text-gray-500 dark:text-gray-400 mt-1">
+            {{ t("admin.groups.codexModeFilter.persistentHint") }}
+          </p>
+          <div
+            v-if="createForm.codex_filter_persistent"
+            class="flex items-center justify-between gap-4 mt-2"
+          >
+            <label
+              for="create-codex-filter-persistent-effort"
+              class="text-sm text-gray-600 dark:text-gray-400"
+            >
+              {{ t("admin.groups.codexModeFilter.forwardEffort") }}
+            </label>
+            <Select
+              id="create-codex-filter-persistent-effort"
+              data-testid="create-codex-filter-persistent-effort"
+              v-model="createForm.codex_filter_persistent_effort"
+              :options="codexModeFilterEffortOptions"
+              :aria-label="t('admin.groups.codexModeFilter.persistentEffort')"
+              :searchable="false"
+              class="w-36 shrink-0"
+            />
+          </div>
+        </div>
+
         <!-- Codex Live 开关（OpenAI 与 Composite 平台） -->
         <div
           v-if="supportsLivePlatform(createForm.platform)"
@@ -3169,6 +3245,82 @@
           </p>
         </div>
 
+        <!-- Codex Ultra / Persistent 过滤（OpenAI 与 Composite 平台）：不拒绝请求，转发前改成普通档位 -->
+        <div
+          v-if="supportsGroupOpenAIFast(editForm.platform)"
+          class="border-t border-gray-200 dark:border-dark-400 pt-4 mt-4"
+        >
+          <h4 class="text-sm font-medium text-gray-700 dark:text-gray-300 mb-3">
+            {{ t("admin.groups.codexModeFilter.title") }}
+          </h4>
+          <div class="flex items-center justify-between gap-4">
+            <label class="text-sm text-gray-600 dark:text-gray-400">
+              {{ t("admin.groups.codexModeFilter.ultra") }}
+            </label>
+            <Toggle
+              data-testid="edit-codex-filter-ultra"
+              :aria-label="t('admin.groups.codexModeFilter.ultra')"
+              v-model="editForm.codex_filter_ultra"
+            />
+          </div>
+          <p class="text-xs text-gray-500 dark:text-gray-400 mt-1">
+            {{ t("admin.groups.codexModeFilter.ultraHint") }}
+          </p>
+          <div
+            v-if="editForm.codex_filter_ultra"
+            class="flex items-center justify-between gap-4 mt-2"
+          >
+            <label
+              for="edit-codex-filter-ultra-effort"
+              class="text-sm text-gray-600 dark:text-gray-400"
+            >
+              {{ t("admin.groups.codexModeFilter.forwardEffort") }}
+            </label>
+            <Select
+              id="edit-codex-filter-ultra-effort"
+              data-testid="edit-codex-filter-ultra-effort"
+              v-model="editForm.codex_filter_ultra_effort"
+              :options="codexModeFilterEffortOptions"
+              :aria-label="t('admin.groups.codexModeFilter.ultraEffort')"
+              :searchable="false"
+              class="w-36 shrink-0"
+            />
+          </div>
+          <div class="flex items-center justify-between gap-4 mt-4">
+            <label class="text-sm text-gray-600 dark:text-gray-400">
+              {{ t("admin.groups.codexModeFilter.persistent") }}
+            </label>
+            <Toggle
+              data-testid="edit-codex-filter-persistent"
+              :aria-label="t('admin.groups.codexModeFilter.persistent')"
+              v-model="editForm.codex_filter_persistent"
+            />
+          </div>
+          <p class="text-xs text-gray-500 dark:text-gray-400 mt-1">
+            {{ t("admin.groups.codexModeFilter.persistentHint") }}
+          </p>
+          <div
+            v-if="editForm.codex_filter_persistent"
+            class="flex items-center justify-between gap-4 mt-2"
+          >
+            <label
+              for="edit-codex-filter-persistent-effort"
+              class="text-sm text-gray-600 dark:text-gray-400"
+            >
+              {{ t("admin.groups.codexModeFilter.forwardEffort") }}
+            </label>
+            <Select
+              id="edit-codex-filter-persistent-effort"
+              data-testid="edit-codex-filter-persistent-effort"
+              v-model="editForm.codex_filter_persistent_effort"
+              :options="codexModeFilterEffortOptions"
+              :aria-label="t('admin.groups.codexModeFilter.persistentEffort')"
+              :searchable="false"
+              class="w-36 shrink-0"
+            />
+          </div>
+        </div>
+
         <!-- Codex Live 开关（OpenAI 与 Composite 平台） -->
         <div
           v-if="supportsLivePlatform(editForm.platform)"
@@ -4225,6 +4377,7 @@ import BaseDialog from "@/components/common/BaseDialog.vue";
 import ConfirmDialog from "@/components/common/ConfirmDialog.vue";
 import EmptyState from "@/components/common/EmptyState.vue";
 import Select from "@/components/common/Select.vue";
+import { formatReasoningEffort } from "@/utils/format";
 import PlatformIcon from "@/components/common/PlatformIcon.vue";
 import { platformLabel } from "@/utils/platformColors";
 import Icon from "@/components/icons/Icon.vue";
@@ -4283,6 +4436,11 @@ import {
   type ProfitControlFormState,
 } from "./groupsProfitControl";
 import {
+  codexFilterPersistentDefaultEffort,
+  codexFilterUltraDefaultEffort,
+  codexModeFilterEffortFromAPI,
+  codexModeFilterEffortToAPI,
+  codexModeFilterEffortValues,
   normalizeReasoningEffortForPlatform,
   normalizeReasoningEffortOverLimit,
   reasoningEffortMappingsToAPI,
@@ -4545,6 +4703,12 @@ const exclusiveOptions = computed(() => [
   { value: "true", label: t("admin.groups.exclusive") },
   { value: "false", label: t("admin.groups.nonExclusive") },
 ]);
+
+// 过滤 Ultra / Persistent 后的转发档位选项，档位名称与使用记录里的写法一致。
+const codexModeFilterEffortOptions = codexModeFilterEffortValues.map((value) => ({
+  value,
+  label: formatReasoningEffort(value),
+}));
 
 const platformOptions = computed(() =>
   GROUP_PLATFORM_OPTIONS.filter(
@@ -4888,6 +5052,10 @@ const createForm = reactive({
   force_openai_fast: false,
   force_openai_ultrafast: false,
   free_openai_fast: false,
+  codex_filter_ultra: false,
+  codex_filter_persistent: false,
+  codex_filter_ultra_effort: codexFilterUltraDefaultEffort as string,
+  codex_filter_persistent_effort: codexFilterPersistentDefaultEffort as string,
   model_pricing: [] as PricingFormEntry[],
   // 图片生成计费配置
   allow_image_generation: false,
@@ -5256,6 +5424,10 @@ const editForm = reactive({
   force_openai_fast: false,
   force_openai_ultrafast: false,
   free_openai_fast: false,
+  codex_filter_ultra: false,
+  codex_filter_persistent: false,
+  codex_filter_ultra_effort: codexFilterUltraDefaultEffort as string,
+  codex_filter_persistent_effort: codexFilterPersistentDefaultEffort as string,
   model_pricing: [] as PricingFormEntry[],
   // 图片生成计费配置
   allow_image_generation: false,
@@ -5749,6 +5921,10 @@ const closeCreateModal = () => {
   createForm.force_openai_fast = false;
   createForm.force_openai_ultrafast = false;
   createForm.free_openai_fast = false;
+  createForm.codex_filter_ultra = false;
+  createForm.codex_filter_persistent = false;
+  createForm.codex_filter_ultra_effort = codexFilterUltraDefaultEffort;
+  createForm.codex_filter_persistent_effort = codexFilterPersistentDefaultEffort;
   createForm.model_pricing = [];
   createForm.web_search_price_per_call = null;
   createForm.search_price_per_1k = null;
@@ -5881,6 +6057,25 @@ const handleCreateGroup = async () => {
       free_openai_fast: normalizeGroupOpenAIFast(
         createForm.platform,
         createForm.free_openai_fast,
+      ),
+      // Codex 模式过滤与 Fast 开关适用的平台相同（OpenAI、Composite），其他平台一律提交 false。
+      codex_filter_ultra: normalizeGroupOpenAIFast(
+        createForm.platform,
+        createForm.codex_filter_ultra,
+      ),
+      codex_filter_persistent: normalizeGroupOpenAIFast(
+        createForm.platform,
+        createForm.codex_filter_persistent,
+      ),
+      codex_filter_ultra_effort: codexModeFilterEffortToAPI(
+        supportsGroupOpenAIFast(createForm.platform),
+        createForm.codex_filter_ultra_effort,
+        codexFilterUltraDefaultEffort,
+      ),
+      codex_filter_persistent_effort: codexModeFilterEffortToAPI(
+        supportsGroupOpenAIFast(createForm.platform),
+        createForm.codex_filter_persistent_effort,
+        codexFilterPersistentDefaultEffort,
       ),
       model_pricing: groupPricingToAPI(
         createForm.model_pricing,
@@ -6029,6 +6224,16 @@ const handleEdit = async (group: AdminGroup) => {
   editForm.force_openai_fast = group.force_openai_fast ?? false;
   editForm.force_openai_ultrafast = group.force_openai_ultrafast ?? false;
   editForm.free_openai_fast = group.free_openai_fast ?? false;
+  editForm.codex_filter_ultra = group.codex_filter_ultra ?? false;
+  editForm.codex_filter_persistent = group.codex_filter_persistent ?? false;
+  editForm.codex_filter_ultra_effort = codexModeFilterEffortFromAPI(
+    group.codex_filter_ultra_effort,
+    codexFilterUltraDefaultEffort,
+  );
+  editForm.codex_filter_persistent_effort = codexModeFilterEffortFromAPI(
+    group.codex_filter_persistent_effort,
+    codexFilterPersistentDefaultEffort,
+  );
   editForm.model_pricing = groupPricingFromAPI(group.model_pricing);
   editForm.allow_image_generation = group.allow_image_generation ?? false;
   editForm.allow_batch_image_generation =
@@ -6166,6 +6371,10 @@ const closeEditModal = () => {
   editForm.force_openai_fast = false;
   editForm.force_openai_ultrafast = false;
   editForm.free_openai_fast = false;
+  editForm.codex_filter_ultra = false;
+  editForm.codex_filter_persistent = false;
+  editForm.codex_filter_ultra_effort = codexFilterUltraDefaultEffort;
+  editForm.codex_filter_persistent_effort = codexFilterPersistentDefaultEffort;
   editForm.model_pricing = [];
   editForm.web_search_price_per_call = null;
   editForm.search_price_per_1k = null;
@@ -6232,6 +6441,25 @@ const handleUpdateGroup = async () => {
       free_openai_fast: normalizeGroupOpenAIFast(
         editForm.platform,
         editForm.free_openai_fast,
+      ),
+      // Codex 模式过滤与 Fast 开关适用的平台相同（OpenAI、Composite），其他平台一律提交 false。
+      codex_filter_ultra: normalizeGroupOpenAIFast(
+        editForm.platform,
+        editForm.codex_filter_ultra,
+      ),
+      codex_filter_persistent: normalizeGroupOpenAIFast(
+        editForm.platform,
+        editForm.codex_filter_persistent,
+      ),
+      codex_filter_ultra_effort: codexModeFilterEffortToAPI(
+        supportsGroupOpenAIFast(editForm.platform),
+        editForm.codex_filter_ultra_effort,
+        codexFilterUltraDefaultEffort,
+      ),
+      codex_filter_persistent_effort: codexModeFilterEffortToAPI(
+        supportsGroupOpenAIFast(editForm.platform),
+        editForm.codex_filter_persistent_effort,
+        codexFilterPersistentDefaultEffort,
       ),
       model_pricing: groupPricingToAPI(
         editForm.model_pricing,

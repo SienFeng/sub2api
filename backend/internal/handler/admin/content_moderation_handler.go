@@ -279,6 +279,16 @@ func (h *ContentModerationHandler) GetPromptRecord(c *gin.Context) {
 	response.Success(c, record)
 }
 
+// ClearPromptRecords 删除全部用户输入记录（不跟列表筛选走）。
+func (h *ContentModerationHandler) ClearPromptRecords(c *gin.Context) {
+	result, err := h.service.ClearPromptRecords(c.Request.Context())
+	if err != nil {
+		response.ErrorFrom(c, err)
+		return
+	}
+	response.Success(c, result)
+}
+
 func (h *ContentModerationHandler) UnbanUser(c *gin.Context) {
 	userID, err := strconv.ParseInt(strings.TrimSpace(c.Param("user_id")), 10, 64)
 	if err != nil || userID <= 0 {

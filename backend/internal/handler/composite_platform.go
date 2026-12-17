@@ -196,13 +196,35 @@ func stampForwardRequestedReasoningEffort(result *service.ForwardResult, request
 	result.RequestedReasoningEffort = requested
 }
 
+// codexModeFilterForRequest 返回本次请求适用的 Codex Ultra / Persistent 过滤开关；只对发往 OpenAI 的请求生效。
+func codexModeFilterForRequest(c *gin.Context, apiKey *service.APIKey) service.CodexModeFilter {
+	if apiKey == nil || apiKey.Group == nil || effectiveAPIKeyPlatform(c, apiKey) != service.PlatformOpenAI {
+		return service.CodexModeFilter{}
+	}
+	return service.CodexModeFilterForGroup(apiKey.Group)
+}
+
+// applyCodexModeFilter 在记下用户所选档位之后、套用推理映射和上限之前过滤 Codex 的 Ultra / Persistent，
+// 入站请求头里的回合信息一起改：转发白名单和 WebSocket 握手直接读这个请求头。
+func applyCodexModeFilter(c *gin.Context, filter service.CodexModeFilter, body []byte) ([]byte, bool) {
+	if !filter.Enabled() {
+		return body, false
+	}
+	if c != nil && c.Request != nil {
+		service.ApplyCodexModeFilterToHeader(c.Request.Header, filter)
+	}
+	return service.ApplyCodexModeFilter(body, filter)
+}
+
 func applyOpenAIReasoningEffortPolicyForRequest(c *gin.Context, apiKey *service.APIKey, body []byte) ([]byte, bool, error) {
 	bindRequestedReasoningEffort(c, body, strings.TrimSpace(gjson.GetBytes(body, "model").String()))
+	body, filtered := applyCodexModeFilter(c, codexModeFilterForRequest(c, apiKey), body)
 	maxEffort, mappings, overLimit, ok := openAIReasoningEffortPolicyForRequest(c, apiKey)
 	if !ok {
-		return body, false, nil
+		return body, filtered, nil
 	}
-	return service.ApplyOpenAIReasoningEffortPolicy(body, maxEffort, mappings, overLimit)
+	capped, changed, err := service.ApplyOpenAIReasoningEffortPolicy(body, maxEffort, mappings, overLimit)
+	return capped, changed || filtered, err
 }
 
 func applyOpenAIReasoningEffortPolicyForRequestWithFields(
@@ -212,11 +234,13 @@ func applyOpenAIReasoningEffortPolicyForRequestWithFields(
 	model, reasoningEffort, reasoningEffortTop, outputConfigEffort string,
 ) ([]byte, bool, error) {
 	bindRequestedReasoningEffortWithFields(c, body, strings.TrimSpace(model), reasoningEffort, reasoningEffortTop, outputConfigEffort)
+	body, filtered := applyCodexModeFilter(c, codexModeFilterForRequest(c, apiKey), body)
 	maxEffort, mappings, overLimit, ok := openAIReasoningEffortPolicyForRequest(c, apiKey)
 	if !ok {
-		return body, false, nil
+		return body, filtered, nil
 	}
-	return service.ApplyOpenAIReasoningEffortPolicy(body, maxEffort, mappings, overLimit)
+	capped, changed, err := service.ApplyOpenAIReasoningEffortPolicy(body, maxEffort, mappings, overLimit)
+	return capped, changed || filtered, err
 }
 
 func respondOpenAIReasoningEffortPolicyError(c *gin.Context, err error, write func(*gin.Context, int, string, string)) {
@@ -317,11 +341,27 @@ func applyCompositePoolReasoningEffortPolicyForSelectedAccount(c *gin.Context, a
 	if account.Platform != service.PlatformOpenAI && account.Platform != service.PlatformAnthropic {
 		return body, false, nil
 	}
+	filtered := false
+	if account.Platform == service.PlatformOpenAI {
+		body, filtered = applyCodexModeFilter(c, service.CodexModeFilterForGroup(apiKey.Group), body)
+	}
 	maxEffort, mappings := apiKey.Group.MaxReasoningEffort, apiKey.Group.ReasoningEffortMappings
 	if account.Platform == service.PlatformAnthropic {
 		maxEffort, mappings = anthropicCompatibleReasoningEffortPolicy(maxEffort, mappings)
 	}
-	return service.ApplyOpenAIReasoningEffortPolicy(body, maxEffort, mappings, apiKey.Group.MaxReasoningEffortOverLimit)
+	capped, changed, err := service.ApplyOpenAIReasoningEffortPolicy(body, maxEffort, mappings, apiKey.Group.MaxReasoningEffortOverLimit)
+	return capped, changed || filtered, err
+}
+
+// openAIWSCodexModeFilterForAccount 返回 WebSocket 会话适用的 Codex 过滤开关，组合分组按选中的账号判断。
+func openAIWSCodexModeFilterForAccount(c *gin.Context, apiKey *service.APIKey, account *service.Account) service.CodexModeFilter {
+	if filter := codexModeFilterForRequest(c, apiKey); filter.Enabled() {
+		return filter
+	}
+	if compositePoolAttemptPolicyApplies(c, apiKey) && account != nil && account.Platform == service.PlatformOpenAI && apiKey != nil && apiKey.Group != nil {
+		return service.CodexModeFilterForGroup(apiKey.Group)
+	}
+	return service.CodexModeFilter{}
 }
 
 func openAIWSReasoningEffortPolicyForAccount(c *gin.Context, apiKey *service.APIKey, account *service.Account) (string, []service.ReasoningEffortMapping, string, bool) {

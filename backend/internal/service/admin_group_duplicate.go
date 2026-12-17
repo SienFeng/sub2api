@@ -162,6 +162,10 @@ func cloneGroupForDuplicate(source *Group, operationID string) *Group {
 		RPMLimit:                    source.RPMLimit,
 		MaxReasoningEffort:          source.MaxReasoningEffort,
 		MaxReasoningEffortOverLimit: source.MaxReasoningEffortOverLimit,
+		CodexFilterUltra:            source.CodexFilterUltra,
+		CodexFilterPersistent:       source.CodexFilterPersistent,
+		CodexFilterUltraEffort:      source.CodexFilterUltraEffort,
+		CodexFilterPersistentEffort: source.CodexFilterPersistentEffort,
 		ReasoningEffortMappings:     append([]ReasoningEffortMapping(nil), source.ReasoningEffortMappings...),
 	}
 }
