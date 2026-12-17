@@ -328,6 +328,34 @@ func TestGetOpenAICodexClientVersionFallsBackOnError(t *testing.T) {
 	require.Equal(t, codexCLIVersion, svc.GetOpenAICodexClientVersion(context.Background()))
 }
 
+// 读取设置偶尔失败时沿用上一次的程序名和版本号：换成内置值，这几秒里所有请求的客户端身份都会突然变掉。
+func TestGetOpenAICodexCanonicalUserAgentKeepsLastValueOnError(t *testing.T) {
+	const want = "Codex Desktop/0.178.0-alpha.5 (Windows 10.0.19045; x86_64) unknown (Codex Desktop; 26.1212.21740)"
+	repo := &codexVersionSettingRepoStub{values: map[string]string{
+		SettingKeyOpenAICodexUserAgent:     want,
+		SettingKeyOpenAICodexClientVersion: "0.178.0-alpha.5",
+	}}
+	s := NewSettingService(repo, nil)
+	expire := func() {
+		cached, ok := s.openAICodexUACache.Load().(*cachedOpenAICodexUserAgent)
+		require.True(t, ok)
+		s.openAICodexUACache.Store(&cachedOpenAICodexUserAgent{value: cached.value})
+		s.InvalidateOpenAICodexClientVersionCache()
+	}
+	require.Equal(t, want, s.GetOpenAICodexCanonicalUserAgent(context.Background()))
+
+	repo.err = errors.New("db down")
+	for range 2 {
+		expire()
+		require.Equal(t, want, s.GetOpenAICodexCanonicalUserAgent(context.Background()))
+	}
+
+	repo.err = nil
+	repo.values[SettingKeyOpenAICodexClientVersion] = "0.179.0"
+	expire()
+	require.Contains(t, s.GetOpenAICodexCanonicalUserAgent(context.Background()), "/0.179.0 ", "恢复后要读到新值")
+}
+
 // 规范 UA：面板未填完整 UA 时按当前生效版本号拼出标准 CLI 形态。
 func TestGetOpenAICodexCanonicalUserAgentBuildsFromVersion(t *testing.T) {
 	svc := NewSettingService(&codexVersionSettingRepoStub{values: map[string]string{

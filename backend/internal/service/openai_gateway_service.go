@@ -519,6 +519,7 @@ type OpenAIGatewayService struct {
 	// 回带（openai_codex_turn_state.go）。
 	openaiCodexTurnStateOrigins sync.Map
 	openaiCodexTurnStateWrites  atomic.Uint64
+	codexEdgeCookies            codexEdgeCookies
 }
 
 // NewOpenAIGatewayService creates a new OpenAIGatewayService

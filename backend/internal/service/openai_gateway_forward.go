@@ -88,6 +88,8 @@ func (s *OpenAIGatewayService) Forward(ctx context.Context, c *gin.Context, acco
 		return nil, errors.New("codex_cli_only restriction: only codex official clients are allowed")
 	}
 
+	// 放在执行作用域之后、正文规整之前：前者要用客户端原文取键，后者会清掉换算日期要用的条目时刻。
+	body = fixCodexTimezone(body, codexAccountIdentitySource(c, account))
 	normalizedBody, normalized, err := normalizeOpenAICodexCompactReasoningEffortForAccount(c, account, body)
 	if err != nil {
 		return nil, err

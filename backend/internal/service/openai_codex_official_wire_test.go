@@ -22,6 +22,8 @@ import (
 	"time"
 
 	"github.com/Wei-Shaw/sub2api/internal/config"
+	"github.com/Wei-Shaw/sub2api/internal/pkg/tlsfingerprint"
+	"github.com/Wei-Shaw/sub2api/internal/util/responseheaders"
 	coderws "github.com/coder/websocket"
 	"github.com/gin-gonic/gin"
 	"github.com/stretchr/testify/require"
@@ -36,6 +38,7 @@ type codexWireTurn struct {
 	parentThread, parentTurn, subagent, userAgent string
 	extraHeaders                                  map[string]string
 	input, promptCacheKey                         string // 留空时用一句普通的用户消息和会话编号
+	searchSettings                                string // 只用于网页搜索请求
 }
 
 func (p codexWireTurn) windowID() string { return p.thread + ":0" }
@@ -297,8 +300,13 @@ func codexWireRepo(account *Account) AccountRepository {
 	return stubOpenAIAccountRepo{accounts: []Account{*codexWireParentAccount(*account.ParentAccountID)}}
 }
 
+const codexWireParentTimezone = "Europe/Berlin"
+
 func codexWireParentAccount(id int64) *Account {
-	return codexWireAccount(id, codexFingerprintDevice, map[string]any{codexFingerprintSeedExtraKey: "44444444-4444-4444-8444-444444444444"})
+	return codexWireAccount(id, codexFingerprintDevice, map[string]any{
+		codexFingerprintSeedExtraKey: "44444444-4444-4444-8444-444444444444",
+		codexTimezoneExtraKey:        codexWireParentTimezone,
+	})
 }
 
 func codexWireSSE() *http.Response {
@@ -773,6 +781,7 @@ func codexWireOfficialHeaders(turn codexWireTurn, ws bool) []string {
 	} else {
 		names = append(names,
 			"accept",                                 // codex-api/src/endpoint/responses.rs:186
+			"accept-encoding",                        // http-client/Cargo.toml 的 reqwest gzip、zstd 特性
 			"content-type",                           // http-client/src/request.rs
 			"x-openai-internal-codex-responses-lite", // core/src/client.rs:3234 add_responses_lite_header
 		)
@@ -812,6 +821,10 @@ func codexWireRequireHeaders(t *testing.T, turn codexWireTurn, ws bool, sent cod
 	require.Equal(t, turn.subagent, sent.headers.Get("x-openai-subagent"))
 	require.Equal(t, "tools", sent.headers.Get("x-codex-exclude"))
 	require.Equal(t, "delta.sequence_number,reasoning.added.encrypted_content", sent.headers.Get("x-codex-exclude-stream-fields"))
+	if !ws {
+		require.Equal(t, "text/event-stream", sent.headers.Get("accept"))
+		require.Equal(t, "zstd,gzip", sent.headers.Get("accept-encoding"))
+	}
 }
 
 // 「仅设备」档下，走 HTTP 或 WebSocket 透传发给上游的请求头，名称和编号关系与官方 App 直连时逐项相同。
@@ -876,11 +889,14 @@ func TestCodexWire_DeviceModeBridgeHeaderOmitsToolInventory(t *testing.T) {
 	require.NotContains(t, inHeader, "tool_namespaces_info")
 }
 
-// 客户端没带的协商头不合成；要求省略 usage 等网关自己要用的字段时不转发，否则用量统计会失效。
+// 官方从 0.175 起每个对话请求都带这两个协商头。账号对外只有一个版本，旧版电脑没带时补成同样的值，否则请求头和
+// 自报的版本对不上。要求省略 usage 等网关自己要用的字段时不转发，否则用量统计会失效。
 func TestCodexWire_DeviceModeForwardsOnlyVerifiedExclusions(t *testing.T) {
 	gin.SetMode(gin.TestMode)
-	for _, tt := range []struct{ name, exclude, fields, wantExclude, wantFields string }{
-		{name: "客户端没带"},
+	for _, tt := range []struct{ name, client, exclude, fields, wantExclude, wantFields string }{
+		{name: "旧版官方客户端没带", wantExclude: "tools,usage.attribution", wantFields: "delta.sequence_number,reasoning.added.encrypted_content"},
+		{name: "其它客户端没带", client: "my-agent/1.0"},
+		{name: "只带了一个", exclude: "tools", wantExclude: "tools"},
 		{name: "官方另一种取值", exclude: "tools,usage.attribution", wantExclude: "tools,usage.attribution"},
 		{name: "只保留核实过的字段", exclude: "tools,usage", fields: "usage,delta.sequence_number", wantExclude: "tools", wantFields: "delta.sequence_number"},
 		{name: "全是未核实的字段", exclude: "usage", fields: "output"},
@@ -889,6 +905,10 @@ func TestCodexWire_DeviceModeForwardsOnlyVerifiedExclusions(t *testing.T) {
 			headers := codexWireMacRoot.headers(false)
 			headers.Del("x-codex-exclude")
 			headers.Del("x-codex-exclude-stream-fields")
+			if tt.client != "" {
+				headers.Set("User-Agent", tt.client)
+				headers.Set("originator", tt.client)
+			}
 			if tt.exclude != "" {
 				headers.Set("x-codex-exclude", tt.exclude)
 			}
@@ -925,6 +945,7 @@ func TestCodexWire_OtherModesAndClientsKeepExistingHeaders(t *testing.T) {
 				sent := path.send(t, codexWireAccount(9001, mode, nil), codexWireMacChild)
 				require.NotEmpty(t, sent.headers.Get("session_id"))
 				require.NotEmpty(t, sent.headers.Get("conversation_id"))
+				require.Empty(t, sent.headers.Get("accept-encoding"))
 				for _, name := range added {
 					require.Empty(t, sent.headers.Get(name), name)
 				}
@@ -1059,10 +1080,12 @@ func TestCodexWire_DeviceModeImageRequestSendsOfficialHeaderSet(t *testing.T) {
 				require.ElementsMatch(t, []string{
 					"authorization", "chatgpt-account-id", // model-provider/src/bearer_auth_provider.rs
 					"originator", "user-agent", // login/src/auth/default_client.rs
-					"version",                // model-provider-info/src/lib.rs
-					"accept", "content-type", // 响应是一段 JSON，不是事件流
+					"version",                                   // model-provider-info/src/lib.rs
+					"accept", "accept-encoding", "content-type", // 没有另外指定 accept，是 reqwest 的默认值
 					"x-codex-image-turn-id", "x-codex-turn-metadata", // ext/image-generation/src/backend.rs image_request_headers
 				}, codexWireHeaderNames(sent.headers), turn.name)
+				require.Equal(t, "*/*", sent.headers.Get("accept"))
+				require.Equal(t, "zstd,gzip", sent.headers.Get("accept-encoding"))
 				require.Equal(t, gjson.Get(sent.headers.Get("x-codex-turn-metadata"), "turn_id").String(), sent.headers.Get("x-codex-image-turn-id"), turn.name)
 				haystack := fmt.Sprintf("%v\n%s", sent.headers, sent.frames[0])
 				for name, raw := range map[string]string{
@@ -1111,6 +1134,7 @@ func TestCodexWire_OtherImageRequestsKeepExistingHeaders(t *testing.T) {
 		require.NotEmpty(t, sent.headers.Get("conversation_id"), name)
 		require.NotEmpty(t, sent.headers.Get("x-codex-beta-features"), name)
 		require.Empty(t, sent.headers.Get("x-codex-image-turn-id"), name)
+		require.Equal(t, "application/json", sent.headers.Get("accept"), name)
 	}
 	require.NotEqual(t, codexWireConvergedInstallation(t, codexWireAccount(9001, codexFingerprintDevice, nil)), codexWireImageInstallation(off))
 	require.Empty(t, thirdParty.headers.Get("x-codex-turn-metadata"), "第三方客户端没带 turn metadata 时不补")
@@ -1155,6 +1179,42 @@ func TestCodexWire_MixedClientsShareOneOutboundIdentity(t *testing.T) {
 					require.Empty(t, sent.headers.Get(name), name)
 					require.NotContains(t, haystack, value, name)
 				}
+			}
+		})
+	}
+}
+
+// 几台电脑同时用同一个账号时，程序、系统、本机打开的实验开关都可能不同。官方把实验开关写进
+// x-codex-beta-features（codex-rs core/src/session/mod.rs build_model_client_beta_features_header），照转会让
+// 电脑之间对不上。除了随对话变化的编号，上游收到的请求头名称和取值都必须逐项相同。
+func TestCodexWire_ComputersWithDifferentSettingsSendSameHeaders(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	computer := func(turn codexWireTurn, userAgent, betaFeatures string) codexWireTurn {
+		turn.name, turn.userAgent = userAgent, userAgent
+		turn.extraHeaders = map[string]string{"x-codex-beta-features": betaFeatures}
+		return turn
+	}
+	computers := []codexWireTurn{
+		computer(codexWireMacRoot, codexWireMacRoot.userAgent, "remote_compaction_v2"),
+		computer(codexWireMacRoot, codexWireMacRoot.userAgent, "prevent_idle_sleep,remote_compaction_v2"),
+		computer(codexWireWindowsRoot, codexWireWindowsRoot.userAgent, "login_shell_package_path,network_proxy,respect_system_proxy,remote_compaction_v2"),
+		computer(codexWireWindowsRoot, "codex-tui/0.177.4 (Ubuntu 24.4.0; x86_64) xterm-256color (codex-tui; 0.177.4)", "prevent_idle_sleep"),
+		computer(codexWireMacRoot, "codex_exec/0.178.0 (Debian 13.0.0; x86_64) unknown (codex_exec; 0.178.0)", ""),
+	}
+	perConversation := []string{"session-id", "thread-id", "x-client-request-id", "x-codex-window-id", "x-codex-turn-metadata", "session_id", "conversation_id"}
+	for _, path := range codexWirePaths() {
+		t.Run(path.name, func(t *testing.T) {
+			var want http.Header
+			for _, turn := range computers {
+				got := path.send(t, codexWireAccount(9001, codexFingerprintDevice, nil), turn).headers
+				for _, name := range perConversation {
+					got.Del(name)
+				}
+				require.Equal(t, "remote_compaction_v2", got.Get("x-codex-beta-features"), turn.name)
+				if want == nil {
+					want = got
+				}
+				require.Equal(t, want, got, turn.name)
 			}
 		})
 	}
@@ -1237,6 +1297,7 @@ func (p codexWireTurn) searchBody(previousTurn string) string {
 		codexWireField{"model", `"gpt-6.1-sol"`},
 		codexWireField{"input", `[` + message("上一轮", previousTurn) + `,` + message("这一轮", p.turn) + `]`},
 		codexWireField{"commands", `{"search_query":[{"q":"lab"}]}`},
+		codexWireField{"settings", p.searchSettings},
 		codexWireField{"max_output_tokens", "10000"},
 	)
 }
@@ -1271,6 +1332,26 @@ func (p codexWireTurn) toolTurnMetadata() string {
 		codexWireField{"sandbox", `"seatbelt"`},
 		codexWireField{"codex_version", codexWireString(codexClientVersionFromUA(p.userAgent))},
 	)
+}
+
+// 「仅设备」档下，网页搜索的请求头与官方客户端直连时逐项相同（codex-api/src/endpoint/search.rs、
+// ext/web-search/src/tool.rs）；其它档位保持原来的 accept，也不带压缩协商头。
+func TestCodexWire_DeviceModeSearchRequestSendsOfficialHeaderSet(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	for _, turn := range []codexWireTurn{codexWireMacRoot, codexWireWindowsRoot} {
+		sent := codexWireSendSearch(t, codexWireAccount(9001, codexFingerprintDevice, nil), turn, turn.turn)
+		require.ElementsMatch(t, []string{
+			"authorization", "chatgpt-account-id", "originator", "user-agent", "version",
+			"accept", "accept-encoding", "content-type", "x-codex-turn-metadata",
+		}, codexWireHeaderNames(sent.headers), turn.name)
+		require.Equal(t, "*/*", sent.headers.Get("accept"))
+		require.Equal(t, "zstd,gzip", sent.headers.Get("accept-encoding"))
+	}
+	for _, mode := range []codexFingerprintMode{codexFingerprintOff, codexFingerprintSession, codexFingerprintFull} {
+		sent := codexWireSendSearch(t, codexWireAccount(9001, mode, nil), codexWireMacRoot, codexWireMacRoot.turn)
+		require.Equal(t, "application/json", sent.headers.Get("accept"), mode)
+		require.Empty(t, sent.headers.Get("accept-encoding"), mode)
+	}
 }
 
 // 搜索正文里的会话、回合编号必须与请求头、与同一会话的对话请求一致；除此之外正文一字不差。
@@ -1338,4 +1419,190 @@ func TestCodexWire_ToolRequestsReportUnifiedVersion(t *testing.T) {
 	for place, raw := range codexWireMetadataSources(t, chat) {
 		require.False(t, gjson.Get(raw, "codex_version").Exists(), place)
 	}
+}
+
+// codexWireUpstream 是并发安全的上游替身。
+type codexWireUpstream func(*http.Request) *http.Response
+
+func (u codexWireUpstream) Do(req *http.Request, _ string, _ int64, _ int) (*http.Response, error) {
+	return u(req), nil
+}
+
+func (u codexWireUpstream) DoWithTLS(req *http.Request, _ string, _ int64, _ int, _ *tlsfingerprint.Profile) (*http.Response, error) {
+	return u(req), nil
+}
+
+type codexWireSender func(*http.Request, string, *Account) (*http.Response, error)
+
+// codexWireExchange 经由 send 发出一条请求并返回上游看到的请求头；status 和 setCookies 是上游这次的应答。
+func codexWireExchange(t *testing.T, svc *OpenAIGatewayService, send codexWireSender, account *Account, target string, status int, setCookies ...string) http.Header {
+	t.Helper()
+	var seen http.Header
+	svc.httpUpstream = codexWireUpstream(func(req *http.Request) *http.Response {
+		seen = req.Header.Clone()
+		return &http.Response{StatusCode: status, Header: http.Header{"Set-Cookie": setCookies}, Body: http.NoBody}
+	})
+	request, err := http.NewRequest(http.MethodPost, target, strings.NewReader("{}"))
+	require.NoError(t, err)
+	response, err := send(request, "", account)
+	require.NoError(t, err)
+	require.NoError(t, response.Body.Close())
+	return seen
+}
+
+// 官方客户端把 ChatGPT 边缘节点下发的 cookie 记在进程里，之后每个请求都带上；只认基础设施类的名字，登录类的绝不保存
+// （codex-rs http-client/src/chatgpt_cloudflare_cookies.rs）。在 sub2api 这里，一个 ChatGPT 账号就是一台设备：
+// 所有电脑、所有接口共用这个账号的 cookie，别的账号看不到。
+func TestCodexWire_DeviceModeReplaysEdgeCookiesPerAccount(t *testing.T) {
+	first, second := codexWireAccount(9001, codexFingerprintDevice, nil), codexWireAccount(9002, codexFingerprintDevice, nil)
+	svc := &OpenAIGatewayService{}
+	cookie := func(account *Account, target string, status int, setCookies ...string) string {
+		return codexWireExchange(t, svc, svc.doOpenAIUpstream, account, target, status, setCookies...).Get("Cookie")
+	}
+
+	require.Empty(t, cookie(first, chatgptCodexURL, http.StatusOK,
+		"__cf_bm=a1; Path=/; Domain=.chatgpt.com; HttpOnly; Secure; SameSite=None",
+		"_cfuvid=a2; Path=/; Domain=.chatgpt.com; HttpOnly; Secure; SameSite=None",
+		"__Secure-next-auth.session-token=login; Path=/; Secure", "oai-did=device; Path=/"))
+	require.Equal(t, "__cf_bm=a1; _cfuvid=a2", cookie(first, chatgptCodexAlphaSearchURL, http.StatusOK))
+
+	require.Empty(t, cookie(second, chatgptCodexURL, http.StatusForbidden, "__cf_bm=b1; Path=/; Domain=.chatgpt.com; Secure"))
+	require.Equal(t, "__cf_bm=b1", cookie(second, chatgptCodexURL, http.StatusOK), "请求被拒时下发的 cookie 也要记住")
+
+	require.Equal(t, "__cf_bm=a1; _cfuvid=a2", cookie(first, chatgptCodexURL, http.StatusOK,
+		"__cf_bm=a3; Path=/; Domain=.chatgpt.com; Secure", "_cfuvid=; Path=/; Domain=.chatgpt.com; Max-Age=0"))
+	require.Equal(t, "__cf_bm=a3", cookie(first, chatgptCodexURL, http.StatusOK), "换成新值，过期的不再带")
+
+	twin := codexWireAccount(9003, codexFingerprintDevice, nil)
+	twin.Credentials["chatgpt_account_id"] = first.Credentials["chatgpt_account_id"]
+	require.Equal(t, "__cf_bm=a3", cookie(twin, chatgptCodexURL, http.StatusOK), "同一个 ChatGPT 账号的另一条记录")
+}
+
+func TestCodexWire_EdgeCookieNamesMatchOfficialAllowlist(t *testing.T) {
+	svc := &OpenAIGatewayService{}
+	account := codexWireAccount(9001, codexFingerprintDevice, nil)
+	allowed := []string{"__cf_bm", "__cflb", "__cfruid", "__cfseq", "__cfwaitingroom", "__oailb", "_cfuvid", "cf_clearance", "cf_ob_info", "cf_use_ob", "cf_chl_rc_i"}
+	var issued []string
+	for _, name := range append([]string{"cf_chl", "__cf_bm2", "session", "_account", "__Host-next-auth.csrf-token"}, allowed...) {
+		issued = append(issued, name+"=v; Path=/; Secure")
+	}
+	codexWireExchange(t, svc, svc.doOpenAIUpstream, account, chatgptCodexURL, http.StatusOK, issued...)
+
+	var names []string
+	for _, pair := range strings.Split(codexWireExchange(t, svc, svc.doOpenAIUpstream, account, chatgptCodexURL, http.StatusOK).Get("Cookie"), "; ") {
+		names = append(names, strings.TrimSuffix(pair, "=v"))
+	}
+	require.ElementsMatch(t, allowed, names)
+}
+
+// 影子账号借用母账号的登录凭据，测试连接与真实转发用的也是同一个账号：它们都共用母账号的那一份 cookie。
+func TestCodexWire_EdgeCookiesFollowCredentialAccount(t *testing.T) {
+	parentID := int64(9100)
+	parent := codexWireParentAccount(parentID)
+	shadow := codexWireAccount(9101, codexFingerprintOff, nil)
+	shadow.ParentAccountID, shadow.QuotaDimension, shadow.Credentials = &parentID, QuotaDimensionSpark, map[string]any{}
+	delete(shadow.Extra, codexFingerprintSeedExtraKey)
+
+	svc := &OpenAIGatewayService{accountRepo: codexWireRepo(shadow)}
+	accountTest := func(request *http.Request, proxyURL string, account *Account) (*http.Response, error) {
+		tester := &AccountTestService{accountRepo: svc.accountRepo, httpUpstream: svc.httpUpstream, openaiGatewayService: svc}
+		return tester.doOpenAIAccountTestUpstream(request, proxyURL, account, false)
+	}
+
+	require.Empty(t, codexWireExchange(t, svc, svc.doOpenAIUpstream, parent, chatgptCodexURL, http.StatusOK, "__cf_bm=p1; Path=/; Secure").Get("Cookie"))
+	for name, send := range map[string]codexWireSender{"转发": svc.doOpenAIUpstream, "测试连接": accountTest} {
+		for _, account := range []*Account{parent, shadow} {
+			seen := codexWireExchange(t, svc, send, account, chatgptCodexURL, http.StatusOK)
+			require.Equal(t, "__cf_bm=p1", seen.Get("Cookie"), name)
+			require.Equal(t, "zstd,gzip", seen.Get("Accept-Encoding"), name)
+		}
+	}
+	codexWireExchange(t, svc, accountTest, parent, chatgptCodexURL, http.StatusOK, "__cf_bm=p2; Path=/; Secure")
+	require.Equal(t, "__cf_bm=p2", codexWireExchange(t, svc, svc.doOpenAIUpstream, parent, chatgptCodexURL, http.StatusOK).Get("Cookie"))
+}
+
+// 其它档位、API Key 账号，以及不是 ChatGPT 的地址都保持原样：不带 cookie，也不主动协商压缩。
+func TestCodexWire_EdgeCookiesOnlyApplyToDeviceModeChatGPTRequests(t *testing.T) {
+	apiKey := codexWireAccount(9001, codexFingerprintDevice, nil)
+	apiKey.Type = AccountTypeAPIKey
+	device := codexWireAccount(9001, codexFingerprintDevice, nil)
+	for _, tt := range []struct {
+		name, target string
+		account      *Account
+	}{
+		{"不收敛", chatgptCodexURL, codexWireAccount(9001, codexFingerprintOff, nil)},
+		{"会话", chatgptCodexURL, codexWireAccount(9001, codexFingerprintSession, nil)},
+		{"完全", chatgptCodexURL, codexWireAccount(9001, codexFingerprintFull, nil)},
+		{"API Key", chatgptCodexURL, apiKey},
+		{"明文 HTTP", strings.Replace(chatgptCodexURL, "https:", "http:", 1), device},
+		{"名字相近的主机", "https://evilchatgpt.com/backend-api/codex/responses", device},
+		{"别的主机", openaiPlatformAPIURL, device},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			svc := &OpenAIGatewayService{}
+			for range 2 {
+				seen := codexWireExchange(t, svc, svc.doOpenAIUpstream, tt.account, tt.target, http.StatusOK, "__cf_bm=x; Path=/")
+				require.Empty(t, seen.Get("Cookie"))
+				require.Empty(t, seen.Get("Accept-Encoding"))
+			}
+		})
+	}
+}
+
+// 边缘节点的 cookie 只留在 sub2api 里，不能随响应头发给电脑。
+func TestCodexWire_EdgeCookiesNeverReachClient(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	for name, extra := range map[string]map[string]any{"http": nil, "http_passthrough": {"openai_passthrough": true}} {
+		t.Run(name, func(t *testing.T) {
+			response := codexWireSSE()
+			response.Header.Set("Set-Cookie", "__cf_bm=secret; Path=/; Secure")
+			svc := &OpenAIGatewayService{
+				cfg: &config.Config{}, httpUpstream: &httpUpstreamRecorder{resp: response}, toolCorrector: NewCodexToolCorrector(),
+				responseHeaderFilter: responseheaders.CompileHeaderFilter(config.ResponseHeaderConfig{}),
+			}
+			recorder := httptest.NewRecorder()
+			c, _ := gin.CreateTestContext(recorder)
+			c.Request = httptest.NewRequest(http.MethodPost, "/v1/responses", nil)
+			c.Request.Header = codexWireMacRoot.headers(false)
+			c.Set("api_key", &APIKey{ID: 1, UserID: 1})
+
+			_, err := svc.Forward(context.Background(), c, codexWireAccount(9001, codexFingerprintDevice, extra), codexWireMacRoot.body(false))
+
+			require.NoError(t, err)
+			require.NotContains(t, fmt.Sprint(recorder.Header()), "__cf_bm")
+			require.Equal(t, "__cf_bm=secret", codexWireExchange(t, svc, svc.doOpenAIUpstream,
+				codexWireAccount(9001, codexFingerprintDevice, extra), chatgptCodexURL, http.StatusOK).Get("Cookie"))
+		})
+	}
+}
+
+// 几台电脑同时发请求时，同一个账号的 cookie 会被并发读写；用 -race 检查，并确认账号之间不串。
+func TestCodexWire_EdgeCookiesStaySeparateUnderConcurrency(t *testing.T) {
+	var mu sync.Mutex
+	seen := map[string]bool{}
+	svc := &OpenAIGatewayService{httpUpstream: codexWireUpstream(func(req *http.Request) *http.Response {
+		owner := req.Header.Get("X-Test-Account")
+		if cookie := req.Header.Get("Cookie"); cookie != "" {
+			mu.Lock()
+			seen[owner+" "+cookie] = true
+			mu.Unlock()
+		}
+		return &http.Response{StatusCode: http.StatusOK, Header: http.Header{"Set-Cookie": {"__cf_bm=" + owner + "; Path=/; Secure"}}, Body: http.NoBody}
+	})}
+	var group sync.WaitGroup
+	for i := range 64 {
+		group.Go(func() {
+			account := codexWireAccount(9001+int64(i%2), codexFingerprintDevice, nil)
+			request, err := http.NewRequest(http.MethodPost, chatgptCodexURL, nil)
+			if err != nil {
+				return
+			}
+			request.Header.Set("X-Test-Account", fmt.Sprint(account.ID))
+			for range 20 {
+				_, _ = svc.doOpenAIUpstream(request.Clone(context.Background()), "", account)
+			}
+		})
+	}
+	group.Wait()
+	require.Equal(t, map[string]bool{"9001 __cf_bm=9001": true, "9002 __cf_bm=9002": true}, seen)
 }

@@ -5,6 +5,7 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/Wei-Shaw/sub2api/internal/pkg/openai"
 	"github.com/gin-gonic/gin"
 	"github.com/tidwall/gjson"
 	"github.com/tidwall/sjson"
@@ -33,7 +34,7 @@ func usesCodexDirectHeaders(c *gin.Context, account *Account) bool {
 
 // applyCodexDirectHeaders 让请求头与官方客户端直连时一致（codex-rs core/src/client.rs、
 // core/src/responses_metadata.rs）：补回白名单滤掉的官方请求头，去掉官方不发的下划线会话头。
-// 编号与正文使用同一套账号换算，两处的引用仍然对得上；其余只转发客户端自己带来的，不合成。
+// 编号与正文使用同一套账号换算，两处的引用仍然对得上；其余只转发客户端自己带来的。
 // 旧版 compact 端点和 Messages 兼容桥接不是官方 /responses 请求，保持原样。
 func applyCodexDirectHeaders(c *gin.Context, account *Account, headers http.Header) {
 	if headers == nil || !usesCodexDirectHeaders(c, account) ||
@@ -52,9 +53,16 @@ func applyCodexDirectHeaders(c *gin.Context, account *Account, headers http.Head
 			headers.Set(name, value)
 		}
 	}
+	// 0.175 之前的官方客户端还不发省略字段的协商头。账号对外只有一个版本，缺了它们就和自报的版本对不上，因此补成
+	// 新版的取值；旧版解析回复时本来就不读这些字段。
+	olderClient := client.Get("x-codex-exclude") == "" && client.Get("x-codex-exclude-stream-fields") == "" &&
+		openai.IsCodexOfficialClientByHeaders(client.Get("User-Agent"), client.Get("originator"))
 	for _, exclusion := range codexDirectExclusions {
-		fields := strings.Split(client.Get(exclusion.header), ",")
-		fields = slices.DeleteFunc(fields, func(field string) bool {
+		requested := client.Get(exclusion.header)
+		if olderClient {
+			requested = strings.Join(exclusion.fields, ",")
+		}
+		fields := slices.DeleteFunc(strings.Split(requested, ","), func(field string) bool {
 			return !slices.Contains(exclusion.fields, strings.TrimSpace(field))
 		})
 		if len(fields) > 0 {
@@ -80,6 +88,7 @@ func applyCodexDirectImageHeaders(c *gin.Context, account *Account, headers http
 	if turnID == "" || activeCodexFingerprintMode(source) != codexFingerprintDevice {
 		return
 	}
+	headers.Set("Accept", codexDirectAccept)
 	headers.Set(codexImageTurnIDHeader, scopeCodexAccountIdentityValue(source, getAPIKeyIDFromContext(c), "turn", turnID))
 	for _, name := range [...]string{"session_id", "conversation_id", "x-codex-beta-features", openAICodexRoutingHintHeader} {
 		headers.Del(name)

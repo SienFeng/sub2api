@@ -105,6 +105,33 @@ func TestOpenAIGatewayPluginRoutingPreservesAPIKeyAndFailsClosedForOAuth(t *test
 	assert.Equal(t, 1, upstream.doCalls)
 }
 
+// 插件自己负责网络传输，它返回的压缩内容没有人解压：「仅设备」档的压缩协商头和 cookie 只能在确定不走插件后再加。
+func TestOpenAIGatewayPluginRequestsCarryNoTransportIdentity(t *testing.T) {
+	account := codexWireAccount(9001, codexFingerprintDevice, nil)
+	service := &OpenAIGatewayService{httpUpstream: &httpUpstreamRecorder{resp: &http.Response{
+		StatusCode: http.StatusOK, Header: http.Header{"Set-Cookie": {"__cf_bm=a1; Path=/; Secure"}}, Body: http.NoBody,
+	}}}
+	request := func() *http.Request {
+		req, err := http.NewRequest(http.MethodPost, chatgptCodexURL, nil)
+		require.NoError(t, err)
+		return req
+	}
+	_, err := service.doOpenAIUpstream(request(), "", account)
+	require.NoError(t, err)
+
+	service.pluginManager = &PluginManager{}
+	service.pluginManager.route.Store(&pluginRoute{pluginID: 1, rolloutPercent: 100, unavailable: "测试不可用"})
+	tester := &AccountTestService{httpUpstream: service.httpUpstream, pluginManager: service.pluginManager, openaiGatewayService: service}
+
+	viaGateway, viaTest := request(), request()
+	_, err = service.doOpenAIUpstream(viaGateway, "", account)
+	require.ErrorContains(t, err, "插件不可用")
+	_, err = tester.doOpenAIAccountTestUpstream(viaTest, "", account, false)
+	require.ErrorContains(t, err, "插件不可用")
+	require.Empty(t, viaGateway.Header)
+	require.Empty(t, viaTest.Header)
+}
+
 func TestStablePluginBucketIsDeterministicAndBounded(t *testing.T) {
 	for id := int64(1); id <= 1000; id++ {
 		first := stablePluginBucket(id)

@@ -308,6 +308,19 @@ func TestBuildUpstreamModelsRequestSupportsOpenAIOAuth(t *testing.T) {
 	require.NotEmpty(t, req.Header.Get("Version"))
 }
 
+// 「仅设备」档在后台同步模型时，声明的版本与取模型清单时相同。
+func TestBuildUpstreamModelsRequestDeviceModeUsesManifestClientVersion(t *testing.T) {
+	SetCodexCanonicalUserAgentResolver(func() string { return buildCodexCLIUserAgent("0.178.0-alpha.5") })
+	t.Cleanup(func() { SetCodexCanonicalUserAgentResolver(nil) })
+	svc := &AccountTestService{cfg: upstreamModelSyncTestConfig()}
+	for mode, want := range map[codexFingerprintMode]string{codexFingerprintDevice: "0.178.0", codexFingerprintOff: "0.178.0-alpha.5"} {
+		req, err := svc.buildUpstreamModelsRequest(context.Background(), codexWireAccount(9001, mode, nil))
+		require.NoError(t, err, mode)
+		require.Equal(t, want, req.URL.Query().Get("client_version"), mode)
+		require.Equal(t, "0.178.0-alpha.5", req.Header.Get("Version"), mode)
+	}
+}
+
 func TestFetchUpstreamSupportedModelsParsesOpenAIOAuthManifest(t *testing.T) {
 	upstream := &httpUpstreamRecorder{resp: &http.Response{
 		StatusCode: http.StatusOK,

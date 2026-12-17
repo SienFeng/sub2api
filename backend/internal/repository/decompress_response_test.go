@@ -4,10 +4,16 @@ import (
 	"bytes"
 	"compress/flate"
 	"compress/gzip"
+	"context"
+	"fmt"
 	"io"
 	"log/slog"
 	"net/http"
+	"net/http/httptest"
+	"strings"
+	"sync"
 	"testing"
+	"time"
 
 	"github.com/andybalholm/brotli"
 	"github.com/klauspost/compress/zstd"
@@ -60,6 +66,74 @@ func TestDecompressResponseBodyExistingEncodings(t *testing.T) {
 			require.Equal(t, int64(-1), resp.ContentLength)
 			require.NoError(t, resp.Body.Close())
 		})
+	}
+}
+
+// 请求显式协商 zstd 后，上游可能把事件流整段压缩。不管有没有启用 TLS 指纹，每个事件都必须到一个给一个：不能等流
+// 结束，也不能留下 Content-Encoding 让客户端再解一次。
+func TestHTTPUpstreamDeliversCompressedEventsAsTheyArrive(t *testing.T) {
+	const first, second = "data: {\"type\":\"response.created\"}\n\n", "data: {\"type\":\"response.completed\"}\n\n"
+	type flushWriter interface {
+		io.WriteCloser
+		Flush() error
+	}
+	deliver := func(t *testing.T, encoding string, newWriter func(io.Writer) (flushWriter, error), withTLS bool) {
+		release := make(chan struct{})
+		server := httptest.NewUnstartedServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			if !strings.Contains(r.Header.Get("Accept-Encoding"), encoding) {
+				http.Error(w, "unexpected Accept-Encoding", http.StatusBadRequest)
+				return
+			}
+			w.Header().Set("Content-Type", "text/event-stream")
+			w.Header().Set("Content-Encoding", encoding)
+			encoder, err := newWriter(w)
+			if err != nil {
+				return
+			}
+			_, _ = io.WriteString(encoder, first)
+			_ = encoder.Flush()
+			_ = http.NewResponseController(w).Flush()
+			<-release
+			_, _ = io.WriteString(encoder, second)
+			_ = encoder.Close()
+		}))
+		if withTLS {
+			server.StartTLS()
+		} else {
+			server.Start()
+		}
+		defer server.Close()
+		releaseOnce := sync.OnceFunc(func() { close(release) })
+		defer releaseOnce()
+
+		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+		defer cancel()
+		request, err := http.NewRequestWithContext(ctx, http.MethodPost, server.URL, nil)
+		require.NoError(t, err)
+		request.Header.Set("Accept-Encoding", "zstd,gzip")
+		_, do := lifecycleClient(t, server, withTLS)
+		response, err := do(request)
+		require.NoError(t, err)
+		defer func() { _ = response.Body.Close() }()
+		require.Equal(t, http.StatusOK, response.StatusCode)
+		require.Empty(t, response.Header.Get("Content-Encoding"))
+
+		got := make([]byte, len(first))
+		_, err = io.ReadFull(response.Body, got)
+		require.NoError(t, err, "第二个事件还没发出时就要能读到第一个")
+		require.Equal(t, first, string(got))
+		releaseOnce()
+		rest, err := io.ReadAll(response.Body)
+		require.NoError(t, err)
+		require.Equal(t, second, string(rest))
+	}
+	for encoding, newWriter := range map[string]func(io.Writer) (flushWriter, error){
+		"zstd": func(w io.Writer) (flushWriter, error) { return zstd.NewWriter(w) },
+		"gzip": func(w io.Writer) (flushWriter, error) { return gzip.NewWriter(w), nil },
+	} {
+		for _, withTLS := range []bool{false, true} {
+			t.Run(fmt.Sprintf("%s tls=%v", encoding, withTLS), func(t *testing.T) { deliver(t, encoding, newWriter, withTLS) })
+		}
 	}
 }
 

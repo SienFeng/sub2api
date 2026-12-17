@@ -1874,7 +1874,7 @@ func TestFetchCodexModelsManifestPassthrough(t *testing.T) {
 }
 
 // 官方客户端取模型清单时，Version 头与 User-Agent 是同一个版本（codex-rs model-provider-info/src/lib.rs）。
-// 客户端身份由网关统一，各台电脑自己的版本只留在决定清单内容的 client_version 参数里。
+// 客户端身份由网关统一，「仅设备」以外的档位只在决定清单内容的 client_version 参数里保留客户端自己的版本。
 func TestFetchCodexModelsManifestVersionHeaderFollowsUnifiedIdentity(t *testing.T) {
 	SetCodexCanonicalUserAgentResolver(func() string {
 		return "Codex Desktop/0.178.0-alpha.5 (Windows 10.0.19045; x86_64) unknown (Codex Desktop; 26.1212.21740)"
@@ -2027,6 +2027,94 @@ func TestFetchCodexModelsManifestAgentIdentityRedactsUpstreamErrors(t *testing.T
 	require.NotContains(t, err.Error(), privateKey)
 	require.NotContains(t, err.Error(), "AgentAssertion leaked")
 	require.Contains(t, err.Error(), "[redacted]")
+}
+
+// 「仅设备」档取模型清单时与官方客户端直连一致（codex-rs codex-api/src/endpoint/models.rs）：与对话走同一个出口，
+// 因此共用 cookie 和 HTTP/2；accept 是 reqwest 的默认值；刷新时也不带 If-None-Match，官方客户端从不发它。
+func TestFetchCodexModelsManifestDeviceModeMatchesOfficialRequest(t *testing.T) {
+	var got *http.Request
+	var gotProxy string
+	s := &OpenAIGatewayService{httpUpstream: &codexModelsHTTPUpstreamStub{do: func(req *http.Request, proxyURL string, _ int64, _ int) (*http.Response, error) {
+		got, gotProxy = req, proxyURL
+		return &http.Response{
+			StatusCode: http.StatusOK,
+			Header:     http.Header{"Etag": {`W/"abc"`}, "Set-Cookie": {"__cf_bm=m1; Path=/; Secure"}},
+			Body:       io.NopCloser(strings.NewReader(`{"models":[]}`)),
+		}, nil
+	}}}
+	account := codexWireAccount(9001, codexFingerprintDevice, nil)
+	proxyID := int64(7)
+	account.ProxyID, account.Proxy = &proxyID, &Proxy{ID: 7, Protocol: "http", Host: "proxy.example", Port: 8080}
+
+	manifest, err := s.FetchCodexModelsManifest(context.Background(), account, "0.178.0", "")
+	require.NoError(t, err)
+	require.Equal(t, `W/"abc"`, manifest.ETag)
+	require.Equal(t, "http://proxy.example:8080", gotProxy)
+	require.Equal(t, HTTPUpstreamProfileOpenAI, HTTPUpstreamProfileFromContext(got.Context()))
+	require.ElementsMatch(t, []string{
+		"authorization", "chatgpt-account-id", "originator", "user-agent", "version", "accept", "accept-encoding",
+	}, codexWireHeaderNames(got.Header))
+	require.Equal(t, "*/*", got.Header.Get("Accept"))
+	require.Equal(t, "zstd,gzip", got.Header.Get("Accept-Encoding"))
+
+	_, err = s.fetchOpenAIModelsUpstream(context.Background(), openAIModelsRequest{url: chatgptCodexModelsURL, headers: http.Header{}, proxyURL: gotProxy, credentialAccount: account}, `W/"abc"`)
+	require.NoError(t, err)
+	require.Empty(t, got.Header.Get("If-None-Match"))
+	require.Equal(t, "__cf_bm=m1", got.Header.Get("Cookie"))
+}
+
+// 各台电脑的 Codex 版本可能不同，「仅设备」档取清单时统一用账号的版本，形式与官方一致：不带预发布后缀
+// （codex-rs models-manager/src/lib.rs client_version_to_whole）。上游因此不再替旧版电脑过滤，由网关去掉它用不了的
+// 型号：客户端自己不检查 minimal_client_version，还会把排在最前的型号当默认值。
+func TestFetchCodexModelsManifestDeviceModeUsesAccountClientVersion(t *testing.T) {
+	SetCodexCanonicalUserAgentResolver(func() string {
+		return "Codex Desktop/0.178.0-alpha.5 (Windows 10.0.19045; x86_64) unknown (Codex Desktop; 26.1212.21740)"
+	})
+	t.Cleanup(func() { SetCodexCanonicalUserAgentResolver(nil) })
+	const full = `{"models":[{"slug":"new","minimal_client_version":"0.177.0"},{"slug":"array","minimal_client_version":[0, 170, 0]},` +
+		`{"slug":"old","minimal_client_version":"0.155.0"},{"slug":"any"}],"extra":"<kept>"}`
+	const forOld = `{"models":[{"slug":"old","minimal_client_version":"0.155.0"},{"slug":"any"}],"extra":"<kept>"}`
+	var versions []string
+	s := &OpenAIGatewayService{httpUpstream: &codexModelsHTTPUpstreamStub{do: func(req *http.Request, _ string, _ int64, _ int) (*http.Response, error) {
+		versions = append(versions, req.URL.Query().Get("client_version"))
+		return &http.Response{StatusCode: http.StatusOK, Header: http.Header{"Etag": {`W/"abc"`}}, Body: io.NopCloser(strings.NewReader(full))}, nil
+	}}}
+	for _, tt := range []struct{ clientVersion, want string }{
+		{"0.168.0", forOld}, {"0.178.0", full}, {"0.178.0-alpha.5", full}, {"0.179.0", full}, {"", full}, {"unknown", full}, {"0.168.0", forOld},
+	} {
+		manifest, err := s.FetchCodexModelsManifest(context.Background(), codexWireAccount(9001, codexFingerprintDevice, nil), tt.clientVersion, "")
+		require.NoError(t, err, tt.clientVersion)
+		require.Equal(t, tt.want, string(manifest.Body), tt.clientVersion)
+		require.Equal(t, `W/"abc"`, manifest.ETag, "ETag 要与上游在对话响应里报告的一致，否则客户端会反复重取清单")
+	}
+	require.Equal(t, []string{"0.178.0"}, versions, "所有电脑共用同一份清单")
+}
+
+// 其它档位取模型清单的方式不变。
+func TestFetchCodexModelsManifestOtherModesKeepExistingRequest(t *testing.T) {
+	var got *http.Request
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		got = r
+		_, _ = w.Write([]byte(`{"models":[]}`))
+	}))
+	defer server.Close()
+	original := chatgptCodexModelsURL
+	chatgptCodexModelsURL = server.URL
+	defer func() { chatgptCodexModelsURL = original }()
+
+	for _, mode := range []codexFingerprintMode{codexFingerprintOff, codexFingerprintSession, codexFingerprintFull} {
+		s := &OpenAIGatewayService{httpUpstream: &codexModelsHTTPUpstreamStub{do: func(*http.Request, string, int64, int) (*http.Response, error) {
+			return nil, errors.New("unexpected upstream path")
+		}}}
+		account := codexWireAccount(9001, mode, nil)
+		_, err := s.FetchCodexModelsManifest(context.Background(), account, "0.178.0", "")
+		require.NoError(t, err, mode)
+		require.Equal(t, "application/json", got.Header.Get("Accept"), mode)
+
+		_, err = s.fetchOpenAIModelsUpstream(context.Background(), openAIModelsRequest{url: server.URL, headers: http.Header{}, credentialAccount: account}, `W/"abc"`)
+		require.NoError(t, err, mode)
+		require.Equal(t, `W/"abc"`, got.Header.Get("If-None-Match"), mode)
+	}
 }
 
 func TestFetchCodexModelsManifestDefaultClientVersion(t *testing.T) {

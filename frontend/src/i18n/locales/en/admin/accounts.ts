@@ -773,7 +773,12 @@ export default {
           'Every Codex request this account sends to OpenAI uses this one ID, whichever computer it came from. It does not change on its own after saving. You can also enter the ID from ~/.codex/installation_id on your main computer.',
         codexDeviceIdBatchNote: 'When you add several accounts at once, the ID entered here is not used; each account generates its own.',
         codexDeviceIdInvalid: 'Enter a device ID like 5d2c1f0e-8a3b-4c6d-9e7f-102132435465, or leave it empty.',
-        codexDeviceIdShadowHint: 'When the parent account is set to Device only, this shadow account uses the parent\'s device ID regardless of the choice here.',
+        codexDeviceIdShadowHint: 'When the parent account is set to Device only, this shadow account uses the parent\'s device ID regardless of the choice here. The time zone always follows the parent account.',
+        codexTimezone: 'Time zone',
+        codexTimezoneNone: 'Not fixed (each computer uses its own)',
+        codexTimezoneSearch: 'City, e.g. Tokyo or New York',
+        codexTimezoneDesc:
+          'Whichever computer a request comes from, the time zone and date this account sends to OpenAI are converted to this one, and the model uses it for "today". Choose the place where the proxy exits. Times in command output are not changed.',
         codexImageTool: 'Codex image bridge policy',
         codexImageToolDesc:
           'Controls the hosted image_generation bridge and client-declared image tools on Codex /responses text requests. Hosted auto-injection applies only to non-Responses Lite requests. Account policy takes precedence over channel and global settings; standalone image-generation endpoints are unaffected.',

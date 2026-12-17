@@ -314,11 +314,16 @@ func (s *SettingService) GetOpenAICodexUserAgent(ctx context.Context) string {
 		value, err := s.settingRepo.GetValue(dbCtx, SettingKeyOpenAICodexUserAgent)
 		if err != nil && !errors.Is(err, ErrSettingNotFound) {
 			slog.Warn("failed to get openai codex user agent setting", "error", err)
+			// 沿用上一次读到的值：退回内置值会让所有请求的客户端身份在这几秒里突然变掉。
+			last := fallback
+			if cached, ok := s.openAICodexUACache.Load().(*cachedOpenAICodexUserAgent); ok && cached != nil {
+				last = cached.value
+			}
 			s.openAICodexUACache.Store(&cachedOpenAICodexUserAgent{
-				value:     fallback,
+				value:     last,
 				expiresAt: time.Now().Add(openAICodexUserAgentErrorTTL).UnixNano(),
 			})
-			return fallback, nil
+			return last, nil
 		}
 		// Preserve invalid header bytes for canonical identity validation.
 		ua := strings.Trim(value, " \t")
@@ -369,11 +374,16 @@ func (s *SettingService) GetOpenAICodexClientVersion(ctx context.Context) string
 		})
 		if err != nil {
 			slog.Warn("failed to get openai codex client version setting", "error", err)
+			// 沿用上一次读到的值，原因同 GetOpenAICodexUserAgent。
+			last := fallback
+			if cached, ok := s.openAICodexVersionCache.Load().(*cachedOpenAICodexClientVersion); ok && cached != nil {
+				last = cached.version
+			}
 			s.openAICodexVersionCache.Store(&cachedOpenAICodexClientVersion{
-				version:   fallback,
+				version:   last,
 				expiresAt: time.Now().Add(openAICodexClientVersionErrorTTL).UnixNano(),
 			})
-			return fallback, nil
+			return last, nil
 		}
 		version := NormalizeCodexClientVersion(values[SettingKeyOpenAICodexClientVersion])
 		if version == "" {
@@ -394,14 +404,16 @@ func (s *SettingService) GetOpenAICodexClientVersion(ctx context.Context) string
 	return fallback
 }
 
-// InvalidateOpenAICodexClientVersionCache 丢弃版本号缓存，下次读取回源。
+// InvalidateOpenAICodexClientVersionCache 让版本号缓存过期，下次读取回源；旧值保留，供回源失败时沿用。
 // 面板保存与自动同步写入后调用。
 func (s *SettingService) InvalidateOpenAICodexClientVersionCache() {
 	if s == nil {
 		return
 	}
 	s.openAICodexVersionSF.Forget(openAICodexClientVersionSFKey)
-	s.openAICodexVersionCache.Store((*cachedOpenAICodexClientVersion)(nil))
+	if cached, ok := s.openAICodexVersionCache.Load().(*cachedOpenAICodexClientVersion); ok && cached != nil {
+		s.openAICodexVersionCache.Store(&cachedOpenAICodexClientVersion{version: cached.version})
+	}
 }
 
 // NormalizeClaudeCodeClientVersion 校验并归一化 Claude Code 客户端版本号，非法值返回空串。

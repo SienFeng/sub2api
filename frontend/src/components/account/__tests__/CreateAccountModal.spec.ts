@@ -1020,6 +1020,61 @@ describe('CreateAccountModal OpenAI long-context billing', () => {
     })
   })
 
+  describe('Codex time zone', () => {
+    const emitSelect = (wrapper: ReturnType<typeof mountModal>, testId: string, value: string) =>
+      wrapper.getComponent(`[data-testid="${testId}"]`).vm.$emit('update:modelValue', value)
+
+    async function openAuthorizationStep(timezone: string) {
+      const wrapper = mountModal()
+      await selectButtonByText(wrapper, 'OpenAI')
+      expect(wrapper.find('[data-testid="codex-timezone"]').exists()).toBe(false)
+      emitSelect(wrapper, 'create-codex-fingerprint-mode-select', 'device')
+      await flushPromises()
+      emitSelect(wrapper, 'codex-timezone', timezone)
+      await wrapper.get('[data-tour="account-form-name"]').setValue('Codex import')
+      await wrapper.get('form#create-account-form').trigger('submit.prevent')
+      await flushPromises()
+      return wrapper
+    }
+
+    it('gives every added account the chosen time zone', async () => {
+      refreshOpenAITokenMock.mockResolvedValue({ access_token: 'at', refresh_token: 'rt' })
+      const wrapper = await openAuthorizationStep('America/New_York')
+      wrapper.getComponent(OAuthAuthorizationFlowStub).vm.$emit('validate-refresh-token', 'rt-one\nrt-two')
+      await flushPromises()
+
+      expect(createAccountMock.mock.calls.map(([payload]) => payload.extra.codex_timezone)).toEqual([
+        'America/New_York',
+        'America/New_York',
+      ])
+    })
+
+    it('sends nothing when no time zone is chosen', async () => {
+      const wrapper = await openAuthorizationStep('')
+      await wrapper.get('[data-testid="import-codex-session"]').trigger('click')
+      await flushPromises()
+      expect(importCodexSessionMock.mock.calls[0]?.[0]?.extra?.codex_fingerprint_mode).toBe('device')
+      expect(importCodexSessionMock.mock.calls[0]?.[0]?.extra).not.toHaveProperty('codex_timezone')
+    })
+
+    it('does not carry the time zone over to API key accounts', async () => {
+      const wrapper = mountModal()
+      await selectButtonByText(wrapper, 'OpenAI')
+      emitSelect(wrapper, 'create-codex-fingerprint-mode-select', 'device')
+      await flushPromises()
+      emitSelect(wrapper, 'codex-timezone', 'America/New_York')
+      await selectButtonByText(wrapper, 'API Key')
+      expect(wrapper.find('[data-testid="codex-timezone"]').exists()).toBe(false)
+      await wrapper.get('[data-tour="account-form-name"]').setValue('API key')
+      await wrapper.get('form#create-account-form input[type="password"]').setValue('test-api-key')
+      await wrapper.get('form#create-account-form').trigger('submit.prevent')
+      await flushPromises()
+
+      expect(createAccountMock).toHaveBeenCalledTimes(1)
+      expect(createAccountMock.mock.calls[0]?.[0]?.extra).not.toHaveProperty('codex_timezone')
+    })
+  })
+
   it('exposes Agent Identity in the OpenAI authorization methods', async () => {
     const wrapper = mountModal()
     await selectButtonByText(wrapper, 'OpenAI')

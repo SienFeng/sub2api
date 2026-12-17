@@ -312,6 +312,7 @@ func TestBuildSchedulerMetadataAccount_KeepsOpenAIWSFlags(t *testing.T) {
 			"codex_fingerprint_mode":                       "session",
 			"codex_fingerprint_seed":                       "11111111-1111-4111-8111-111111111111",
 			"openai_device_id":                             "22222222-2222-4222-8222-222222222222",
+			"codex_timezone":                               "Asia/Shanghai",
 			"mixed_scheduling":                             true,
 			"unused_large_field":                           "drop-me",
 		},
@@ -327,6 +328,7 @@ func TestBuildSchedulerMetadataAccount_KeepsOpenAIWSFlags(t *testing.T) {
 	require.Equal(t, "session", got.Extra["codex_fingerprint_mode"])
 	require.Equal(t, "11111111-1111-4111-8111-111111111111", got.Extra["codex_fingerprint_seed"])
 	require.Equal(t, "22222222-2222-4222-8222-222222222222", got.Extra["openai_device_id"])
+	require.Equal(t, "Asia/Shanghai", got.Extra["codex_timezone"])
 	require.Equal(t, true, got.Extra["mixed_scheduling"])
 	require.Nil(t, got.Extra["unused_large_field"])
 }

@@ -87,6 +87,44 @@ func TestOpenAIAccessStateCredentialFailureUsesTypedSafeResponse(t *testing.T) {
 	require.NotContains(t, recorder.Body.String(), "must-not-leak")
 }
 
+// 压缩过的对话只有压缩它的账号读得了。组里其它账号都试过仍读不了时，客户端要看到真实原因，而不是笼统的
+// 「上游暂时不可用」：后者会让 Codex 反复重连。
+func TestOpenAIEncryptedContentFailoverExhaustionKeepsUpstreamReason(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	const message = "The encrypted content for item cmp_1 could not be verified."
+	failoverErr := &service.UpstreamFailoverError{
+		StatusCode:       http.StatusBadRequest,
+		Stage:            service.GatewayFailureStageRequestCompatibility,
+		Scope:            service.GatewayFailureScopeRequest,
+		Reason:           service.OpenAIEncryptedContentUnreadableReason,
+		ResponseBody:     []byte(`{"error":{"type":"invalid_request_error","code":"invalid_encrypted_content","message":"` + message + `"}}`),
+		ClientStatusCode: http.StatusBadRequest,
+		ClientMessage:    message,
+	}
+	exhaust := func(rules *service.ErrorPassthroughService, streamStarted bool) *httptest.ResponseRecorder {
+		recorder := httptest.NewRecorder()
+		c, _ := gin.CreateTestContext(recorder)
+		c.Request = httptest.NewRequest(http.MethodPost, "/v1/responses", nil)
+		(&OpenAIGatewayHandler{errorPassthroughService: rules}).handleFailoverExhausted(c, failoverErr, streamStarted)
+		return recorder
+	}
+
+	recorder := exhaust(nil, false)
+	require.Equal(t, http.StatusBadRequest, recorder.Code)
+	require.JSONEq(t, string(failoverErr.ResponseBody), recorder.Body.String())
+
+	recorder = exhaust(nil, true)
+	body := recorder.Body.String()
+	require.Contains(t, body, "event: response.failed")
+	require.Contains(t, body, `"code":"invalid_encrypted_content"`)
+	require.Contains(t, body, message)
+
+	// 管理员为这个错误配置了透传规则时，以规则为准。
+	recorder = exhaust(newFailedFrameCodeRule(service.OpenAIEncryptedContentErrorCode), false)
+	require.Equal(t, http.StatusTeapot, recorder.Code)
+	require.Contains(t, recorder.Body.String(), message)
+}
+
 func TestOpenAICapacityFailoverExhaustionPreservesMessageAsServerError(t *testing.T) {
 	gin.SetMode(gin.TestMode)
 	message := "Our servers are currently overloaded. Please try again later."

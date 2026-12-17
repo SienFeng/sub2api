@@ -204,6 +204,22 @@ func (s *OpenAIGatewayService) appendOpenAICompactFallbackRetryOps(
 	message string,
 	passthrough bool,
 ) {
+	s.appendOpenAIRecoveredUpstreamErrorOps(c, account, resp, payload, message, passthrough, "retry", "compact_model_fallback")
+}
+
+// appendOpenAIRecoveredUpstreamErrorOps records an upstream failure that is about
+// to be retried, on the same account or on the next one, so it stays visible in
+// operations even when the retry succeeds.
+func (s *OpenAIGatewayService) appendOpenAIRecoveredUpstreamErrorOps(
+	c *gin.Context,
+	account *Account,
+	resp *http.Response,
+	payload []byte,
+	message string,
+	passthrough bool,
+	kind string,
+	reason string,
+) {
 	if account == nil {
 		return
 	}
@@ -230,8 +246,8 @@ func (s *OpenAIGatewayService) appendOpenAICompactFallbackRetryOps(
 		UpstreamStatusCode:   statusCode,
 		UpstreamRequestID:    requestID,
 		Passthrough:          passthrough,
-		Kind:                 "retry",
-		Reason:               "compact_model_fallback",
+		Kind:                 kind,
+		Reason:               reason,
 		Message:              sanitizeUpstreamErrorMessage(strings.TrimSpace(message)),
 		Detail:               detail,
 		UpstreamResponseBody: detail,

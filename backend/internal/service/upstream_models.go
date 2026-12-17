@@ -1271,11 +1271,11 @@ func (s *AccountTestService) buildOpenAIOAuthUpstreamModelsRequest(ctx context.C
 		)
 	}
 
-	modelsURL, err := buildCodexModelsManifestURL(
-		chatgptCodexModelsURL,
-		false,
-		CodexCanonicalClientVersion(),
-	)
+	clientVersion := CodexCanonicalClientVersion()
+	if usesCodexDirectTransport(credentialAccount) {
+		clientVersion = codexDirectModelsClientVersion()
+	}
+	modelsURL, err := buildCodexModelsManifestURL(chatgptCodexModelsURL, false, clientVersion)
 	if err != nil {
 		return nil, newUpstreamModelSyncConfigError("Invalid OpenAI Codex model list URL", err)
 	}

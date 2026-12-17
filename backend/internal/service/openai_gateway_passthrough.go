@@ -10,6 +10,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"maps"
 	"net/http"
 	"net/url"
 	"regexp"
@@ -355,6 +356,7 @@ func (s *OpenAIGatewayService) forwardOpenAIPassthrough(
 		c.Set("openai_passthrough", true)
 	}
 
+	encryptedRetry, body := s.beginOpenAIEncryptedContentRetry(c, account, body)
 	agentTaskRecoveryTried := false
 	compactModelFallbackRetried := false
 	rejectedFieldRetryState := openAIResponsesRejectedFieldRetryStateForRequest(c, body)
@@ -370,6 +372,9 @@ func (s *OpenAIGatewayService) forwardOpenAIPassthrough(
 			actualModel = reqModel
 		}
 		SetOpsUpstreamModel(c, actualModel)
+		if encryptedRetry != nil {
+			encryptedRetry.sent = body
+		}
 		upstreamCtx, releaseUpstreamCtx := detachUpstreamContext(ctx)
 		syncOpenAIResponsesInstructionsEcho(c, body)
 		upstreamReq, buildErr := s.buildUpstreamRequestOpenAIPassthrough(upstreamCtx, c, account, body, token)
@@ -408,6 +413,18 @@ func (s *OpenAIGatewayService) forwardOpenAIPassthrough(
 				continue
 			}
 			upstreamMsg := sanitizeUpstreamErrorMessage(strings.TrimSpace(extractUpstreamErrorMessage(probeBody)))
+			if resp.StatusCode == http.StatusBadRequest {
+				recovery := s.recoverEncryptedContentRejection(c, account, resp, probeBody, upstreamMsg)
+				var encryptedSignal *openAIEncryptedContentRetrySignal
+				if errors.As(recovery, &encryptedSignal) {
+					body = encryptedSignal.body
+					rejectedFieldRetryState.remember(body)
+					continue
+				}
+				if recovery != nil {
+					return nil, recovery
+				}
+			}
 			if retryBody, fallbackModel, retry := s.prepareOpenAICompactFallbackRetry(
 				c, account, requestedModel, body, resp.StatusCode, upstreamMsg, probeBody, compactModelFallbackRetried,
 			); retry {
@@ -448,8 +465,22 @@ func (s *OpenAIGatewayService) forwardOpenAIPassthrough(
 		s.noteOpenAICodexTurnStateProvenance(c, account, extractOpenAICodexTurnState(resp.Header))
 
 		if reqStream {
+			headersBeforeAttempt := c.Writer.Header().Clone()
 			result, handleErr := s.handleStreamingResponsePassthrough(ctx, resp, c, account, startTime, reqModel, actualModel)
 			if handleErr != nil {
+				var encryptedSignal *openAIEncryptedContentRetrySignal
+				retryWithoutEncrypted := errors.As(handleErr, &encryptedSignal)
+				if retryWithoutEncrypted || isOpenAIEncryptedContentUnreadableError(handleErr) {
+					// 被拒收的这次已经写过响应头；还原后再重发或换号，否则客户端会收到重复的响应头。
+					clear(c.Writer.Header())
+					maps.Copy(c.Writer.Header(), headersBeforeAttempt)
+				}
+				if retryWithoutEncrypted {
+					_ = resp.Body.Close()
+					body = encryptedSignal.body
+					rejectedFieldRetryState.remember(body)
+					continue
+				}
 				if retryBody, fallbackModel, retry := s.applyOpenAIPassthroughCompactFallbackFromSignal(
 					c, account, requestedModel, body, handleErr, compactModelFallbackRetried, resp,
 				); retry {
@@ -504,6 +535,7 @@ func (s *OpenAIGatewayService) forwardOpenAIPassthrough(
 		break
 	}
 	defer func() { _ = resp.Body.Close() }()
+	s.confirmOpenAIEncryptedContentRetry(encryptedRetry)
 	serviceTier := extractOpenAIServiceTierFromBody(body)
 	s.bindHTTPResponseAccount(ctx, c, account, responseID)
 
@@ -2465,6 +2497,11 @@ func (s *OpenAIGatewayService) handleStreamingResponsePassthrough(
 					if compactErr := newOpenAICompactFallbackSignal(c, dataBytes, failedMessage); compactErr != nil {
 						return resultWithUsage(), compactErr
 					}
+					if eventType == "response.failed" {
+						if recovery := s.recoverEncryptedContentRejection(c, account, resp, dataBytes, failedMessage); recovery != nil {
+							return resultWithUsage(), recovery
+						}
+					}
 				}
 				if outputStarted && !cyberHit {
 					if codexFailureTerminal && eventType == "error" {
@@ -2603,6 +2640,12 @@ func (s *OpenAIGatewayService) handleStreamingResponsePassthrough(
 		// 必须继续读取，不适用提前结束。
 		if (sawDone || sawTerminalEvent) && line == "" && (!codexFailureTerminal || !sawBareError) {
 			break
+		}
+	}
+	// 上游可能只发裸 error 就结束，没有随后的 response.failed。
+	if sawBareError && !sawResponseFailed && !openAIStreamClientOutputStarted(c, clientOutputStarted) {
+		if recovery := s.recoverEncryptedContentRejection(c, account, resp, bareErrorPayload, failedMessage); recovery != nil {
+			return resultWithUsage(), recovery
 		}
 	}
 	ensureResponseFailedTerminal()

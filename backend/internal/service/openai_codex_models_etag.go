@@ -6,6 +6,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/Wei-Shaw/sub2api/internal/pkg/openai"
 	"github.com/tidwall/gjson"
 	"github.com/tidwall/sjson"
 )
@@ -38,9 +39,14 @@ const (
 	codexModelsETagRegistryTTL = 10 * time.Minute
 )
 
+// The manifest hides models the client's version cannot run, so the served ETag
+// also depends on that version: without it, computers on different Codex
+// versions would overwrite each other's mapping and download the catalog again
+// on every turn.
 type codexModelsETagKey struct {
-	groupID  int64
-	upstream string
+	groupID       int64
+	clientVersion string
+	upstream      string
 }
 
 type codexModelsETagEntry struct {
@@ -48,8 +54,8 @@ type codexModelsETagEntry struct {
 	recordedAt time.Time
 }
 
-// codexModelsETagRegistry maps (group, upstream catalog ETag) to the ETag of the
-// manifest the gateway served for that group. It is bounded and entries expire,
+// codexModelsETagRegistry maps (group, client version, upstream catalog ETag) to
+// the ETag of the manifest the gateway served. It is bounded and entries expire,
 // so a stale mapping can only ever cause a fallback to the client's cache TTL.
 type codexModelsETagRegistry struct {
 	mu         sync.Mutex
@@ -81,7 +87,7 @@ func normalizeCodexModelsETag(etag string) string {
 	return etag
 }
 
-func (r *codexModelsETagRegistry) record(groupID int64, upstreamETags []string, served string, now time.Time) {
+func (r *codexModelsETagRegistry) record(groupID int64, clientVersion string, upstreamETags []string, served string, now time.Time) {
 	served = strings.TrimSpace(served)
 	if r == nil || groupID <= 0 || served == "" {
 		return
@@ -93,7 +99,7 @@ func (r *codexModelsETagRegistry) record(groupID int64, upstreamETags []string, 
 		if upstream == "" {
 			continue
 		}
-		r.entries[codexModelsETagKey{groupID: groupID, upstream: upstream}] = codexModelsETagEntry{served: served, recordedAt: now}
+		r.entries[codexModelsETagKey{groupID: groupID, clientVersion: clientVersion, upstream: upstream}] = codexModelsETagEntry{served: served, recordedAt: now}
 	}
 	r.evictLocked(now)
 }
@@ -112,14 +118,14 @@ func (r *codexModelsETagRegistry) clearGroup(groupID int64) {
 	}
 }
 
-func (r *codexModelsETagRegistry) lookup(groupID int64, upstream string, now time.Time) (string, bool) {
+func (r *codexModelsETagRegistry) lookup(groupID int64, clientVersion, upstream string, now time.Time) (string, bool) {
 	upstream = normalizeCodexModelsETag(upstream)
 	if r == nil || groupID <= 0 || upstream == "" {
 		return "", false
 	}
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	key := codexModelsETagKey{groupID: groupID, upstream: upstream}
+	key := codexModelsETagKey{groupID: groupID, clientVersion: clientVersion, upstream: upstream}
 	entry, ok := r.entries[key]
 	if !ok {
 		return "", false
@@ -178,7 +184,7 @@ func (r *OpenAIModelsResponse) upstreamCatalogETags() []string {
 // configuration alone) invalidates the group's earlier mappings: they describe
 // a catalog the group no longer serves, so later metadata events lose the
 // header instead of reporting a stale ETag.
-func (s *OpenAIGatewayService) RecordCodexModelsManifestETag(groupID int64, manifest *OpenAIModelsResponse) {
+func (s *OpenAIGatewayService) RecordCodexModelsManifestETag(groupID int64, userAgent string, manifest *OpenAIModelsResponse) {
 	if manifest == nil {
 		return
 	}
@@ -187,18 +193,18 @@ func (s *OpenAIGatewayService) RecordCodexModelsManifestETag(groupID int64, mani
 		codexModelsETags.clearGroup(groupID)
 		return
 	}
-	codexModelsETags.record(groupID, upstreamETags, manifest.ETag, time.Now())
+	codexModelsETags.record(groupID, openai.CodexUserAgentVersion(userAgent), upstreamETags, manifest.ETag, time.Now())
 }
 
 // rewriteCodexResponseMetadataModelsETag translates the x-models-etag header of
 // a codex.response.metadata event into the ETag the gateway served for the
 // group, or removes it when no mapping is known. Other messages are returned
 // unchanged.
-func rewriteCodexResponseMetadataModelsETag(groupID int64, message []byte) []byte {
-	return rewriteCodexResponseMetadataModelsETagWith(codexModelsETags, groupID, message, time.Now())
+func rewriteCodexResponseMetadataModelsETag(groupID int64, userAgent string, message []byte) []byte {
+	return rewriteCodexResponseMetadataModelsETagWith(codexModelsETags, groupID, openai.CodexUserAgentVersion(userAgent), message, time.Now())
 }
 
-func rewriteCodexResponseMetadataModelsETagWith(registry *codexModelsETagRegistry, groupID int64, message []byte, now time.Time) []byte {
+func rewriteCodexResponseMetadataModelsETagWith(registry *codexModelsETagRegistry, groupID int64, clientVersion string, message []byte, now time.Time) []byte {
 	if len(message) == 0 || !bytes.Contains(message, []byte(codexResponseMetadataEventType)) {
 		return message
 	}
@@ -226,7 +232,7 @@ func rewriteCodexResponseMetadataModelsETagWith(registry *codexModelsETagRegistr
 	if upstream.IsArray() {
 		upstreamValue = upstream.Get("0").String()
 	}
-	if served, ok := registry.lookup(groupID, upstreamValue, now); ok {
+	if served, ok := registry.lookup(groupID, clientVersion, upstreamValue, now); ok {
 		if upstream.Type == gjson.String && upstreamValue == served {
 			return message
 		}

@@ -2771,6 +2771,7 @@
         <p v-else-if="isSparkShadow" class="input-hint mt-3">
           {{ t('admin.accounts.openai.codexDeviceIdShadowHint') }}
         </p>
+        <CodexTimezoneField v-if="usesCodexDeviceId" v-model="codexTimezone" class="mt-4" />
       </div>
 
       <!-- OpenAI 订阅档位手动覆盖（Plus/Pro/Free），仅 OAuth 非影子账号 -->
@@ -3559,6 +3560,7 @@ import ConfirmDialog from '@/components/common/ConfirmDialog.vue'
 import Select from '@/components/common/Select.vue'
 import HelpTooltip from '@/components/common/HelpTooltip.vue'
 import CodexDeviceIdField from '@/components/account/CodexDeviceIdField.vue'
+import CodexTimezoneField from '@/components/account/CodexTimezoneField.vue'
 import { isCodexDeviceIdAccepted } from '@/components/account/codexDeviceId'
 import UpstreamRequestIdHeaderField from '@/components/account/UpstreamRequestIdHeaderField.vue'
 import UpstreamGroupSyncButton from '@/components/account/UpstreamGroupSyncButton.vue'
@@ -4382,6 +4384,8 @@ type CodexFingerprintMode = 'off' | 'device' | 'session' | 'full'
 const codexFingerprintMode = ref<CodexFingerprintMode>('off')
 // 账号固定使用的设备编号；清空表示改回自动生成的编号。
 const codexDeviceId = ref('')
+// 账号固定使用的时区；留空表示照各台电脑自己的时区发送。与设备编号同时显示。
+const codexTimezone = ref('')
 type CodexImageToolMode = 'inherit' | 'enabled' | 'disabled' | 'block'
 const codexImageToolMode = ref<CodexImageToolMode>('inherit')
 type AnthropicAPIKeyAuthScheme = 'x_api_key' | 'authorization_bearer'
@@ -4908,6 +4912,7 @@ const syncFormFromAccount = (newAccount: Account | null) => {
   codexRequestCompressionEnabled.value = false
   codexFingerprintMode.value = 'off'
   codexDeviceId.value = ''
+  codexTimezone.value = ''
   codexImageToolMode.value = 'inherit'
   anthropicPassthroughEnabled.value = false
   anthropicAPIKeyAuthScheme.value = 'x_api_key'
@@ -4968,6 +4973,7 @@ const syncFormFromAccount = (newAccount: Account | null) => {
         ? fpMode as CodexFingerprintMode
         : 'off')
       codexDeviceId.value = newAccount.codex_installation_id ?? ''
+      codexTimezone.value = typeof extra?.codex_timezone === 'string' ? extra.codex_timezone : ''
     }
     const credentials = newAccount.credentials as Record<string, unknown> | undefined
     const compactMappings = credentials?.compact_model_mapping as Record<string, string> | undefined
@@ -6685,6 +6691,13 @@ const handleSubmit = async () => {
             newExtra.openai_device_id = deviceId
           } else {
             delete newExtra.openai_device_id
+          }
+        }
+        if (usesCodexDeviceId.value) {
+          if (codexTimezone.value) {
+            newExtra.codex_timezone = codexTimezone.value
+          } else {
+            delete newExtra.codex_timezone
           }
         }
       }

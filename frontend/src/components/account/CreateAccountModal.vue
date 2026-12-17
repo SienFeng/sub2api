@@ -3786,6 +3786,7 @@
           </div>
         </div>
         <CodexDeviceIdField v-if="usesCodexDeviceId" v-model="codexDeviceId" creating class="mt-4" />
+        <CodexTimezoneField v-if="usesCodexDeviceId" v-model="codexTimezone" class="mt-4" />
       </div>
 
       <!-- OpenAI Compact 能力配置 -->
@@ -4396,6 +4397,7 @@ import ConfirmDialog from '@/components/common/ConfirmDialog.vue'
 import Select from '@/components/common/Select.vue'
 import HelpTooltip from '@/components/common/HelpTooltip.vue'
 import CodexDeviceIdField from '@/components/account/CodexDeviceIdField.vue'
+import CodexTimezoneField from '@/components/account/CodexTimezoneField.vue'
 import { isCodexDeviceIdAccepted } from '@/components/account/codexDeviceId'
 import UpstreamRequestIdHeaderField from '@/components/account/UpstreamRequestIdHeaderField.vue'
 import UpstreamGroupSyncButton from '@/components/account/UpstreamGroupSyncButton.vue'
@@ -5055,6 +5057,8 @@ type CodexFingerprintMode = 'off' | 'device' | 'session' | 'full'
 const codexFingerprintMode = ref<CodexFingerprintMode>('off')
 // 账号固定使用的设备编号；留空由后端自动生成。
 const codexDeviceId = ref('')
+// 账号固定使用的时区；留空表示照各台电脑自己的时区发送。与设备编号同时显示。
+const codexTimezone = ref('')
 const usesCodexDeviceId = computed(
   () =>
     form.platform === 'openai' &&
@@ -6047,6 +6051,7 @@ const resetForm = () => {
   codexRequestCompressionEnabled.value = false
   codexFingerprintMode.value = 'off'
   codexDeviceId.value = ''
+  codexTimezone.value = ''
   anthropicPassthroughEnabled.value = false
   anthropicAPIKeyAuthScheme.value = 'x_api_key'
   webSearchEmulationMode.value = 'default'
@@ -6173,6 +6178,9 @@ const buildOpenAIExtra = (base?: Record<string, unknown>): Record<string, unknow
   const deviceId = codexDeviceId.value.trim()
   if (usesCodexDeviceId.value && deviceId) {
     extra.openai_device_id = deviceId
+  }
+  if (usesCodexDeviceId.value && codexTimezone.value) {
+    extra.codex_timezone = codexTimezone.value
   }
   if (openAICompactMode.value !== 'auto') {
     extra.openai_compact_mode = openAICompactMode.value

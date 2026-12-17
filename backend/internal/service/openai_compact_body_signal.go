@@ -242,6 +242,9 @@ func hasOpenAICodexBetaFeaturesHeader(h http.Header) bool {
 //     Codex 形态，消除"仅压缩回合才带该头"这种真实 Codex 不会产生的模式；
 //   - 客户端已声明该头：原样保留。非空但不含 v2 表示用户显式关闭了该特性，
 //     网关不得替其改写能力声明；
+//   - 例外是「仅设备」档的官方客户端：一律用默认安装的取值。官方 0.178.0 始终声明
+//     v2，不能关闭；其余列的是每台电脑在 /experimental 里各自打开、只影响本机的开关
+//     （防止睡眠、系统代理等），照转会让同一账号下的几台电脑对不上；
 //   - 非 OAuth 上游（API Key/第三方兼容网关）：不做会话级注入，只保留压缩回合
 //     的那一条，避免向非 Codex 后端撒 Codex 专属头。
 //
@@ -250,6 +253,10 @@ func hasOpenAICodexBetaFeaturesHeader(h http.Header) bool {
 // 已被上游下线（404），不存在可回退的正确行为。
 func applyOpenAICodexBetaFeatures(c *gin.Context, account *Account, h http.Header) {
 	if h == nil {
+		return
+	}
+	if usesCodexDirectHeaders(c, account) {
+		h.Set("x-codex-beta-features", openAIRemoteCompactionV2Feature)
 		return
 	}
 	if isOpenAINativeCompactionV2(c) {

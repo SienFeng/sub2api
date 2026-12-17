@@ -2181,6 +2181,73 @@ describe('EditAccountModal Codex 设备编号', () => {
   })
 })
 
+describe('EditAccountModal Codex 时区', () => {
+  const buildCodexAccount = (extra: Record<string, unknown>) =>
+    ({ ...buildOpenAIOAuthParentAccount(), extra: { codex_fingerprint_mode: 'device', ...extra } }) as any
+
+  async function submit(wrapper: ReturnType<typeof mountModal>) {
+    await wrapper.get('form#edit-account-form').trigger('submit.prevent')
+    await flushPromises()
+    return updateAccountMock.mock.calls.at(-1)?.[1]?.extra
+  }
+
+  const choose = (wrapper: ReturnType<typeof mountModal>, value: string) =>
+    wrapper.getComponent('[data-testid="codex-timezone"]').vm.$emit('update:modelValue', value)
+
+  const shown = (wrapper: ReturnType<typeof mountModal>) =>
+    wrapper.getComponent<typeof SelectStub>('[data-testid="codex-timezone"]').props('modelValue')
+
+  beforeEach(() => {
+    updateAccountMock.mockReset()
+    updateAccountMock.mockResolvedValue(buildCodexAccount({}))
+    checkMixedChannelRiskMock.mockReset()
+    checkMixedChannelRiskMock.mockResolvedValue({ has_risk: false })
+  })
+
+  it('显示已保存的时区，不改动时原样保留', async () => {
+    const wrapper = mountModal(buildCodexAccount({ codex_timezone: 'Europe/Berlin' }))
+    expect(shown(wrapper)).toBe('Europe/Berlin')
+    expect((await submit(wrapper))?.codex_timezone).toBe('Europe/Berlin')
+  })
+
+  it('保存新选的时区，选“不固定”则删除', async () => {
+    const wrapper = mountModal(buildCodexAccount({}))
+    expect(shown(wrapper)).toBe('')
+    choose(wrapper, 'America/New_York')
+    expect((await submit(wrapper))?.codex_timezone).toBe('America/New_York')
+
+    const cleared = mountModal(buildCodexAccount({ codex_timezone: 'Europe/Berlin' }))
+    choose(cleared, '')
+    expect(await submit(cleared)).not.toHaveProperty('codex_timezone')
+  })
+
+  it('关闭收敛时隐藏，已保存的时区原样保留', async () => {
+    const wrapper = mountModal(buildCodexAccount({ codex_fingerprint_mode: 'off', codex_timezone: 'Europe/Berlin' }))
+    expect(wrapper.find('[data-testid="codex-timezone"]').exists()).toBe(false)
+    expect((await submit(wrapper))?.codex_timezone).toBe('Europe/Berlin')
+
+    // 选了新时区又关掉收敛：看不见的选择不写入
+    const switched = mountModal(buildCodexAccount({ codex_timezone: 'Europe/Berlin' }))
+    choose(switched, 'America/New_York')
+    switched.getComponent('[data-testid="edit-codex-fingerprint-mode-select"]').vm.$emit('update:modelValue', 'off')
+    await flushPromises()
+    expect(switched.find('[data-testid="codex-timezone"]').exists()).toBe(false)
+    expect((await submit(switched))?.codex_timezone).toBe('Europe/Berlin')
+  })
+
+  it('Spark 影子账号跟随母账号，不提供单独选择', () => {
+    const wrapper = mountModal({ ...buildOpenAISparkShadowAccount(), extra: { codex_fingerprint_mode: 'device' } })
+    expect(wrapper.find('[data-testid="codex-timezone"]').exists()).toBe(false)
+  })
+
+  it('切换到另一个账号时显示那个账号的时区', async () => {
+    const wrapper = mountModal(buildCodexAccount({ codex_timezone: 'Europe/Berlin' }))
+    await wrapper.setProps({ account: { ...buildCodexAccount({}), id: 8 } })
+    await flushPromises()
+    expect(shown(wrapper)).toBe('')
+  })
+})
+
 describe('EditAccountModal OpenAI 自动使用重置卡', () => {
   beforeEach(() => {
     authIsSimpleMode.value = true

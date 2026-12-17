@@ -14,6 +14,7 @@ import (
 	"regexp"
 	"slices"
 	"sort"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -23,6 +24,8 @@ import (
 	"github.com/Wei-Shaw/sub2api/internal/pkg/httpclient"
 	"github.com/Wei-Shaw/sub2api/internal/pkg/openai"
 	"github.com/Wei-Shaw/sub2api/internal/pkg/xai"
+	"github.com/tidwall/gjson"
+	"github.com/tidwall/sjson"
 	"golang.org/x/net/http2"
 	"golang.org/x/sync/singleflight"
 )
@@ -1839,6 +1842,10 @@ func (s *OpenAIGatewayService) FetchCodexModelsManifest(ctx context.Context, acc
 	if clientVersion == "" {
 		clientVersion = CodexCanonicalClientVersion()
 	}
+	requestedVersion := clientVersion
+	if usesCodexDirectTransport(credAccount) {
+		clientVersion = codexDirectModelsClientVersion()
+	}
 
 	requestEndpoint := chatgptCodexModelsURL
 	authToken := ""
@@ -1893,6 +1900,9 @@ func (s *OpenAIGatewayService) FetchCodexModelsManifest(ctx context.Context, acc
 		setOpenAIChatGPTAccountHeaders(headers, credAccount)
 	}
 	headers.Set("Accept", "application/json")
+	if usesCodexDirectTransport(credAccount) {
+		headers.Set("Accept", codexDirectAccept)
+	}
 	overrideUA := ""
 	if !useAPIKeyUpstream {
 		overrideUA = credAccount.GetOpenAIUserAgent()
@@ -1903,8 +1913,8 @@ func (s *OpenAIGatewayService) FetchCodexModelsManifest(ctx context.Context, acc
 	// ChatGPT 账号的 Version 头与 User-Agent 同源，与真实 Codex 一致，不随客户端自报版本变化；
 	// 规范版本不低于上游门槛，不会触发 404（issue #3901）。自定义 API Key 上游优先与
 	// client_version 查询参数同源：客户端自报版本合法且不低于门槛时原样使用。
-	// client_version 查询参数本身始终按客户端原值透传（内容协商语义，契约见
-	// TestFetchCodexModelsManifestPassthrough）。
+	// client_version 查询参数决定清单内容：「仅设备」档与请求头一样用账号的版本，其它档位按客户端
+	// 原值透传（契约见 TestFetchCodexModelsManifestPassthrough）。
 	headerVersion := identity.version
 	if useAPIKeyUpstream {
 		if version := NormalizeCodexClientVersion(clientVersion); version != "" && CompareVersions(version, codexUpstreamMinVersion) >= 0 {
@@ -1957,7 +1967,44 @@ func (s *OpenAIGatewayService) FetchCodexModelsManifest(ctx context.Context, acc
 		setOpenAIChatGPTAccountHeaders(request.headers, credAccount)
 		return s.fetchCodexModelsManifestUpstream(fetchCtx, request, ifNoneMatch)
 	}
-	return s.fetchCachedOpenAIModels(ctx, request, oauthFetch, ifNoneMatch)
+	manifest, err := s.fetchCachedOpenAIModels(ctx, request, oauthFetch, ifNoneMatch)
+	if err != nil || !usesCodexDirectTransport(credAccount) {
+		return manifest, err
+	}
+	return manifest, hideCodexModelsAboveClientVersion(manifest, requestedVersion)
+}
+
+// codexDirectModelsClientVersion 返回「仅设备」档取模型清单时声明的版本。官方客户端在这个参数里只发不带预发布
+// 后缀的版本号（codex-rs models-manager/src/lib.rs client_version_to_whole）。
+func codexDirectModelsClientVersion() string {
+	version, _, _ := strings.Cut(CodexCanonicalClientVersion(), "-")
+	return version
+}
+
+// codexMinimalVersionText 把 minimal_client_version 的两种写法 "0.99.0"、[0, 99, 0] 都变成 0.99.0，官方仓库里两种都有。
+var codexMinimalVersionText = strings.NewReplacer(`"`, "", "[", "", "]", "", " ", "", ",", ".")
+
+// hideCodexModelsAboveClientVersion 去掉清单里客户端版本不够用的型号。清单统一按账号的版本去取，上游不会再替旧版
+// 客户端过滤；而客户端自己不检查 minimal_client_version，还会把排在最前的型号当默认值。
+// ETag 保持上游的原值，否则会与上游在对话响应里报告的对不上，客户端就会反复重取清单。
+func hideCodexModelsAboveClientVersion(manifest *OpenAIModelsResponse, clientVersion string) error {
+	clientVersion = NormalizeCodexClientVersion(clientVersion)
+	if manifest == nil || clientVersion == "" {
+		return nil
+	}
+	models := gjson.GetBytes(manifest.Body, "models").Array()
+	for i := len(models) - 1; i >= 0; i-- {
+		required := codexMinimalVersionText.Replace(models[i].Get("minimal_client_version").Raw)
+		if CompareVersions(clientVersion, required) >= 0 {
+			continue
+		}
+		body, err := sjson.DeleteBytes(manifest.Body, "models."+strconv.Itoa(i))
+		if err != nil {
+			return infraerrors.Newf(http.StatusInternalServerError, "OPENAI_CODEX_MODELS_FILTER_FAILED", "filter codex models by client version: %v", err)
+		}
+		manifest.Body = body
+	}
+	return nil
 }
 
 func isAgentIdentityTaskInvalidCodexModelsError(err error) bool {
@@ -2067,12 +2114,18 @@ func (s *OpenAIGatewayService) fetchOpenAIModelsUpstream(ctx context.Context, re
 		return nil, infraerrors.Newf(http.StatusInternalServerError, "OPENAI_CODEX_MODELS_REQUEST_FAILED", "create codex models request: %v", err)
 	}
 	req.Header = request.headers.Clone()
-	if ifNoneMatch = strings.TrimSpace(ifNoneMatch); ifNoneMatch != "" {
+	codexDirect := usesCodexDirectTransport(request.credentialAccount)
+	// 官方客户端取清单从不带 If-None-Match（codex-rs codex-api/src/endpoint/models.rs）。
+	if ifNoneMatch = strings.TrimSpace(ifNoneMatch); ifNoneMatch != "" && !codexDirect {
 		req.Header.Set("If-None-Match", ifNoneMatch)
 	}
 
 	var resp *http.Response
-	if request.useAPIKeyUpstream {
+	if codexDirect {
+		// 与对话请求走同一个出口：共用 cookie、压缩协商和 HTTP/2，在上游看来是同一个客户端。
+		req = req.WithContext(WithHTTPUpstreamProfile(req.Context(), HTTPUpstreamProfileOpenAI))
+		resp, err = s.doOpenAIUpstream(req, request.proxyURL, request.credentialAccount)
+	} else if request.useAPIKeyUpstream {
 		if s.httpUpstream == nil {
 			return nil, infraerrors.New(http.StatusInternalServerError, "OPENAI_CODEX_MODELS_UPSTREAM_NOT_CONFIGURED", "Codex models upstream HTTP client is not configured")
 		}

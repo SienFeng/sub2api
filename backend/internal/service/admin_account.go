@@ -512,6 +512,9 @@ func buildAccountForCreate(input *CreateAccountInput, accountExtra map[string]an
 	if err := normalizeOpenAIDeviceIDExtra(accountExtra, nil); err != nil {
 		return nil, err
 	}
+	if err := normalizeCodexTimezoneExtra(accountExtra); err != nil {
+		return nil, err
+	}
 	accountExtra = prepareCodexFingerprintExtraForCreate(input.Platform, input.Type, accountExtra)
 	account := &Account{
 		Name:        input.Name,
@@ -845,6 +848,9 @@ func (s *adminServiceImpl) UpdateAccount(ctx context.Context, id int64, input *U
 			}
 		}
 		if err := normalizeOpenAIDeviceIDExtra(normalizedExtra, account.Extra); err != nil {
+			return nil, err
+		}
+		if err := normalizeCodexTimezoneExtra(normalizedExtra); err != nil {
 			return nil, err
 		}
 		normalizedExtra = prepareCodexFingerprintExtraForUpdate(account, normalizedExtra)

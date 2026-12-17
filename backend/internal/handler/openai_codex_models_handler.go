@@ -209,7 +209,7 @@ func (h *OpenAIGatewayHandler) writeLocalCodexModelsFallback(c *gin.Context, gro
 // manifest response.
 func (h *OpenAIGatewayHandler) writeCodexModelsResponse(c *gin.Context, group *service.Group, manifest *service.OpenAIModelsResponse) {
 	if group != nil && h.gatewayService != nil {
-		h.gatewayService.RecordCodexModelsManifestETag(group.ID, manifest)
+		h.gatewayService.RecordCodexModelsManifestETag(group.ID, c.GetHeader("User-Agent"), manifest)
 	}
 	writeOpenAIModelsResponse(c, manifest)
 }

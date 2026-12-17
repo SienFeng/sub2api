@@ -15,6 +15,8 @@ import (
 	"github.com/tidwall/gjson"
 )
 
+const codexMetadataWSUserAgent = "codex_exec/0.168.0 (Mac OS 26.0.1; arm64) unknown"
+
 // runCodexMetadataWSTurn relays one upstream turn to a WebSocket client and
 // returns the events the client received up to response.completed.
 func runCodexMetadataWSTurn(t *testing.T, passthrough bool, groupID int64, upstreamEvents [][]byte) [][]byte {
@@ -92,7 +94,9 @@ func runCodexMetadataWSTurn(t *testing.T, passthrough bool, groupID int64, upstr
 	defer wsServer.Close()
 
 	dialCtx, cancelDial := context.WithTimeout(context.Background(), 3*time.Second)
-	clientConn, _, err := coderws.Dial(dialCtx, "ws"+strings.TrimPrefix(wsServer.URL, "http"), nil)
+	clientConn, _, err := coderws.Dial(dialCtx, "ws"+strings.TrimPrefix(wsServer.URL, "http"), &coderws.DialOptions{
+		HTTPHeader: http.Header{"User-Agent": []string{codexMetadataWSUserAgent}},
+	})
 	cancelDial()
 	require.NoError(t, err)
 	defer func() { _ = clientConn.CloseNow() }()
@@ -142,7 +146,7 @@ func TestCodexResponseMetadataModelsETagIsTranslatedOverWebSocket(t *testing.T) 
 		{name: "passthrough", passthrough: true, groupID: 96_012},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			(&OpenAIGatewayService{}).RecordCodexModelsManifestETag(tc.groupID, &OpenAIModelsResponse{
+			(&OpenAIGatewayService{}).RecordCodexModelsManifestETag(tc.groupID, codexMetadataWSUserAgent, &OpenAIModelsResponse{
 				ETag:         `W/"gateway-manifest"`,
 				upstreamETag: `W/"upstream-catalog"`,
 			})
@@ -181,12 +185,12 @@ func TestCodexResponseMetadataUnknownModelsETagIsRemovedOverWebSocket(t *testing
 func TestCodexResponseMetadataETagNotRewrittenAfterConfiguredManifestOverWebSocket(t *testing.T) {
 	const groupID int64 = 96_031
 	svc := &OpenAIGatewayService{}
-	svc.RecordCodexModelsManifestETag(groupID, &OpenAIModelsResponse{
+	svc.RecordCodexModelsManifestETag(groupID, codexMetadataWSUserAgent, &OpenAIModelsResponse{
 		ETag:         `W/"scheduled-manifest"`,
 		upstreamETag: `W/"upstream-catalog"`,
 	})
 	// The group is now served from its configuration: no upstream ETag.
-	svc.RecordCodexModelsManifestETag(groupID, &OpenAIModelsResponse{ETag: `W/"configured-manifest"`})
+	svc.RecordCodexModelsManifestETag(groupID, codexMetadataWSUserAgent, &OpenAIModelsResponse{ETag: `W/"configured-manifest"`})
 
 	events := runCodexMetadataWSTurn(t, false, groupID, [][]byte{
 		[]byte(`{"type":"codex.response.metadata","headers":{"x-models-etag":"W/\"upstream-catalog\"","x-codex-other":"kept"}}`),
