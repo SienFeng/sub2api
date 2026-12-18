@@ -1810,6 +1810,15 @@ func TestShouldReportOpenAIWSProxyAccountFailure(t *testing.T) {
 	t.Run("generic proxy failure still penalizes account", func(t *testing.T) {
 		require.True(t, shouldReportOpenAIWSProxyAccountFailure(errors.New("upstream websocket read failed")))
 	})
+
+	t.Run("client fallback to HTTP does not penalize account", func(t *testing.T) {
+		err := service.NewOpenAIWSClientHTTPFallbackCloseError()
+		require.False(t, shouldReportOpenAIWSProxyAccountFailure(err))
+
+		var closeErr *service.OpenAIWSClientCloseError
+		require.ErrorAs(t, err, &closeErr)
+		require.Equal(t, coderws.StatusMessageTooBig, closeErr.StatusCode())
+	})
 }
 
 func TestSetOpenAIClientTransportHTTP(t *testing.T) {

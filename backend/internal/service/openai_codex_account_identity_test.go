@@ -65,6 +65,35 @@ func TestCodexRequestBodyIdentityNamespaceIsStablePerOAuthAccount(t *testing.T) 
 	}
 }
 
+// 官方客户端的 client_metadata 是 Rust HashMap，键的顺序每个请求都不同；换算编号时只能原地替换值，
+// 整个对象重新编码会把键排成字母序（官方几乎不可能出现的顺序），HTML 字符也会被转义。
+func TestCodexAccountIdentityClientMetadataRawKeepsClientKeyOrder(t *testing.T) {
+	for _, mode := range []codexFingerprintMode{codexFingerprintOff, codexFingerprintDevice} {
+		t.Run(string(mode), func(t *testing.T) {
+			account := newTestOAuthAccount(31, map[string]any{codexFingerprintModeExtraKey: string(mode)})
+			account.Credentials = map[string]any{"chatgpt_account_id": "chatgpt-account-31"}
+			body := []byte(`{"model":"gpt-6.1-sol","client_metadata":{"x-codex-window-id":"019b0000-0000-7000-8000-000000000001:0","turn_id":"019b0000-0000-7000-8000-000000000002","originator":"codex_exec","x-codex-turn-metadata":"{\"session_id\":\"019b0000-0000-7000-8000-000000000001\",\"turn_id\":\"019b0000-0000-7000-8000-000000000002\",\"note\":\"<a&b>\"}","session_id":"019b0000-0000-7000-8000-000000000001","x-codex-installation-id":"019b0000-0000-7000-8000-000000000003","thread_id":"019b0000-0000-7000-8000-000000000001"},"input":[]}`)
+
+			got, changed, err := applyCodexAccountIdentityClientMetadataRaw(body, account, 7, "")
+			require.NoError(t, err)
+			require.True(t, changed)
+
+			var keys []string
+			gjson.GetBytes(got, "client_metadata").ForEach(func(key, _ gjson.Result) bool {
+				keys = append(keys, key.String())
+				return true
+			})
+			require.Equal(t, []string{"x-codex-window-id", "turn_id", "originator", "x-codex-turn-metadata", "session_id", "x-codex-installation-id", "thread_id"}, keys)
+			require.NotEqual(t, "019b0000-0000-7000-8000-000000000001", gjson.GetBytes(got, "client_metadata.session_id").String())
+			if mode == codexFingerprintDevice {
+				// 「仅设备」档的内嵌 turn metadata 也是原地换算；其它档位按原有做法整段重新编码。
+				require.Contains(t, string(got), `\"note\":\"<a&b>\"`)
+				require.NotContains(t, string(got), `\u003c`)
+			}
+		})
+	}
+}
+
 func TestCodexAccountIdentityNamespaceUsesStableCredentialSource(t *testing.T) {
 	firstRow := &Account{ID: 8, Platform: PlatformOpenAI, Type: AccountTypeOAuth, Credentials: map[string]any{"chatgpt_account_id": "shared-upstream-account"}}
 	secondRow := &Account{ID: 19, Platform: PlatformOpenAI, Type: AccountTypeOAuth, Credentials: map[string]any{"chatgpt_account_id": "shared-upstream-account"}}

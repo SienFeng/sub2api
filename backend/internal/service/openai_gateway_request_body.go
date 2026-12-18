@@ -212,6 +212,35 @@ func deleteOpenAIResponsesNoneReasoningEffortFromObject(account *Account, body m
 	}
 }
 
+// deleteOpenAIResponsesNoneReasoningEffortFromBody 与 deleteOpenAIResponsesNoneReasoningEffortFromObject 相同，
+// 但直接改原始字节，其余内容保持原样。
+func deleteOpenAIResponsesNoneReasoningEffortFromBody(account *Account, body []byte) ([]byte, error) {
+	if shouldPreserveOpenAIResponsesNoneReasoningEffort(account) {
+		return body, nil
+	}
+	isNone := func(value gjson.Result) bool {
+		return value.Type == gjson.String && strings.EqualFold(strings.TrimSpace(value.String()), "none")
+	}
+	var err error
+	if isNone(gjson.GetBytes(body, "reasoning_effort")) {
+		if body, err = sjson.DeleteBytes(body, "reasoning_effort"); err != nil {
+			return nil, err
+		}
+	}
+	if !gjson.GetBytes(body, "reasoning").IsObject() {
+		return body, nil
+	}
+	if isNone(gjson.GetBytes(body, "reasoning.effort")) {
+		if body, err = sjson.DeleteBytes(body, "reasoning.effort"); err != nil {
+			return nil, err
+		}
+	}
+	if len(gjson.GetBytes(body, "reasoning").Map()) == 0 {
+		return sjson.DeleteBytes(body, "reasoning")
+	}
+	return body, nil
+}
+
 // normalizeDeepSeekResponsesRequestBody 适配无状态 CN Responses 端点：
 // 强制 store=false 并清除 previous_response_id（DeepSeek / Kimi / Ollama Cloud
 // 官方 Responses 均不支持服务端状态存储，携带这些字段会被拒绝）。
@@ -1740,6 +1769,12 @@ func normalizeOpenAIOAuthResponsesCompatibilityFields(reqBody map[string]any) bo
 }
 
 func normalizeOpenAIOAuthResponsesCompatibilityBody(body []byte) ([]byte, bool, error) {
+	return normalizeOpenAIOAuthResponsesCompatibilityBodyWithOptions(body, false)
+}
+
+// normalizeOpenAIOAuthResponsesCompatibilityBodyWithOptions 的 keepMessageMetadata 只给「仅设备」档的官方客户端：
+// 官方连 OpenAI 时本来就发消息元数据（codex-rs core/src/client.rs），由 alignCodexDirectBody 按官方规则整理。
+func normalizeOpenAIOAuthResponsesCompatibilityBodyWithOptions(body []byte, keepMessageMetadata bool) ([]byte, bool, error) {
 	if len(body) == 0 {
 		return body, false, nil
 	}
@@ -1772,7 +1807,7 @@ func normalizeOpenAIOAuthResponsesCompatibilityBody(body []byte) ([]byte, bool, 
 	}
 	// Only remove the input-item field, never same-named user content.
 	input := parseRawJSONView(normalized).Get("input")
-	if !input.IsArray() {
+	if keepMessageMetadata || !input.IsArray() {
 		return normalized, changed, nil
 	}
 	const field = "internal_chat_message_metadata_passthrough"
@@ -1918,13 +1953,12 @@ func normalizeOpenAIResponsesWebSocketCompatibilityBody(body []byte, account *Ac
 	return normalizeOpenAIResponsesCompatibilityBodyWithOptions(body, account, openAIResponsesCompatibilityOptions{ResponsesLite: responsesLite})
 }
 
-func normalizeOpenAIResponsesWebSocketCompatibilityBodyWithConfig(cfg *config.Config, body []byte, account *Account, responsesLite bool) ([]byte, bool, error) {
-	return normalizeOpenAIResponsesCompatibilityBodyWithOptions(body, account, openAIResponsesCompatibilityOptions{Config: cfg, ResponsesLite: responsesLite})
-}
-
 type openAIResponsesCompatibilityOptions struct {
 	Config        *config.Config
 	ResponsesLite bool
+	// CodexDirect：「仅设备」档的官方客户端（usesCodexDirectBody）。保留消息元数据（见
+	// normalizeOpenAIOAuthResponsesCompatibilityBodyWithOptions）和 additional_tools 编号，与官方原样一致。
+	CodexDirect bool
 	// Compact marks the /responses/compact wire shape, which is left as-is
 	// by request-shape compatibility rewrites such as web_search history.
 	Compact bool
@@ -1943,11 +1977,15 @@ func normalizeOpenAIResponsesCompatibilityBodyWithOptions(body []byte, account *
 		if err != nil {
 			return body, false, err
 		}
-		if next, idsChanged, err := normalizeCodexAdditionalToolsIDsBody(normalized); err != nil {
-			return body, false, err
-		} else if idsChanged {
-			normalized = next
-			changed = true
+		// 官方客户端在 HTTP 和 WebSocket 上发的都是带连字符的 UUID 编号；上游 #9503 实测 WebSocket 预热后
+		// 编号被压缩的回合会被后端断开，「仅设备」档的官方客户端因此原样保留。
+		if !opts.CodexDirect {
+			if next, idsChanged, err := normalizeCodexAdditionalToolsIDsBody(normalized); err != nil {
+				return body, false, err
+			} else if idsChanged {
+				normalized = next
+				changed = true
+			}
 		}
 	}
 	if next, normalizedReasoningContent, err := normalizeOpenAIResponsesReasoningContentReplay(normalized); err != nil {
@@ -1985,7 +2023,7 @@ func normalizeOpenAIResponsesCompatibilityBodyWithOptions(body []byte, account *
 		}
 	}
 	if account != nil && account.IsOpenAIOAuthLike() {
-		oauthBody, oauthChanged, err := normalizeOpenAIOAuthResponsesCompatibilityBody(normalized)
+		oauthBody, oauthChanged, err := normalizeOpenAIOAuthResponsesCompatibilityBodyWithOptions(normalized, opts.CodexDirect)
 		if err != nil {
 			return body, false, err
 		}
@@ -2083,11 +2121,15 @@ func normalizeOpenAIResponsesCompatibilityBodyWithOptions(body []byte, account *
 // 1) 删除 ChatGPT internal API 不支持的顶层 Responses 参数
 // 2) store=false 3) 非 compact 保持 stream=true；compact 强制 stream=false
 func normalizeOpenAIPassthroughOAuthBody(body []byte, compact bool) ([]byte, bool, error) {
+	return normalizeOpenAIPassthroughOAuthBodyWithOptions(body, compact, false)
+}
+
+func normalizeOpenAIPassthroughOAuthBodyWithOptions(body []byte, compact, keepMessageMetadata bool) ([]byte, bool, error) {
 	if len(body) == 0 {
 		return body, false, nil
 	}
 
-	normalized, changed, err := normalizeOpenAIOAuthResponsesCompatibilityBody(body)
+	normalized, changed, err := normalizeOpenAIOAuthResponsesCompatibilityBodyWithOptions(body, keepMessageMetadata)
 	if err != nil {
 		return body, false, err
 	}

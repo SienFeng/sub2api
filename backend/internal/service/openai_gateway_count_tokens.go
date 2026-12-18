@@ -468,9 +468,13 @@ func (s *OpenAIGatewayService) buildInputTokensUpstreamRequest(
 	req.Header.Set("accept", "application/json")
 
 	if c != nil && c.Request != nil {
+		dropAcceptLanguage := codexAccountDropsAcceptLanguage(account)
 		for key, values := range c.Request.Header {
 			lower := strings.ToLower(strings.TrimSpace(key))
 			if lower != "user-agent" && lower != "accept-language" {
+				continue
+			}
+			if dropAcceptLanguage && lower == "accept-language" {
 				continue
 			}
 			for _, v := range values {

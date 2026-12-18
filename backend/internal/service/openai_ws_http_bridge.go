@@ -17,6 +17,7 @@ import (
 	"github.com/Wei-Shaw/sub2api/internal/pkg/apicompat"
 	"github.com/gin-gonic/gin"
 	"github.com/tidwall/gjson"
+	"github.com/tidwall/sjson"
 )
 
 const (
@@ -238,20 +239,45 @@ func skipOpenAIWSJSONValue(payload []byte, i int) int {
 	return len(payload)
 }
 
-func prepareOpenAIWSHTTPBridgeBody(account *Account, payload []byte) ([]byte, error) {
-	var body map[string]any
-	if err := decodeOpenAIJSONUseNumber(payload, &body); err != nil {
-		return nil, err
+// prepareOpenAIWSHTTPBridgeBody 把 response.create 帧改成 HTTP 请求正文：删掉 WebSocket 专用字段并要求流式。
+// keepClientBytes 用于「仅设备」档的官方客户端：其余字节原样保留（键的顺序、未转义的 <、>、&），与客户端直接发
+// HTTP 时一致；其它请求按 map 解码后重新编码。
+func prepareOpenAIWSHTTPBridgeBody(account *Account, payload []byte, keepClientBytes bool) ([]byte, error) {
+	if !keepClientBytes {
+		var body map[string]any
+		if err := decodeOpenAIJSONUseNumber(payload, &body); err != nil {
+			return nil, err
+		}
+		if body == nil {
+			return nil, errors.New("response.create payload must be a JSON object")
+		}
+		delete(body, "type")
+		delete(body, "generate")
+		delete(body, "previous_response_id")
+		deleteOpenAIResponsesNoneReasoningEffortFromObject(account, body)
+		body["stream"] = true
+		return json.Marshal(body)
 	}
-	if body == nil {
+	if !gjson.ValidBytes(payload) {
+		return nil, errors.New("response.create payload must be valid JSON")
+	}
+	if !gjson.ParseBytes(payload).IsObject() {
 		return nil, errors.New("response.create payload must be a JSON object")
 	}
-	delete(body, "type")
-	delete(body, "generate")
-	delete(body, "previous_response_id")
-	deleteOpenAIResponsesNoneReasoningEffortFromObject(account, body)
-	body["stream"] = true
-	return json.Marshal(body)
+	body := append([]byte(nil), payload...)
+	var err error
+	for _, key := range []string{"type", "generate", "previous_response_id"} {
+		// 重复的键逐个删掉，与按 map 解码时一样一个不留。
+		for gjson.GetBytes(body, key).Exists() {
+			if body, err = sjson.DeleteBytes(body, key); err != nil {
+				return nil, err
+			}
+		}
+	}
+	if body, err = deleteOpenAIResponsesNoneReasoningEffortFromBody(account, body); err != nil {
+		return nil, err
+	}
+	return sjson.SetBytes(body, "stream", true)
 }
 
 type openAIWSToolCallReplayCollector struct {
@@ -478,9 +504,15 @@ func (s *OpenAIGatewayService) proxyOpenAIWSHTTPBridgeTurn(
 	}
 	responseModelObserver := &upstreamResponseModelObserver{}
 
-	body, err := prepareOpenAIWSHTTPBridgeBody(account, payload)
+	directBody := usesCodexDirectBody(c, account)
+	body, err := prepareOpenAIWSHTTPBridgeBody(account, payload, directBody)
 	if err != nil {
 		return nil, fmt.Errorf("prepare http bridge body: %w", err)
+	}
+	if directBody {
+		if body, err = dropCodexWSOnlyClientMetadata(body); err != nil {
+			return nil, err
+		}
 	}
 	// Codex fingerprint convergence, same as Forward / forwardOpenAIPassthrough. Builders only read
 	// staged IDs; without staging, the bridge sends no account-level session_id, so clients without
@@ -1066,7 +1098,7 @@ func (s *OpenAIGatewayService) proxyOpenAIWSHTTPBridgeTurn(
 }
 
 func resolveGrokWSCacheIdentity(c *gin.Context, account *Account, seedPayload, currentPayload []byte, originalModel string) (string, error) {
-	body, err := prepareOpenAIWSHTTPBridgeBody(account, seedPayload)
+	body, err := prepareOpenAIWSHTTPBridgeBody(account, seedPayload, false)
 	if err != nil {
 		return "", err
 	}

@@ -672,6 +672,11 @@ func applyCodexFingerprintClientMetadataRaw(body []byte, ids *codexFingerprintID
 		return body, false, nil
 	}
 
+	if cm := root.Get("client_metadata"); ids.mode == codexFingerprintDevice && cm.IsObject() {
+		captureCodexFingerprintOriginalBodySessionIDRaw(ids, cm.Get("session_id"))
+		return applyCodexDeviceFingerprintClientMetadataRaw(body, cm, ids)
+	}
+
 	existing := map[string]any{}
 	if cm := gjson.GetBytes(body, "client_metadata"); cm.IsObject() {
 		captureCodexFingerprintOriginalBodySessionIDRaw(ids, gjson.GetBytes(body, "client_metadata.session_id"))
@@ -706,6 +711,38 @@ func applyCodexFingerprintClientMetadataRaw(body []byte, ids *codexFingerprintID
 		modified = true
 	}
 	return next, modified, nil
+}
+
+// applyCodexDeviceFingerprintClientMetadataRaw 是「仅设备」档的 client_metadata 收敛：只换设备编号（本项和内嵌
+// turn metadata 里的一项），与 applyCodexFingerprintToClientMetadataMap 的结果相同，但原地替换值，客户端的键序
+// （官方是 HashMap，每个请求都不同）和其余字节保持原样；整个对象重新编码会把键排成字母序。
+func applyCodexDeviceFingerprintClientMetadataRaw(body []byte, cm gjson.Result, ids *codexFingerprintIDs) ([]byte, bool, error) {
+	if ids.installationID == "" {
+		return body, false, nil
+	}
+	values := map[string]string{"x-codex-installation-id": ids.installationID}
+	if embedded := cm.Get(escapeCodexMetadataPathKey("x-codex-turn-metadata")); embedded.Type == gjson.String && embedded.Str != "" {
+		values["x-codex-turn-metadata"] = convergeCodexDeviceTurnMetadata(embedded.Str, ids.installationID)
+	}
+	next := body
+	for _, name := range []string{"x-codex-installation-id", "x-codex-turn-metadata"} {
+		value, ok := values[name]
+		if !ok {
+			continue
+		}
+		if current := cm.Get(escapeCodexMetadataPathKey(name)); current.Type == gjson.String && current.Str == value {
+			continue
+		}
+		literal, err := marshalOpenAIUpstreamJSON(value)
+		if err != nil {
+			return body, false, fmt.Errorf("encode converged client_metadata.%s: %w", name, err)
+		}
+		if next, err = sjson.SetRawBytes(next, "client_metadata."+escapeCodexMetadataPathKey(name), literal); err != nil {
+			return body, false, fmt.Errorf("splice converged client_metadata.%s: %w", name, err)
+		}
+	}
+	// 与 map 版一致：有设备编号就算改写过（「仅设备」档不动 prompt_cache_key）。
+	return next, true, nil
 }
 
 // rewriteClientMetadataEmbeddedTurnMetadata 改写 client_metadata 中内嵌的

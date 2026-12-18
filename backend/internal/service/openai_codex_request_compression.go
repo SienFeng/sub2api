@@ -51,7 +51,16 @@ func isCodexResponsesUpstreamRequest(req *http.Request) bool {
 // already carry a Content-Encoding, have no body, or target other endpoints are
 // left unchanged.
 func applyCodexRequestCompression(req *http.Request, account *Account) error {
-	if !account.IsCodexRequestCompressionEnabled() || !isCodexResponsesUpstreamRequest(req) {
+	if !account.IsCodexRequestCompressionEnabled() {
+		return nil
+	}
+	return compressCodexRequestBody(req)
+}
+
+// compressCodexRequestBody 是 applyCodexRequestCompression 去掉账号开关判断后的部分；「仅设备」档发往 ChatGPT 的
+// 请求按官方默认一律压缩（见 doOpenAIUpstream）。
+func compressCodexRequestBody(req *http.Request) error {
+	if !isCodexResponsesUpstreamRequest(req) {
 		return nil
 	}
 	if req.GetBody == nil || strings.TrimSpace(req.Header.Get("Content-Encoding")) != "" {

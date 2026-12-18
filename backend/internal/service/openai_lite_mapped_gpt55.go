@@ -26,12 +26,23 @@ func applyMappedGPT55LiteCompatibility(req *http.Request, account *Account, body
 	}
 	// The Codex non-Lite endpoint accepts additional_tools, namespaces and
 	// reasoning.context=all_turns. Preserve them and all history/tool results.
+	// Only per-item content_item_metadata is Lite-only: drop it as the official
+	// client does for non-Lite requests.
+	rewritten := false
 	if isOpenAIResponsesLiteWebSocketPayload(body) {
 		var err error
 		body, err = sjson.DeleteBytes(body, "client_metadata."+responsesLiteWSMetadataKey)
 		if err != nil {
 			return fmt.Errorf("remove mapped GPT-5.5 Lite metadata: %w", err)
 		}
+		rewritten = true
+	}
+	if cleared, changed, err := clearCodexContentItemMetadata(body); err != nil {
+		return fmt.Errorf("remove mapped GPT-5.5 Lite content metadata: %w", err)
+	} else if changed {
+		body, rewritten = cleared, true
+	}
+	if rewritten {
 		req.Body = io.NopCloser(bytes.NewReader(body))
 		req.ContentLength = int64(len(body))
 		savedBody := append([]byte(nil), body...)

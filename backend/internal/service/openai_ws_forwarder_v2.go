@@ -22,6 +22,7 @@ func (s *OpenAIGatewayService) forwardOpenAIWSV2(
 	c *gin.Context,
 	account *Account,
 	reqBody map[string]any,
+	directFrameTemplate []byte,
 	clientPromptCacheKey string,
 	executionScope string,
 	token string,
@@ -63,7 +64,12 @@ func (s *OpenAIGatewayService) forwardOpenAIWSV2(
 	)
 
 	payload := s.buildOpenAIWSCreatePayload(reqBody, account)
-	payloadStrategy, removedKeys := applyOpenAIWSRetryPayloadStrategy(payload, attempt)
+	directBody := usesCodexDirectBody(c, account)
+	payloadStrategy, removedKeys := "full", []string(nil)
+	if !directBody {
+		// 官方重连后原样重发同一请求，「仅设备」档不删字段。
+		payloadStrategy, removedKeys = applyOpenAIWSRetryPayloadStrategy(payload, attempt)
+	}
 	turnState := ""
 	turnMetadata := ""
 	if c != nil && c.Request != nil {
@@ -211,6 +217,7 @@ func (s *OpenAIGatewayService) forwardOpenAIWSV2(
 		},
 		PreferredConnID: preferredConnID,
 		ForceNewConn:    forceNewConn,
+		CodexDirect:     usesCodexDirectHeaders(c, account),
 		ProxyURL: func() string {
 			if account.ProxyID != nil && account.Proxy != nil {
 				return account.Proxy.URL()
@@ -323,26 +330,75 @@ func (s *OpenAIGatewayService) forwardOpenAIWSV2(
 		if stateStore != nil && sessionHash != "" {
 			stateStore.BindSessionTurnState(groupID, sessionHash, handshakeTurnState, s.openAIWSSessionStickyTTL())
 		}
-		if c != nil {
+		// 官方从不采用握手回的令牌（client.rs connect_websocket 传 None），「仅设备」档不把它交给电脑回带。
+		if c != nil && !usesCodexDirectBody(c, account) {
 			c.Header(http.CanonicalHeaderKey(openAIWSTurnStateHeader), handshakeTurnState)
 		}
 	}
 
-	if err := s.performOpenAIWSGeneratePrewarm(
-		ctx,
-		lease,
-		decision,
-		payload,
-		previousResponseID,
-		reqBody,
-		account,
-		stateStore,
-		groupID,
-	); err != nil {
-		return nil, err
+	// 官方 HTTP 客户端不发 generate=false 预热帧，「仅设备」档不替它发。
+	if !directBody {
+		if err := s.performOpenAIWSGeneratePrewarm(
+			ctx,
+			lease,
+			decision,
+			payload,
+			previousResponseID,
+			reqBody,
+			account,
+			stateStore,
+			groupID,
+		); err != nil {
+			return nil, err
+		}
 	}
 
-	if err := lease.WriteJSONWithContextTimeout(ctx, payload, s.openAIWSWriteTimeout()); err != nil {
+	directTurnStateKey := ""
+	if directBody {
+		// 官方 WebSocket 帧用 client_metadata 表达 Lite 和同一回合的回合令牌，并带发出时刻；HTTP 请求都没有
+		// （见 stampCodexDirectWSClientMetadata）。令牌优先用电脑回带的，否则用本回合上游发来的。
+		frameTurnState := strings.TrimSpace(c.GetHeader(openAIWSTurnStateHeader))
+		if metadata, ok := payload["client_metadata"].(map[string]any); ok && stateStore != nil && sessionHash != "" {
+			if turnID, _ := metadata["turn_id"].(string); strings.TrimSpace(turnID) != "" {
+				directTurnStateKey = codexDirectTurnStateKey(sessionHash, strings.TrimSpace(turnID))
+			}
+		}
+		if frameTurnState == "" && directTurnStateKey != "" {
+			frameTurnState, _ = stateStore.GetSessionTurnState(groupID, directTurnStateKey)
+		}
+		stampCodexDirectWSClientMetadata(payload, isOpenAIResponsesLiteHeader(c.GetHeader(responsesLiteHeader)), frameTurnState, time.Now())
+	}
+	// directContinuation 是本次请求的完整视角；回复完整走完后连同输出项记到连接上，供下一个请求续写。
+	var directContinuation *codexDirectWSContinuation
+	var directOutputs []string
+	if directBody && len(directFrameTemplate) > 0 {
+		setCodexDirectWSIncrementalSent(c, false)
+		var frame []byte
+		if frame, err = encodeCodexDirectWSFrame(payload, directFrameTemplate); err != nil {
+			return nil, wrapOpenAIWSFallback("encode_request", err)
+		}
+		last := lease.TakeCodexDirectContinuation()
+		directContinuation = newCodexDirectWSContinuationRequest(frame, sessionHash)
+		items, inputIsList := payload["input"].([]any)
+		if directContinuation != nil && inputIsList && len(items) == len(directContinuation.input) && !codexDirectWSWantsFullFrame(c) {
+			if start, ok := last.incrementalStart(directContinuation); ok {
+				incremental := make(map[string]any, len(payload)+1)
+				for key, value := range payload {
+					incremental[key] = value
+				}
+				incremental["previous_response_id"] = last.responseID
+				incremental["input"] = items[start:]
+				if frame, err = encodeCodexDirectWSFrame(incremental, directFrameTemplate); err != nil {
+					return nil, wrapOpenAIWSFallback("encode_request", err)
+				}
+				setCodexDirectWSIncrementalSent(c, true)
+			}
+		}
+		err = lease.WriteTextWithContextTimeout(ctx, frame, s.openAIWSWriteTimeout())
+	} else {
+		err = lease.WriteJSONWithContextTimeout(ctx, payload, s.openAIWSWriteTimeout())
+	}
+	if err != nil {
 		lease.MarkBroken()
 		logOpenAIWSModeInfo(
 			"write_request_fail account_id=%d conn_id=%s cause=%s payload_bytes=%d",
@@ -616,6 +672,20 @@ readLoop:
 		if eventType == "" {
 			continue
 		}
+		if directContinuation != nil && eventType == "response.output_item.done" {
+			// 取上游原样的输出项（改写成给电脑看的样子之前），下一个请求拿电脑的回放与它比对。
+			if item := gjson.GetBytes(message, "item"); item.IsObject() {
+				directOutputs = append(directOutputs, item.Raw)
+			}
+		}
+		if directTurnStateKey != "" && eventType == "response.metadata" {
+			// 官方 WebSocket 客户端从 response.metadata 取回合令牌，本回合第一次拿到的为准（OnceLock）。
+			if token := codexResponseMetadataTurnState(message); token != "" {
+				if _, exists := stateStore.GetSessionTurnState(groupID, directTurnStateKey); !exists {
+					stateStore.BindSessionTurnState(groupID, directTurnStateKey, token, s.openAIWSSessionStickyTTL())
+				}
+			}
+		}
 		responseModelObserver.ObserveOpenAI(message, eventType)
 		eventCount++
 		if firstEventType == "" {
@@ -829,6 +899,11 @@ readLoop:
 	}
 	if stateStore != nil && storeDisabled && sessionHash != "" {
 		stateStore.BindSessionConn(groupID, sessionHash, lease.ConnID(), s.openAIWSSessionStickyTTL())
+	}
+	if directContinuation != nil && cleanExit && !clientDisconnected && lastEventType == "response.completed" && responseID != "" {
+		directContinuation.output = directOutputs
+		directContinuation.responseID = responseID
+		lease.SetCodexDirectContinuation(directContinuation)
 	}
 	firstTokenMsValue := -1
 	if firstTokenMs != nil {

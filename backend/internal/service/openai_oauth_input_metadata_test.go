@@ -134,6 +134,15 @@ func TestOAuthInputInternalMetadata(t *testing.T) {
 		{"API key websocket", func(b []byte) ([]byte, bool, error) {
 			return normalizeOpenAIResponsesWebSocketCompatibilityBody(b, &Account{Platform: PlatformOpenAI, Type: AccountTypeAPIKey}, false)
 		}, false},
+		// #7066 的删除只针对第三方客户端和非「仅设备」档：「仅设备」档的官方客户端与官方直连一样保留，
+		// 由 alignCodexDirectBody 按官方规则整理（TestCodexWire_DeviceModeKeepsMessageMetadataOnEveryPath）。
+		{"OAuth websocket, device-mode official client", func(b []byte) ([]byte, bool, error) {
+			return normalizeOpenAIResponsesCompatibilityBodyWithOptions(b, &Account{Platform: PlatformOpenAI, Type: AccountTypeOAuth},
+				openAIResponsesCompatibilityOptions{CodexDirect: true})
+		}, false},
+		{"OAuth passthrough, device-mode official client", func(b []byte) ([]byte, bool, error) {
+			return normalizeOpenAIPassthroughOAuthBodyWithOptions(b, false, true)
+		}, false},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

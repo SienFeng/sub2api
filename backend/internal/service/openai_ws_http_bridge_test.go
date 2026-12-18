@@ -32,7 +32,7 @@ func TestResolveOpenAIWSClientFirstMessageTimeout(t *testing.T) {
 }
 
 func TestPrepareOpenAIWSHTTPBridgeBodyStripsWSFields(t *testing.T) {
-	body, err := prepareOpenAIWSHTTPBridgeBody(nil, []byte(`{"type":"response.create","generate":true,"model":"gpt-5","stream":false,"previous_response_id":"resp_prev","input":"hi","sequence":900719925474099312345}`))
+	body, err := prepareOpenAIWSHTTPBridgeBody(nil, []byte(`{"type":"response.create","generate":true,"model":"gpt-5","stream":false,"previous_response_id":"resp_prev","input":"hi","sequence":900719925474099312345}`), false)
 	require.NoError(t, err)
 	require.False(t, gjson.GetBytes(body, "type").Exists())
 	require.False(t, gjson.GetBytes(body, "generate").Exists())
@@ -41,8 +41,26 @@ func TestPrepareOpenAIWSHTTPBridgeBodyStripsWSFields(t *testing.T) {
 	require.True(t, gjson.GetBytes(body, "stream").Bool())
 	require.Equal(t, "hi", gjson.GetBytes(body, "input").String())
 	require.Equal(t, "900719925474099312345", gjson.GetBytes(body, "sequence").Raw)
-	_, err = prepareOpenAIWSHTTPBridgeBody(nil, []byte(`{"type":"response.create"}{"trailing":true}`))
+	_, err = prepareOpenAIWSHTTPBridgeBody(nil, []byte(`{"type":"response.create"}{"trailing":true}`), false)
 	require.Error(t, err)
+}
+
+// 桥接只删掉 WebSocket 专用字段，其余原样保留：键的顺序和 <、>、& 等字符都不变，与客户端直接发 HTTP 时一致。
+func TestPrepareOpenAIWSHTTPBridgeBodyKeepsClientBytes(t *testing.T) {
+	payload := []byte(`{"type":"response.create","model":"gpt-6.1-sol","stream":true,"input":[{"type":"message","role":"user",` +
+		`"content":[{"type":"input_text","text":"<environment_context>a & b</environment_context>"}]}],"previous_response_id":"resp_prev",` +
+		`"store":false,"generate":true,"client_metadata":{"z":"1","a":"2"}}`)
+	body, err := prepareOpenAIWSHTTPBridgeBody(&Account{Platform: PlatformOpenAI, Type: AccountTypeOAuth}, payload, true)
+	require.NoError(t, err)
+	require.Equal(t, `{"model":"gpt-6.1-sol","stream":true,"input":[{"type":"message","role":"user",`+
+		`"content":[{"type":"input_text","text":"<environment_context>a & b</environment_context>"}]}],`+
+		`"store":false,"client_metadata":{"z":"1","a":"2"}}`, string(body))
+
+	// 重复的键与按 map 解码时一样全部去掉，不会漏下第二个。
+	duplicated := []byte(`{"type":"response.create","previous_response_id":"resp_a","model":"gpt-6.1-sol","previous_response_id":"resp_b","input":[]}`)
+	body, err = prepareOpenAIWSHTTPBridgeBody(&Account{Platform: PlatformOpenAI, Type: AccountTypeOAuth}, duplicated, true)
+	require.NoError(t, err)
+	require.Equal(t, `{"model":"gpt-6.1-sol","input":[],"stream":true}`, string(body))
 }
 
 func TestPrepareOpenAIWSHTTPBridgeBodyStripsNoneReasoningForCompatibleEndpoint(t *testing.T) {
@@ -51,12 +69,12 @@ func TestPrepareOpenAIWSHTTPBridgeBodyStripsNoneReasoningForCompatibleEndpoint(t
 		"base_url": "https://compat.example/v1",
 	}}
 
-	body, err := prepareOpenAIWSHTTPBridgeBody(compatible, payload)
+	body, err := prepareOpenAIWSHTTPBridgeBody(compatible, payload, false)
 	require.NoError(t, err)
 	require.False(t, gjson.GetBytes(body, "reasoning.effort").Exists())
 	require.False(t, gjson.GetBytes(body, "reasoning").Exists())
 
-	officialBody, err := prepareOpenAIWSHTTPBridgeBody(&Account{Platform: PlatformOpenAI, Type: AccountTypeAPIKey}, payload)
+	officialBody, err := prepareOpenAIWSHTTPBridgeBody(&Account{Platform: PlatformOpenAI, Type: AccountTypeAPIKey}, payload, false)
 	require.NoError(t, err)
 	require.Equal(t, "none", gjson.GetBytes(officialBody, "reasoning.effort").String())
 }

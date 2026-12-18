@@ -21,6 +21,7 @@ import (
 	"github.com/Wei-Shaw/sub2api/internal/pkg/openai_compat"
 	"github.com/Wei-Shaw/sub2api/internal/pkg/tlsfingerprint"
 	"github.com/gin-gonic/gin"
+	"github.com/klauspost/compress/zstd"
 	"github.com/stretchr/testify/require"
 	"github.com/tidwall/gjson"
 )
@@ -69,8 +70,18 @@ func (u *httpUpstreamRecorder) Do(req *http.Request, proxyURL string, accountID 
 	u.lastProxyURL = proxyURL
 	if req != nil && req.Body != nil {
 		b, _ := io.ReadAll(req.Body)
-		u.lastBody = b
-		u.bodies = append(u.bodies, append([]byte(nil), b...))
+		// 「仅设备」档的 HTTP 对话请求按官方默认用 zstd 压缩；记录解压后的正文，断言照常读 JSON。
+		recorded := b
+		if strings.EqualFold(strings.TrimSpace(req.Header.Get("Content-Encoding")), "zstd") {
+			if decoder, err := zstd.NewReader(nil); err == nil {
+				if plain, decodeErr := decoder.DecodeAll(b, nil); decodeErr == nil {
+					recorded = plain
+				}
+				decoder.Close()
+			}
+		}
+		u.lastBody = recorded
+		u.bodies = append(u.bodies, append([]byte(nil), recorded...))
 		_ = req.Body.Close()
 		req.Body = io.NopCloser(bytes.NewReader(b))
 	}
@@ -2590,6 +2601,38 @@ func TestOpenAIGatewayService_APIKeyPassthrough_PreservesBodyAndUsesResponsesEnd
 	require.Equal(t, "window-passthrough", upstream.lastReq.Header.Get("X-Codex-Window-ID"))
 	require.Equal(t, "installation-passthrough", upstream.lastReq.Header.Get("X-Codex-Installation-ID"))
 	require.Empty(t, upstream.lastReq.Header.Get("X-Test"))
+}
+
+// Codex 账号转出去的请求去掉了 Accept-Language；API Key 账号不受影响，透传与否都照旧转发客户端的值。
+func TestOpenAIGatewayService_APIKeyForwardsClientAcceptLanguage(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	for name, extra := range map[string]map[string]any{
+		"透传":  {"openai_passthrough": true},
+		"非透传": {},
+	} {
+		t.Run(name, func(t *testing.T) {
+			c, _ := gin.CreateTestContext(httptest.NewRecorder())
+			c.Request = httptest.NewRequest(http.MethodPost, "/v1/responses", bytes.NewReader(nil))
+			c.Request.Header.Set("User-Agent", "curl/8.0")
+			c.Request.Header.Set("Accept-Language", "zh-CN")
+			upstream := &httpUpstreamRecorder{resp: &http.Response{
+				StatusCode: http.StatusOK,
+				Header:     http.Header{"Content-Type": []string{"application/json"}},
+				Body:       io.NopCloser(strings.NewReader(`{"output":[],"usage":{"input_tokens":1,"output_tokens":1,"input_tokens_details":{"cached_tokens":0}}}`)),
+			}}
+			svc := &OpenAIGatewayService{cfg: &config.Config{}, httpUpstream: upstream}
+			account := &Account{
+				ID: 457, Name: "apikey-acc", Platform: PlatformOpenAI, Type: AccountTypeAPIKey, Concurrency: 1,
+				Credentials: map[string]any{"api_key": "sk-api-key", "base_url": "https://api.openai.com"},
+				Extra:       extra, Status: StatusActive, Schedulable: true, RateMultiplier: f64p(1),
+			}
+
+			_, err := svc.Forward(context.Background(), c, account, []byte(`{"model":"gpt-5.2","stream":false,"input":[{"type":"text","text":"hi"}]}`))
+			require.NoError(t, err)
+			require.NotNil(t, upstream.lastReq)
+			require.Equal(t, []string{"zh-CN"}, upstream.lastReq.Header.Values("Accept-Language"))
+		})
+	}
 }
 
 func TestOpenAIGatewayService_OAuthPassthrough_WarnOnTimeoutHeadersForStream(t *testing.T) {

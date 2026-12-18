@@ -12,12 +12,15 @@ import (
 	"cmp"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -39,6 +42,12 @@ type codexWireTurn struct {
 	extraHeaders                                  map[string]string
 	input, promptCacheKey                         string // 留空时用一句普通的用户消息和会话编号
 	searchSettings                                string // 只用于网页搜索请求
+	bodyOriginator                                string // 0.179.0-alpha.3 起正文 client_metadata 里的程序名；留空表示更早的版本，不带这一项
+	notLite                                       bool   // 模型不走 Responses Lite：HTTP 不带 Lite 头，WebSocket 帧不带 Lite 标记
+	wsStreamStart                                 string // WebSocket 帧里的 x-codex-ws-stream-request-start-ms；留空不写
+	// turnState 是同一回合里从上游拿到的回合令牌：HTTP 放在 x-codex-turn-state 请求头，WebSocket 放在帧的
+	// client_metadata 里（core/src/client.rs）；官方从不把它写进 WebSocket 握手。留空表示回合的第一个请求。
+	turnState string
 }
 
 func (p codexWireTurn) windowID() string { return p.thread + ":0" }
@@ -93,6 +102,7 @@ func (p codexWireTurn) turnMetadata() string {
 func (p codexWireTurn) body(ws bool) []byte {
 	metadata := []codexWireField{
 		{"x-codex-installation-id", codexWireString(p.installation)},
+		{"originator", codexWireString(p.bodyOriginator)},
 		{"session_id", codexWireString(p.session)},
 		{"thread_id", codexWireString(p.thread)},
 		{"x-codex-window-id", codexWireString(p.windowID())},
@@ -106,7 +116,11 @@ func (p codexWireTurn) body(ws bool) []byte {
 	fields := []codexWireField{}
 	if ws {
 		fields = append(fields, codexWireField{"type", `"response.create"`})
-		metadata = append(metadata, codexWireField{"ws_request_header_x_openai_internal_codex_responses_lite", `"true"`})
+		if !p.notLite {
+			metadata = append(metadata, codexWireField{"ws_request_header_x_openai_internal_codex_responses_lite", `"true"`})
+		}
+		metadata = append(metadata, codexWireField{"x-codex-ws-stream-request-start-ms", codexWireString(p.wsStreamStart)})
+		metadata = append(metadata, codexWireField{"x-codex-turn-state", codexWireString(p.turnState)})
 	}
 	return []byte(codexWireJSON(append(fields,
 		codexWireField{"model", `"gpt-6.1-sol"`},
@@ -132,7 +146,12 @@ func (p codexWireTurn) headers(ws bool) http.Header {
 	} else {
 		h.Set("accept", "text/event-stream")
 		h.Set("content-type", "application/json")
-		h.Set("x-openai-internal-codex-responses-lite", "true")
+		if !p.notLite {
+			h.Set("x-openai-internal-codex-responses-lite", "true")
+		}
+		if p.turnState != "" {
+			h.Set("x-codex-turn-state", p.turnState)
+		}
 	}
 	h.Set("x-codex-exclude", "tools")
 	h.Set("x-codex-exclude-stream-fields", "delta.sequence_number,reasoning.added.encrypted_content")
@@ -188,13 +207,18 @@ type codexWireSent struct {
 	bridged []http.Header
 }
 
-// codexWireConn 记录写给上游的每一帧，并对每一帧应答一次 response.completed。
+// codexWireConn 记录写给上游的每一帧，并对每一帧应答一次 response.completed。metadataTurnState 非空时，
+// 应答前先发一条带回合令牌的 response.metadata（令牌是它加帧序号），与真实上游一样。outputs 非空时，第 n 帧
+// 先逐项发出它给的输出项（response.output_item.done）；reject 对某一帧给出错误事件时只回这个错误。
 type codexWireConn struct {
-	mu     sync.Mutex
-	writes [][]byte
-	events chan []byte
-	done   chan struct{}
-	once   sync.Once
+	mu                sync.Mutex
+	writes            [][]byte
+	events            chan []byte
+	done              chan struct{}
+	once              sync.Once
+	metadataTurnState string
+	outputs           func(n int) []string
+	reject            func(frame []byte) string
 }
 
 func (c *codexWireConn) record(raw []byte) {
@@ -202,7 +226,36 @@ func (c *codexWireConn) record(raw []byte) {
 	c.writes = append(c.writes, append([]byte(nil), raw...))
 	n := len(c.writes)
 	c.mu.Unlock()
-	c.events <- []byte(fmt.Sprintf(`{"type":"response.completed","response":{"id":"resp_wire_%d","model":"gpt-6.1-sol","usage":{"input_tokens":1,"output_tokens":1}}}`, n))
+	if c.reject != nil {
+		if event := c.reject(raw); event != "" {
+			c.events <- []byte(event)
+			return
+		}
+	}
+	if c.metadataTurnState != "" {
+		c.events <- []byte(fmt.Sprintf(`{"type":"response.metadata","headers":{"x-codex-turn-state":"%s-%d"}}`, c.metadataTurnState, n))
+	}
+	var items []string
+	if c.outputs != nil {
+		items = c.outputs(n)
+	}
+	for i, item := range items {
+		c.events <- []byte(fmt.Sprintf(`{"type":"response.output_item.done","output_index":%d,"item":%s}`, i, item))
+	}
+	output := ""
+	if len(items) > 0 {
+		output = `"output":[` + strings.Join(items, ",") + `],`
+	}
+	c.events <- []byte(fmt.Sprintf(`{"type":"response.completed","response":{"id":"resp_wire_%d","model":"gpt-6.1-sol",%s"usage":{"input_tokens":1,"output_tokens":1}}}`, n, output))
+}
+
+func (c *codexWireConn) closed() bool {
+	select {
+	case <-c.done:
+		return true
+	default:
+		return false
+	}
 }
 
 func (c *codexWireConn) frames() [][]byte {
@@ -211,12 +264,13 @@ func (c *codexWireConn) frames() [][]byte {
 	return append([][]byte(nil), c.writes...)
 }
 
+// WriteJSON 与生产连接相同（coder/websocket wsjson.Write 用 json.Encoder）：转义 < > &，末尾带换行。
 func (c *codexWireConn) WriteJSON(_ context.Context, value any) error {
-	raw, err := json.Marshal(value)
-	if err != nil {
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(value); err != nil {
 		return err
 	}
-	c.record(raw)
+	c.record(buf.Bytes())
 	return nil
 }
 
@@ -248,19 +302,29 @@ func (c *codexWireConn) Close() error {
 	return nil
 }
 
+// codexWireDialer 记录每次握手；handshakeTurnState 非空时 101 应答带这个回合令牌，metadataTurnState、outputs、
+// reject 交给每条连接。
 type codexWireDialer struct {
-	mu      sync.Mutex
-	headers []http.Header
-	conns   []*codexWireConn
+	mu                 sync.Mutex
+	headers            []http.Header
+	conns              []*codexWireConn
+	handshakeTurnState string
+	metadataTurnState  string
+	outputs            func(n int) []string
+	reject             func(frame []byte) string
 }
 
 func (d *codexWireDialer) Dial(_ context.Context, _ string, headers http.Header, _ string) (openAIWSClientConn, int, http.Header, error) {
-	conn := &codexWireConn{events: make(chan []byte, 16), done: make(chan struct{})}
 	d.mu.Lock()
 	defer d.mu.Unlock()
+	conn := &codexWireConn{events: make(chan []byte, 16), done: make(chan struct{}), metadataTurnState: d.metadataTurnState, outputs: d.outputs, reject: d.reject}
 	d.headers = append(d.headers, cloneHeader(headers))
 	d.conns = append(d.conns, conn)
-	return conn, 0, http.Header{}, nil
+	reply := http.Header{}
+	if d.handshakeTurnState != "" {
+		reply.Set("x-codex-turn-state", d.handshakeTurnState)
+	}
+	return conn, 0, reply, nil
 }
 
 func (d *codexWireDialer) sent(t *testing.T) codexWireSent {
@@ -351,20 +415,24 @@ func codexWireHTTPPath(name string, extra map[string]any) codexWirePath {
 func codexWireHTTPToWSPath() codexWirePath {
 	return codexWirePath{name: "http_to_ws", send: func(t *testing.T, account *Account, turns ...codexWireTurn) codexWireSent {
 		t.Helper()
-		account.Extra["openai_oauth_responses_websockets_v2_enabled"] = true
-		cfg := codexWireWSConfig()
 		dialer := &codexWireDialer{}
-		pool := newOpenAIWSConnPool(cfg)
-		pool.setClientDialerForTest(dialer)
-		svc := &OpenAIGatewayService{
-			cfg: cfg, httpUpstream: &httpUpstreamRecorder{}, cache: &stubGatewayCache{},
-			openaiWSResolver: NewOpenAIWSProtocolResolver(cfg), toolCorrector: NewCodexToolCorrector(), openaiWSPool: pool,
-			accountRepo: codexWireRepo(account),
-		}
+		svc := codexWireHTTPToWSService(account, dialer)
 		_, err := svc.Forward(context.Background(), codexWireGinContext(turns[0].headers(false)), account, turns[0].body(false))
 		require.NoError(t, err)
 		return dialer.sent(t)
 	}}
+}
+
+func codexWireHTTPToWSService(account *Account, dialer *codexWireDialer) *OpenAIGatewayService {
+	account.Extra["openai_oauth_responses_websockets_v2_enabled"] = true
+	cfg := codexWireWSConfig()
+	pool := newOpenAIWSConnPool(cfg)
+	pool.setClientDialerForTest(dialer)
+	return &OpenAIGatewayService{
+		cfg: cfg, httpUpstream: &httpUpstreamRecorder{}, cache: &stubGatewayCache{},
+		openaiWSResolver: NewOpenAIWSProtocolResolver(cfg), toolCorrector: NewCodexToolCorrector(), openaiWSPool: pool,
+		accountRepo: codexWireRepo(account),
+	}
 }
 
 // codexWireWSPath：电脑用 WebSocket 连 sub2api。turns 依次在同一条连接上发出，每轮等应答后再发下一轮。
@@ -378,15 +446,28 @@ func codexWireWSPath(mode string) codexWirePath {
 
 func codexWireSendWS(t *testing.T, ginCtx *gin.Context, mode string, account *Account, turns ...codexWireTurn) codexWireSent {
 	t.Helper()
+	svc, dialer, upstream := codexWireWSService(mode, account, codexWireWSConfig(), len(turns))
+	codexWireRunWSSession(t, svc, ginCtx, mode, account, turns...)
+	if len(upstream.requests) > 0 {
+		sent := codexWireSent{headers: upstream.requests[0].Header, frames: upstream.bodies}
+		for _, request := range upstream.requests {
+			sent.bridged = append(sent.bridged, request.Header)
+		}
+		return sent
+	}
+	return dialer.sent(t)
+}
+
+// codexWireWSService 搭一个只连假上游的网关：WebSocket 上游由 dialer 记录，HTTP 桥接由 upstream 记录（预备 httpReplies 个应答）。
+func codexWireWSService(mode string, account *Account, cfg *config.Config, httpReplies int) (*OpenAIGatewayService, *codexWireDialer, *httpUpstreamRecorder) {
 	account.Extra["openai_oauth_responses_websockets_v2_mode"] = mode
-	cfg := codexWireWSConfig()
 	cfg.Gateway.OpenAIWS.ModeRouterV2Enabled = true
 	cfg.Gateway.OpenAIWS.IngressModeDefault = OpenAIWSIngressModeCtxPool
 	dialer := &codexWireDialer{}
 	pool := newOpenAIWSConnPool(cfg)
 	pool.setClientDialerForTest(dialer)
 	upstream := &httpUpstreamRecorder{}
-	for range turns {
+	for range httpReplies {
 		upstream.responses = append(upstream.responses, codexWireSSE())
 	}
 	svc := &OpenAIGatewayService{
@@ -394,7 +475,12 @@ func codexWireSendWS(t *testing.T, ginCtx *gin.Context, mode string, account *Ac
 		openaiWSResolver: NewOpenAIWSProtocolResolver(cfg), toolCorrector: NewCodexToolCorrector(),
 		openaiWSPool: pool, openaiWSPassthroughDialer: dialer, accountRepo: codexWireRepo(account),
 	}
+	return svc, dialer, upstream
+}
 
+// codexWireRunWSSession 让电脑开一条 WebSocket 连 sub2api，依次发出各回合（每轮等应答后再发下一轮），然后正常关闭。
+func codexWireRunWSSession(t *testing.T, svc *OpenAIGatewayService, ginCtx *gin.Context, mode string, account *Account, turns ...codexWireTurn) {
+	t.Helper()
 	finished := make(chan struct{})
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		defer close(finished)
@@ -431,15 +517,6 @@ func codexWireSendWS(t *testing.T, ginCtx *gin.Context, mode string, account *Ac
 	case <-ctx.Done():
 		t.Fatal("等待 sub2api 结束 WebSocket 会话超时")
 	}
-
-	if len(upstream.requests) > 0 {
-		sent := codexWireSent{headers: upstream.requests[0].Header, frames: upstream.bodies}
-		for _, request := range upstream.requests {
-			sent.bridged = append(sent.bridged, request.Header)
-		}
-		return sent
-	}
-	return dialer.sent(t)
 }
 
 // codexWireInstallations 收集一条请求里出现设备编号的所有位置，键是位置，值是编号。
@@ -801,7 +878,7 @@ func TestCodexWire_StreamWithoutExcludedFieldsStaysUsable(t *testing.T) {
 
 // codexWireOfficialHeaders 列出官方 App 用 ChatGPT 账号直连时，这个回合的请求会带哪些请求头，
 // 依据是 codex rust-v0.178.0 的源码位置。故意不列 x-oai-attestation：那是 App 宿主签发的设备证明，
-// 网关没有也不伪造；content-encoding 由传输层的 zstd 开关决定，不在构造请求头时出现。
+// 网关没有也不伪造。
 func codexWireOfficialHeaders(turn codexWireTurn, ws bool) []string {
 	names := []string{
 		"authorization",                 // model-provider/src/bearer_auth_provider.rs:39
@@ -826,6 +903,7 @@ func codexWireOfficialHeaders(turn codexWireTurn, ws bool) []string {
 		names = append(names,
 			"accept",                                 // codex-api/src/endpoint/responses.rs:186
 			"accept-encoding",                        // http-client/Cargo.toml 的 reqwest gzip、zstd 特性
+			"content-encoding",                       // core/src/client.rs 请求压缩（EnableRequestCompression 默认开启）
 			"content-type",                           // http-client/src/request.rs
 			"x-openai-internal-codex-responses-lite", // core/src/client.rs:3234 add_responses_lite_header
 		)
@@ -868,6 +946,7 @@ func codexWireRequireHeaders(t *testing.T, turn codexWireTurn, ws bool, sent cod
 	if !ws {
 		require.Equal(t, "text/event-stream", sent.headers.Get("accept"))
 		require.Equal(t, "zstd,gzip", sent.headers.Get("accept-encoding"))
+		require.Equal(t, "zstd", sent.headers.Get("content-encoding"))
 	}
 }
 
@@ -882,6 +961,9 @@ func TestCodexWire_DeviceModeSendsOfficialHeaderSet(t *testing.T) {
 		{codexWireHTTPPath("http_passthrough", map[string]any{"openai_passthrough": true}), false},
 		{codexWireWSPath(OpenAIWSIngressModeHTTPBridge), false},
 		{codexWireWSPath(OpenAIWSIngressModePassthrough), true},
+		// 连接池里的连接只属于握手时的那个线程（TestCodexWire_DeviceModePoolKeepsOneSocketPerThread），握手与官方相同。
+		{codexWireWSPath(OpenAIWSIngressModeCtxPool), true},
+		{codexWireHTTPToWSPath(), true},
 	} {
 		t.Run(path.name, func(t *testing.T) {
 			for _, turn := range []codexWireTurn{codexWireMacRoot, codexWireMacChild, codexWireWindowsRoot} {
@@ -1021,19 +1103,147 @@ func TestCodexWire_DeviceModeLegacyCompactKeepsExistingHeaders(t *testing.T) {
 	require.Equal(t, http.Header{"Session_id": {"kept"}}, out)
 }
 
-// 连接池里的连接会被同账号的其它线程复用：不写旧式会话头，也不带只属于某个线程的子代理和协商头。
-func TestCodexWire_DeviceModePooledHandshakeCarriesNoThreadNegotiation(t *testing.T) {
+// 连接池的握手属于子代理线程自己：带它的子代理、父线程和省略字段协商头，不写旧式下划线会话头
+// （官方 build_websocket_headers 用 build_responses_headers 加 compatibility_headers）。
+func TestCodexWire_DeviceModePooledHandshakeCarriesThreadNegotiation(t *testing.T) {
 	gin.SetMode(gin.TestMode)
 	sent := codexWireWSPath(OpenAIWSIngressModeCtxPool).send(t, codexWireAccount(9001, codexFingerprintDevice, nil), codexWireMacChild)
-	for _, name := range []string{"session_id", "conversation_id", "x-openai-subagent", "x-codex-parent-thread-id", "x-codex-exclude", "x-codex-exclude-stream-fields"} {
+	for _, name := range []string{"session_id", "conversation_id"} {
 		require.Empty(t, sent.headers.Get(name), name)
 	}
+	require.Equal(t, codexWireMacChild.subagent, sent.headers.Get("x-openai-subagent"))
+	require.NotEmpty(t, sent.headers.Get("x-codex-parent-thread-id"))
+	require.Equal(t, "tools", sent.headers.Get("x-codex-exclude"))
+	require.Equal(t, "delta.sequence_number,reasoning.added.encrypted_content", sent.headers.Get("x-codex-exclude-stream-fields"))
 	require.NotEmpty(t, sent.headers.Get("session-id"))
 	require.Equal(t, sent.headers.Get("thread-id"), sent.headers.Get("x-client-request-id"))
 }
 
+// 官方客户端每个线程一条上游连接，跨回合复用，也不预建空闲连接（core/src/client.rs ModelClientSession、
+// preconnect_websocket）。「仅设备」档下同一账号的几个线程先后经连接池连上游时，每个线程只握手一次，握手里的
+// 会话、线程编号与这条连接上的每一帧一致；最少空闲连接数的设置不会让 sub2api 额外建连接。上游连接与电脑到
+// sub2api 的连接同生共死：电脑断开后关闭，重新连上来时重新握手，握手里不带上一条连接拿到的回合令牌。
+func TestCodexWire_DeviceModePoolKeepsOneSocketPerThread(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	cfg := codexWireWSConfig()
+	cfg.Gateway.OpenAIWS.MinIdlePerAccount = 4
+	account := codexWireAccount(9001, codexFingerprintDevice, nil)
+	svc, dialer, _ := codexWireWSService(OpenAIWSIngressModeCtxPool, account, cfg, 0)
+	dialer.handshakeTurnState = "handshake-turn-state"
+	rootNext := codexWireMacRoot
+	rootNext.name, rootNext.turn = "mac-root-2", "019b2000-0001-7000-8000-0000000000a2"
+	rootLater := codexWireMacRoot
+	rootLater.name, rootLater.turn = "mac-root-3", "019b2000-0001-7000-8000-0000000000a3"
+	for _, session := range [][]codexWireTurn{{codexWireMacRoot, rootNext}, {codexWireWindowsRoot}, {codexWireMacChild}, {rootLater}} {
+		codexWireRunWSSession(t, svc, codexWireGinContext(session[0].headers(true)), OpenAIWSIngressModeCtxPool, account, session...)
+	}
+	time.Sleep(300 * time.Millisecond) // 预建连接是异步的，留出它发生的时间
+
+	dialer.mu.Lock()
+	defer dialer.mu.Unlock()
+	require.Len(t, dialer.conns, 4, "每次连上来一条连接，不多建")
+	for i, conn := range dialer.conns {
+		frames := conn.frames()
+		require.NotEmpty(t, frames, "第 %d 条连接没有承载请求", i+1)
+		for _, frame := range frames {
+			metadata := gjson.GetBytes(frame, "client_metadata")
+			require.Equal(t, dialer.headers[i].Get("thread-id"), metadata.Get("thread_id").String(), "第 %d 条连接", i+1)
+			require.Equal(t, dialer.headers[i].Get("session-id"), metadata.Get("session_id").String(), "第 %d 条连接", i+1)
+		}
+		require.Empty(t, dialer.headers[i].Get("x-codex-turn-state"), "第 %d 次握手", i+1)
+		require.True(t, conn.closed(), "电脑断开后第 %d 条上游连接应关闭", i+1)
+	}
+	require.Len(t, dialer.conns[0].frames(), 2, "同一次连接里的下一回合复用这条连接")
+	require.Equal(t, dialer.headers[0].Get("thread-id"), dialer.headers[3].Get("thread-id"))
+}
+
 // Spark 影子账号借用母账号的登录凭据，上游看到的是同一个 ChatGPT 账号：设备编号和请求头形态都必须
 // 跟随母账号，否则同一个账号会冒出第二台设备。
+// codexWireKeyOrderDiffs 逐层比较两份 JSON 里同时存在的键的先后顺序，返回顺序不同的位置。
+func codexWireKeyOrderDiffs(client, upstream gjson.Result, path string) []string {
+	var diffs []string
+	switch {
+	case client.IsObject() && upstream.IsObject():
+		inUpstream, inClient := map[string]bool{}, map[string]bool{}
+		upstream.ForEach(func(key, _ gjson.Result) bool { inUpstream[key.String()] = true; return true })
+		client.ForEach(func(key, _ gjson.Result) bool { inClient[key.String()] = true; return true })
+		var clientOrder, upstreamOrder []string
+		client.ForEach(func(key, value gjson.Result) bool {
+			if inUpstream[key.String()] {
+				clientOrder = append(clientOrder, key.String())
+				diffs = append(diffs, codexWireKeyOrderDiffs(value, upstream.Get(escapeCodexMetadataPathKey(key.String())), path+"."+key.String())...)
+			}
+			return true
+		})
+		upstream.ForEach(func(key, _ gjson.Result) bool {
+			if inClient[key.String()] {
+				upstreamOrder = append(upstreamOrder, key.String())
+			}
+			return true
+		})
+		if strings.Join(clientOrder, ",") != strings.Join(upstreamOrder, ",") {
+			diffs = append(diffs, fmt.Sprintf("%s: 电脑 %v，上游 %v", cmp.Or(path, "."), clientOrder, upstreamOrder))
+		}
+	case client.IsArray() && upstream.IsArray():
+		clientItems, upstreamItems := client.Array(), upstream.Array()
+		for i := 0; i < len(clientItems) && i < len(upstreamItems); i++ {
+			diffs = append(diffs, codexWireKeyOrderDiffs(clientItems[i], upstreamItems[i], fmt.Sprintf("%s[%d]", path, i))...)
+		}
+	}
+	return diffs
+}
+
+// 官方客户端用 serde_json 写正文：键按结构体字段顺序（client_metadata 是 HashMap，每个请求顺序都不同），
+// < > & 不转义，WebSocket 帧末尾没有换行，additional_tools 编号是带连字符的 UUID。「仅设备」档转发官方客户端时，
+// 每条线路都沿用电脑发来的写法，只替换按账号换算的值、补上直连才有的几项。
+func TestCodexWire_DeviceModeForwardsClientBytesOnEveryPath(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	const declared = "at_01a287d9-1b33-7ac2-90f0-0997cdfa7315"
+	turn := codexWire0179Senders()[0]
+	turn.input = `[{"type":"additional_tools","id":"` + declared + `","role":"developer","tools":[{"type":"function","name":"exec","description":"run <cmd> && wait","strict":false,"parameters":{"type":"object","properties":{}}}]},` +
+		`{"type":"message","role":"user","content":[{"type":"input_text","text":"<environment_context>\n  <cwd>/tmp/a&b</cwd>\n</environment_context>"}]}]`
+	for _, path := range codexWirePaths() {
+		t.Run(path.name, func(t *testing.T) {
+			sent := path.send(t, codexWireAccount(9001, codexFingerprintDevice, nil), turn)
+			require.NotEmpty(t, sent.frames)
+			client := turn.body(strings.HasPrefix(path.name, "ws_"))
+			upstream := sent.frames[0]
+			require.NotContains(t, string(upstream), `\u003c`)
+			require.NotContains(t, string(upstream), `\u0026`)
+			require.False(t, bytes.HasSuffix(upstream, []byte("\n")), "末尾不应有换行")
+			require.Equal(t, declared, gjson.GetBytes(upstream, "input.0.id").String())
+			require.Empty(t, codexWireKeyOrderDiffs(gjson.ParseBytes(client), gjson.ParseBytes(upstream), ""))
+		})
+	}
+}
+
+// 除了按设计要换的值（client_metadata 里的编号、程序名和 prompt_cache_key），每条线路发给上游的正文与电脑发来的
+// 逐字节相同：历史里 reasoning 的 id、工具调用的 call_ 编号、未转义的 < > & 都原样保留。
+func TestCodexWire_DeviceModeKeepsClientBodyBytesOnEveryPath(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	turn := codexWire0179Senders()[0]
+	turn.input = `[{"type":"message","role":"user","content":[{"type":"input_text","text":"<run> a&b"}]},` +
+		`{"type":"reasoning","id":"rs_keep_1","summary":[],"content":null,"encrypted_content":"enc_keep"},` +
+		`{"type":"function_call","id":"fc_keep_1","name":"exec","arguments":"{\"cmd\":\"ls\"}","call_id":"call_keep_1"},` +
+		`{"type":"function_call_output","call_id":"call_keep_1","output":"ok <done>"}]`
+	strip := func(t *testing.T, raw []byte) string {
+		t.Helper()
+		for _, path := range []string{"type", "client_metadata", "prompt_cache_key"} {
+			var err error
+			raw, err = sjson.DeleteBytes(raw, path)
+			require.NoError(t, err)
+		}
+		return string(raw)
+	}
+	for _, path := range codexWirePaths() {
+		t.Run(path.name, func(t *testing.T) {
+			sent := path.send(t, codexWireAccount(9011, codexFingerprintDevice, nil), turn)
+			require.NotEmpty(t, sent.frames)
+			require.Equal(t, strip(t, turn.body(strings.HasPrefix(path.name, "ws_"))), strip(t, sent.frames[0]))
+		})
+	}
+}
+
 func TestCodexWire_ShadowAccountFollowsParentInstallationID(t *testing.T) {
 	gin.SetMode(gin.TestMode)
 	parentID := int64(9100)
@@ -1224,6 +1434,189 @@ func TestCodexWire_MixedClientsShareOneOutboundIdentity(t *testing.T) {
 					require.NotContains(t, haystack, value, name)
 				}
 			}
+		})
+	}
+}
+
+// codexWire0179Senders 是 0.179 系列的几种官方程序，正文 client_metadata 里各自写着自己的程序名。
+func codexWire0179Senders() []codexWireTurn {
+	app := codexWireMacRoot
+	app.name, app.bodyOriginator = "app-0.179.0-alpha.5.1", "Codex Desktop"
+	app.userAgent = "Codex Desktop/0.179.0-alpha.5.1 (Mac OS 26.0.1; arm64) unknown (Codex Desktop; 26.1215.22330)"
+	exec := codexWireWindowsRoot
+	exec.name, exec.bodyOriginator = "exec-0.179.0", "codex_exec"
+	exec.userAgent = "codex_exec/0.179.0 (Windows 10.0.22631; x86_64) WindowsTerminal (codex_exec; 0.179.0)"
+	tui := codexWireWindowsRoot
+	tui.name, tui.bodyOriginator = "tui-0.179.0", "codex-tui"
+	tui.userAgent = "codex-tui/0.179.0 (Windows 10.0.22631; x86_64) vscode/1.107.0 (codex-tui; 0.179.0)"
+	return []codexWireTurn{app, exec, tui}
+}
+
+// codexWireFollowUp 是同一线程的下一个回合：WebSocket 线路上用它检查握手之后的帧。
+func codexWireFollowUp(turn codexWireTurn) codexWireTurn {
+	turn.turn, turn.rootTurn = "019b2000-0001-7000-8000-0000000000b2", "019b2000-0001-7000-8000-0000000000b2"
+	return turn
+}
+
+// codexWireNoBodyOriginator 表示这一帧正文的 client_metadata 里没有 originator。
+const codexWireNoBodyOriginator = "（正文没有 originator）"
+
+// codexWireBodyOriginators 取出每一帧正文里的 client_metadata.originator。
+func codexWireBodyOriginators(t *testing.T, path codexWirePath, sent codexWireSent) []string {
+	t.Helper()
+	frames := 1
+	if strings.HasPrefix(path.name, "ws_") {
+		frames = 2
+	}
+	require.Len(t, sent.frames, frames, "上游收到的帧数")
+	got := make([]string, 0, len(sent.frames))
+	for _, frame := range sent.frames {
+		if value := gjson.GetBytes(frame, "client_metadata.originator"); value.Exists() {
+			got = append(got, value.String())
+		} else {
+			got = append(got, codexWireNoBodyOriginator)
+		}
+	}
+	return got
+}
+
+// 0.179.0-alpha.3 起官方客户端在 originator 请求头和正文 client_metadata.originator 里写同一个程序名
+// （codex-rs core/src/responses_metadata.rs client_metadata；alpha.2 及 0.178.x 的正文没有这一项）。
+// sub2api 对外只声明一个版本和一个程序名，正文跟着对外版本走：版本带这一项时写与请求头相同的程序名，
+// 还没有这一项时去掉。电脑上实际运行的是哪个程序、哪个版本都不影响上游看到的结果。
+func TestCodexWire_BodyOriginatorFollowsDeclaredVersion(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	t.Cleanup(func() { SetCodexCanonicalUserAgentResolver(nil) })
+	// codexWireMacRoot 是 0.178.0-alpha.5 的 App，正文里没有 originator。
+	senders := append([]codexWireTurn{codexWireMacRoot}, codexWire0179Senders()...)
+
+	// 分界两侧各取一个版本；其余版本的先后由 TestCodexVersionSendsBodyOriginator 覆盖。
+	for _, declared := range []struct{ version, userAgent, want string }{
+		{"0.179.0-alpha.2", "Codex Desktop/0.179.0-alpha.2 (Mac OS 26.0.1; arm64) unknown (Codex Desktop; 26.1212.41730)", codexWireNoBodyOriginator},
+		{"0.179.0-alpha.3", "Codex Desktop/0.179.0-alpha.3 (Mac OS 26.0.1; arm64) unknown (Codex Desktop; 26.1215.22330)", "Codex Desktop"},
+	} {
+		SetCodexCanonicalUserAgentResolver(func() string { return declared.userAgent })
+		for _, path := range codexWirePaths() {
+			t.Run(declared.version+"/"+path.name, func(t *testing.T) {
+				for _, sender := range senders {
+					sent := path.send(t, codexWireAccount(9001, codexFingerprintDevice, nil), sender, codexWireFollowUp(sender))
+					require.Equal(t, "Codex Desktop", sent.headers.Get("originator"), sender.name)
+					require.Equal(t, declared.version, sent.headers.Get("version"), sender.name)
+					for i, got := range codexWireBodyOriginators(t, path, sent) {
+						require.Equal(t, declared.want, got, "%s 第 %d 帧", sender.name, i+1)
+					}
+				}
+			})
+		}
+	}
+}
+
+// 账号单独配置了 User-Agent 时，请求头的程序名取自账号配置，正文必须写同一个。
+func TestCodexWire_BodyOriginatorFollowsAccountUserAgent(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	SetCodexCanonicalUserAgentResolver(func() string {
+		return "Codex Desktop/0.179.0-alpha.5.1 (Mac OS 26.0.1; arm64) unknown (Codex Desktop; 26.1215.22330)"
+	})
+	t.Cleanup(func() { SetCodexCanonicalUserAgentResolver(nil) })
+	for _, path := range codexWirePaths() {
+		t.Run(path.name, func(t *testing.T) {
+			// 一个正文没有这一项（要补上），一个写着别的程序名（要改掉）。
+			for _, sender := range []codexWireTurn{codexWireMacRoot, codexWire0179Senders()[1]} {
+				account := codexWireAccount(9001, codexFingerprintDevice, nil)
+				account.Credentials["user_agent"] = "codex_vscode/0.170.0 (Ubuntu 24.4.0; x86_64) vscode/1.107.0"
+				sent := path.send(t, account, sender, codexWireFollowUp(sender))
+				require.Equal(t, "codex_vscode", sent.headers.Get("originator"), sender.name)
+				for i, got := range codexWireBodyOriginators(t, path, sent) {
+					require.Equal(t, "codex_vscode", got, "%s 第 %d 帧", sender.name, i+1)
+				}
+			}
+		})
+	}
+}
+
+// 关闭强制统一后，请求头保留每台电脑自己的程序名；正文也保持客户端原样，两处仍然一致。
+func TestCodexWire_BodyOriginatorUntouchedWhenIdentityEnforcementOff(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	SetCodexCanonicalUserAgentResolver(func() string {
+		return "Codex Desktop/0.179.0-alpha.5.1 (Mac OS 26.0.1; arm64) unknown (Codex Desktop; 26.1215.22330)"
+	})
+	SetCodexIdentityEnforcementEnabled(false)
+	t.Cleanup(func() {
+		SetCodexCanonicalUserAgentResolver(nil)
+		SetCodexIdentityEnforcementEnabled(true)
+	})
+	exec := codexWire0179Senders()[1]
+
+	for _, path := range codexWirePaths() {
+		t.Run(path.name, func(t *testing.T) {
+			sent := path.send(t, codexWireAccount(9001, codexFingerprintDevice, nil), exec, codexWireFollowUp(exec))
+			require.Equal(t, "codex_exec", sent.headers.Get("originator"))
+			for i, got := range codexWireBodyOriginators(t, path, sent) {
+				require.Equal(t, "codex_exec", got, "第 %d 帧", i+1)
+			}
+
+			sent = path.send(t, codexWireAccount(9001, codexFingerprintDevice, nil), codexWireMacRoot, codexWireFollowUp(codexWireMacRoot))
+			for i, got := range codexWireBodyOriginators(t, path, sent) {
+				require.Equal(t, codexWireNoBodyOriginator, got, "0.178 的正文没有这一项，不得补上：第 %d 帧", i+1)
+			}
+		})
+	}
+}
+
+// 「关闭」档不收敛设备编号，但请求头的程序名照样统一（强制统一与指纹档位无关），正文也要跟着请求头走。
+func TestCodexWire_BodyOriginatorAlignedWhenFingerprintOff(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	SetCodexCanonicalUserAgentResolver(func() string {
+		return "Codex Desktop/0.179.0-alpha.3 (Mac OS 26.0.1; arm64) unknown (Codex Desktop; 26.1215.22330)"
+	})
+	t.Cleanup(func() { SetCodexCanonicalUserAgentResolver(nil) })
+	exec := codexWire0179Senders()[1]
+
+	for _, path := range codexWirePaths() {
+		t.Run(path.name, func(t *testing.T) {
+			sent := path.send(t, codexWireAccount(9001, codexFingerprintOff, nil), exec, codexWireFollowUp(exec))
+			require.Equal(t, "Codex Desktop", sent.headers.Get("originator"))
+			for i, got := range codexWireBodyOriginators(t, path, sent) {
+				require.Equal(t, "Codex Desktop", got, "第 %d 帧", i+1)
+			}
+		})
+	}
+}
+
+// codexWireAcceptLanguage 返回请求头里所有 Accept-Language 的值，头名不分大小写。
+func codexWireAcceptLanguage(headers http.Header) []string {
+	var values []string
+	for name, value := range headers {
+		if strings.EqualFold(name, "accept-language") {
+			values = append(values, value...)
+		}
+	}
+	return values
+}
+
+// 官方客户端的任何请求都不带 Accept-Language（codex-rs 源码里没有这个头，0.179 的命令行和 App 内置版本抓包也没有）。
+// 电脑上的程序或中间的工具带了这个头，Codex 账号转出去时也要去掉：每条线路、每个回合、生图请求都一样，与指纹档位无关。
+func TestCodexWire_NeverSendsAcceptLanguage(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	turn := codexWireMacRoot
+	turn.extraHeaders = map[string]string{"Accept-Language": "zh-CN,zh;q=0.9"}
+
+	for _, mode := range []codexFingerprintMode{codexFingerprintDevice, codexFingerprintOff} {
+		for _, path := range codexWirePaths() {
+			t.Run(string(mode)+"/"+path.name, func(t *testing.T) {
+				sent := path.send(t, codexWireAccount(9001, mode, nil), turn, codexWireFollowUp(turn))
+				for i, headers := range append([]http.Header{sent.headers}, sent.bridged...) {
+					require.Empty(t, codexWireAcceptLanguage(headers), "第 %d 组请求头", i+1)
+				}
+			})
+		}
+		t.Run(string(mode)+"/images_generations", func(t *testing.T) {
+			headers := http.Header{}
+			headers.Set("content-type", "application/json")
+			headers.Set("Accept-Language", "zh-CN,zh;q=0.9")
+			sent := codexWireSendImage(t, codexWireAccount(9001, mode, nil), headers, "generations",
+				`{"prompt":"draw","background":"auto","model":"gpt-image-2"}`)
+			require.Empty(t, codexWireAcceptLanguage(sent.headers))
 		})
 	}
 }
@@ -1649,4 +2042,505 @@ func TestCodexWire_EdgeCookiesStaySeparateUnderConcurrency(t *testing.T) {
 	}
 	group.Wait()
 	require.Equal(t, map[string]bool{"9001 __cf_bm=9001": true, "9002 __cf_bm=9002": true}, seen)
+}
+
+// 官方用 ChatGPT 登录连 Codex 后端时，每个对话请求的 client_metadata 都带 guardian_credits_requested="true"，
+// 自动审核子会话（x-openai-subagent: guardian）除外（core/src/client.rs set_guardian_metadata）。电脑经 sub2api
+// 用的是 API Key，客户端自己不会带；「仅设备」档替官方客户端补上，其它档位保持客户端原样。
+func TestCodexWire_DeviceModeRequestsGuardianCreditsOnEveryPath(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	guardian := codexWireMacChild
+	guardian.name, guardian.subagent = "mac-guardian", "guardian"
+	for _, path := range codexWirePaths() {
+		t.Run(path.name, func(t *testing.T) {
+			sent := path.send(t, codexWireAccount(9001, codexFingerprintDevice, nil), codexWireMacRoot)
+			for i, frame := range sent.frames {
+				require.Equal(t, "true", gjson.GetBytes(frame, "client_metadata.guardian_credits_requested").String(), "第 %d 帧", i+1)
+			}
+			sent = path.send(t, codexWireAccount(9001, codexFingerprintDevice, nil), guardian)
+			for i, frame := range sent.frames {
+				require.False(t, gjson.GetBytes(frame, "client_metadata.guardian_credits_requested").Exists(), "自动审核子会话第 %d 帧", i+1)
+			}
+		})
+	}
+	for _, mode := range []codexFingerprintMode{codexFingerprintOff, codexFingerprintSession, codexFingerprintFull} {
+		sent := codexWireHTTPPath("http", nil).send(t, codexWireAccount(9001, mode, nil), codexWireMacRoot)
+		require.False(t, gjson.GetBytes(sent.frames[0], "client_metadata.guardian_credits_requested").Exists(), mode)
+	}
+}
+
+// 官方连 OpenAI 时保留每条消息的 internal_chat_message_metadata_passthrough，只在 !is_openai 时整段清掉；
+// 逐段归属 content_item_metadata 只有 Responses Lite 接受，非 Lite 请求去掉（client.rs build_responses_request）。
+// 「仅设备」档里消息所属的回合编号按账号换算，和同一请求 turn metadata 里的回合编号用同一套换算。
+func TestCodexWire_DeviceModeKeepsMessageMetadataOnEveryPath(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	base := codexWireMacRoot
+	base.input = `[{"type":"message","role":"user","content":[{"type":"input_text","text":"hi"}],` +
+		`"internal_chat_message_metadata_passthrough":{"turn_id":"` + codexWireMacRoot.turn + `","create_time":1797575465.277076,` +
+		`"content_item_kinds":["user.text"],"content_item_metadata":[{"provenance":{"type":"user"}}]}}]`
+	for _, lite := range []bool{true, false} {
+		for _, path := range codexWirePaths() {
+			t.Run(fmt.Sprintf("%s/lite=%v", path.name, lite), func(t *testing.T) {
+				turn := base
+				turn.notLite = !lite
+				account := codexWireAccount(9001, codexFingerprintDevice, nil)
+				wantTurn := scopeCodexAccountIdentityValue(account, 1, "turn", codexWireMacRoot.turn)
+				require.NotEqual(t, codexWireMacRoot.turn, wantTurn)
+				sent := path.send(t, account, turn)
+				for i, frame := range sent.frames {
+					metadata := gjson.GetBytes(frame, "input.0.internal_chat_message_metadata_passthrough")
+					require.True(t, metadata.Exists(), "第 %d 帧丢了消息元数据：%s", i+1, frame)
+					require.Equal(t, wantTurn, metadata.Get("turn_id").String())
+					turnMetadata := gjson.GetBytes(frame, "client_metadata.x-codex-turn-metadata").String()
+					require.Equal(t, gjson.Get(turnMetadata, "turn_id").String(), metadata.Get("turn_id").String())
+					require.Equal(t, "1797575465.277076", metadata.Get("create_time").Raw)
+					require.JSONEq(t, `["user.text"]`, metadata.Get("content_item_kinds").Raw)
+					require.Equal(t, lite, metadata.Get("content_item_metadata").Exists(), "第 %d 帧", i+1)
+				}
+			})
+		}
+	}
+}
+
+// 0.179 起官方请求没有顶层 instructions，基础提示词是 input 里的第一条 developer 消息。「仅设备」档不再替官方
+// 客户端补 instructions，否则同一段提示词发两遍；其它档位照旧补（9a48b2e94：旧版 Codex CLI 缺了会被拒）。
+func TestCodexWire_DeviceModeInjectsNoInstructionsForOfficialClients(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	for _, path := range codexWirePaths() {
+		t.Run(path.name, func(t *testing.T) {
+			sent := path.send(t, codexWireAccount(9001, codexFingerprintDevice, nil), codexWireMacRoot)
+			for i, frame := range sent.frames {
+				require.False(t, gjson.GetBytes(frame, "instructions").Exists(), "第 %d 帧", i+1)
+			}
+		})
+	}
+	sent := codexWireHTTPPath("http", nil).send(t, codexWireAccount(9001, codexFingerprintOff, nil), codexWireMacRoot)
+	require.NotEmpty(t, gjson.GetBytes(sent.frames[0], "instructions").String())
+}
+
+// 官方走 WebSocket 时，Lite 请求在 client_metadata 里带 ws_request_header_x_openai_internal_codex_responses_lite
+// （client.rs build_ws_client_metadata），每帧还带发出时刻 x-codex-ws-stream-request-start-ms
+// （stamp_ws_stream_request_start_ms）。电脑用 HTTP 连 sub2api、sub2api 用 WebSocket 连上游时，换成 WebSocket 的写法。
+func TestCodexWire_DeviceModeHTTPToWSUsesWebSocketMetadata(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	before := time.Now().UnixMilli()
+	sent := codexWireHTTPToWSPath().send(t, codexWireAccount(9001, codexFingerprintDevice, nil), codexWireMacRoot)
+	after := time.Now().UnixMilli()
+	require.Empty(t, sent.headers.Get("x-openai-internal-codex-responses-lite"))
+	require.Len(t, sent.frames, 1)
+	metadata := gjson.GetBytes(sent.frames[0], "client_metadata")
+	require.Equal(t, "true", metadata.Get("ws_request_header_x_openai_internal_codex_responses_lite").String())
+	stamp := metadata.Get("x-codex-ws-stream-request-start-ms")
+	require.Equal(t, gjson.String, stamp.Type)
+	ms, err := strconv.ParseInt(stamp.String(), 10, 64)
+	require.NoError(t, err)
+	require.GreaterOrEqual(t, ms, before)
+	require.LessOrEqual(t, ms, after)
+
+	notLite := codexWireMacRoot
+	notLite.notLite = true
+	sent = codexWireHTTPToWSPath().send(t, codexWireAccount(9001, codexFingerprintDevice, nil), notLite)
+	metadata = gjson.GetBytes(sent.frames[0], "client_metadata")
+	require.False(t, metadata.Get("ws_request_header_x_openai_internal_codex_responses_lite").Exists())
+	require.True(t, metadata.Get("x-codex-ws-stream-request-start-ms").Exists())
+}
+
+// WebSocket 桥接成 HTTP 时改成官方 HTTP 请求的写法：去掉只属于 WebSocket 的 client_metadata 项，Lite 标记改用
+// 请求头 x-openai-internal-codex-responses-lite（client.rs add_responses_lite_header）。
+func TestCodexWire_DeviceModeBridgeUsesHTTPRequestShape(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	for _, lite := range []bool{true, false} {
+		t.Run(fmt.Sprintf("lite=%v", lite), func(t *testing.T) {
+			turn := codexWireMacRoot
+			turn.notLite, turn.wsStreamStart = !lite, "1797575465520"
+			sent := codexWireWSPath(OpenAIWSIngressModeHTTPBridge).send(t, codexWireAccount(9001, codexFingerprintDevice, nil), turn)
+			require.Len(t, sent.bridged, 1)
+			if lite {
+				require.Equal(t, "true", sent.bridged[0].Get("x-openai-internal-codex-responses-lite"))
+			} else {
+				require.Empty(t, sent.bridged[0].Get("x-openai-internal-codex-responses-lite"))
+			}
+			for key := range gjson.GetBytes(sent.frames[0], "client_metadata").Map() {
+				require.False(t, strings.HasPrefix(key, "ws_request_header_"), key)
+				require.NotEqual(t, "x-codex-ws-stream-request-start-ms", key)
+			}
+		})
+	}
+}
+
+// 回合令牌只在同一回合内回带，下一回合重新开始（core/src/client.rs ModelClientSession）；WebSocket 握手从不带它，
+// WebSocket 请求把它写在帧的 client_metadata 里，HTTP 请求写在请求头里。
+func TestCodexWire_DeviceModeTurnStateStaysWithinTurn(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	t.Run("handshake", func(t *testing.T) {
+		account := codexWireAccount(9001, codexFingerprintDevice, nil)
+		c := codexWireGinContext(codexWireMacRoot.headers(true))
+		svc := &OpenAIGatewayService{cfg: codexWireWSConfig()}
+		headers, _, err := svc.buildOpenAIWSHeaders(context.Background(), c, account, "oauth-token",
+			OpenAIWSProtocolDecision{Transport: OpenAIUpstreamTransportResponsesWebsocketV2}, true,
+			"turn-state-from-an-earlier-turn", codexWireMacRoot.turnMetadata(), codexWireMacRoot.session, "gpt-6.1-sol", "")
+		require.NoError(t, err)
+		require.Empty(t, headers.Get("x-codex-turn-state"))
+	})
+	t.Run("http_to_ws", func(t *testing.T) {
+		turn := codexWireMacRoot
+		turn.turnState = "turn-state-1"
+		sent := codexWireHTTPToWSPath().send(t, codexWireAccount(9001, codexFingerprintDevice, nil), turn)
+		require.Empty(t, sent.headers.Get("x-codex-turn-state"))
+		require.Equal(t, "turn-state-1", gjson.GetBytes(sent.frames[0], "client_metadata.x-codex-turn-state").String())
+	})
+	t.Run("http_to_ws_response_metadata", func(t *testing.T) {
+		account := codexWireAccount(9001, codexFingerprintDevice, nil)
+		account.Extra["openai_oauth_responses_websockets_v2_enabled"] = true
+		cfg := codexWireWSConfig()
+		dialer := &codexWireDialer{handshakeTurnState: "handshake-turn-state", metadataTurnState: "meta-turn-state"}
+		pool := newOpenAIWSConnPool(cfg)
+		pool.setClientDialerForTest(dialer)
+		svc := &OpenAIGatewayService{
+			cfg: cfg, httpUpstream: &httpUpstreamRecorder{}, cache: &stubGatewayCache{},
+			openaiWSResolver: NewOpenAIWSProtocolResolver(cfg), toolCorrector: NewCodexToolCorrector(), openaiWSPool: pool,
+		}
+		first := codexWireMacRoot
+		followUp, followUpAgain := first, first
+		next := first
+		next.turn = "019b2000-0001-7000-8000-0000000000a2"
+		for _, turn := range []codexWireTurn{first, followUp, followUpAgain, next} {
+			c := codexWireGinContext(turn.headers(false))
+			_, err := svc.Forward(context.Background(), c, account, turn.body(false))
+			require.NoError(t, err)
+			require.Empty(t, c.Writer.Header().Get("x-codex-turn-state"), "官方不采用握手回的令牌")
+		}
+		dialer.mu.Lock()
+		defer dialer.mu.Unlock()
+		require.Len(t, dialer.conns, 1)
+		frames := dialer.conns[0].frames()
+		require.Len(t, frames, 4)
+		for i, want := range []string{"", "meta-turn-state-1", "meta-turn-state-1", ""} {
+			require.Equal(t, want, gjson.GetBytes(frames[i], "client_metadata.x-codex-turn-state").String(), "第 %d 帧", i+1)
+		}
+		require.Empty(t, dialer.headers[0].Get("x-codex-turn-state"))
+	})
+	t.Run("ws_http_bridge", func(t *testing.T) {
+		first := codexWireMacRoot
+		followUp := first
+		followUp.name = "mac-root-tool-output"
+		followUpAgain := first
+		followUpAgain.name = "mac-root-tool-output-2"
+		next := first
+		next.name, next.turn = "mac-root-2", "019b2000-0001-7000-8000-0000000000a2"
+		nextFollowUp := next
+		nextFollowUp.name, nextFollowUp.turnState = "mac-root-2-tool-output", "turn-state-from-client"
+		account := codexWireAccount(9001, codexFingerprintDevice, nil)
+		svc, _, upstream := codexWireWSService(OpenAIWSIngressModeHTTPBridge, account, codexWireWSConfig(), 0)
+		for i := range 5 {
+			reply := codexWireSSE()
+			reply.Header.Set("x-codex-turn-state", fmt.Sprintf("turn-state-%d", i+1))
+			upstream.responses = append(upstream.responses, reply)
+		}
+		codexWireRunWSSession(t, svc, codexWireGinContext(first.headers(true)), OpenAIWSIngressModeHTTPBridge, account,
+			first, followUp, followUpAgain, next, nextFollowUp)
+		require.Len(t, upstream.requests, 5)
+		// 同一回合用第一次拿到的令牌（官方 OnceLock），下一回合重新开始。
+		for i, want := range []string{"", "turn-state-1", "turn-state-1", "", "turn-state-from-client"} {
+			require.Equal(t, want, upstream.requests[i].Header.Get("x-codex-turn-state"), "第 %d 个请求", i+1)
+			require.False(t, gjson.GetBytes(upstream.bodies[i], "client_metadata.x-codex-turn-state").Exists(), "第 %d 个请求", i+1)
+		}
+	})
+}
+
+// 官方用 ChatGPT 登录时，HTTP 对话请求的正文默认用 zstd 压缩（client.rs，EnableRequestCompression 默认开启）。
+// 「仅设备」档发往 ChatGPT 的请求照做，不再取决于账号上的压缩开关；其它档位仍以开关为准。
+func TestCodexWire_DeviceModeCompressesHTTPResponsesRequests(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	for _, path := range []codexWirePath{
+		codexWireHTTPPath("http", nil),
+		codexWireHTTPPath("http_passthrough", map[string]any{"openai_passthrough": true}),
+		codexWireWSPath(OpenAIWSIngressModeHTTPBridge),
+	} {
+		t.Run(path.name, func(t *testing.T) {
+			sent := path.send(t, codexWireAccount(9001, codexFingerprintDevice, nil), codexWireMacRoot)
+			for i, headers := range append([]http.Header{sent.headers}, sent.bridged...) {
+				require.Equal(t, "zstd", headers.Get("Content-Encoding"), "第 %d 个请求", i+1)
+			}
+			require.True(t, gjson.ValidBytes(sent.frames[0]))
+		})
+	}
+	sent := codexWireHTTPPath("http", nil).send(t, codexWireAccount(9001, codexFingerprintOff, nil), codexWireMacRoot)
+	require.Empty(t, sent.headers.Get("Content-Encoding"))
+}
+
+// codexWireContinuationOutputs 是上游对第 n 帧的输出项：第一帧是推理加一次工具调用，之后是推理加一句 ok。
+func codexWireContinuationOutputs(n int) []string {
+	if n == 1 {
+		return []string{
+			`{"id":"rs_wire_1","type":"reasoning","summary":[],"encrypted_content":"enc_1"}`,
+			`{"id":"fc_wire_1","type":"function_call","status":"completed","arguments":"{}","call_id":"call_wire_1","name":"update_plan"}`,
+		}
+	}
+	return []string{
+		fmt.Sprintf(`{"id":"rs_wire_%d","type":"reasoning","summary":[],"encrypted_content":"enc_%d"}`, n, n),
+		fmt.Sprintf(`{"id":"msg_wire_%d","type":"message","status":"completed","content":[{"type":"output_text","annotations":[],"logprobs":[],"text":"ok"}],"role":"assistant"}`, n),
+	}
+}
+
+// codexWireContinuationTurns 是同一线程连续三个 HTTP 请求：第一回合的首个请求、工具结果回来后的续写，
+// 以及下一回合。后两个请求按官方客户端的写法回放上一回复的输出项（serde 重新编码，带回合编号）。
+func codexWireContinuationTurns() (first, toolFollowUp, nextTurn codexWireTurn) {
+	first = codexWire0179Senders()[0]
+	firstInput := `{"type":"message","role":"user","content":[{"type":"input_text","text":"hi"}]}`
+	first.input = `[` + firstInput + `]`
+	toolFollowUp = first
+	toolFollowUp.input = `[` + firstInput +
+		`,{"type":"reasoning","id":"rs_wire_1","summary":[],"content":null,"encrypted_content":"enc_1","internal_chat_message_metadata_passthrough":{"turn_id":"` + first.turn + `"}}` +
+		`,{"type":"function_call","id":"fc_wire_1","status":"completed","name":"update_plan","arguments":"{}","call_id":"call_wire_1","internal_chat_message_metadata_passthrough":{"turn_id":"` + first.turn + `"}}` +
+		`,{"type":"function_call_output","call_id":"call_wire_1","output":"done <a&b>","internal_chat_message_metadata_passthrough":{"turn_id":"` + first.turn + `","create_time":0}}]`
+	nextTurn = codexWireFollowUp(first)
+	nextTurn.input = strings.TrimSuffix(toolFollowUp.input, `]`) +
+		`,{"type":"reasoning","id":"rs_wire_2","summary":[],"content":null,"encrypted_content":"enc_2","internal_chat_message_metadata_passthrough":{"turn_id":"` + first.turn + `"}}` +
+		`,{"type":"message","id":"msg_wire_2","status":"completed","role":"assistant","content":[{"type":"output_text","text":"ok","annotations":[]}],"internal_chat_message_metadata_passthrough":{"turn_id":"` + first.turn + `","content_item_kinds":["unknown"]}}` +
+		`,{"type":"message","role":"user","content":[{"type":"input_text","text":"again"}]}]`
+	return first, toolFollowUp, nextTurn
+}
+
+// codexWireForwardHTTP 把一个 HTTP 请求交给 svc。
+func codexWireForwardHTTP(t *testing.T, svc *OpenAIGatewayService, account *Account, turn codexWireTurn, body []byte) {
+	t.Helper()
+	_, err := svc.Forward(context.Background(), codexWireGinContext(turn.headers(false)), account, body)
+	require.NoError(t, err)
+}
+
+// codexWireFullFrame 是这个请求单独发出时（新连接、没有可续写的上一回复）的完整帧。
+func codexWireFullFrame(t *testing.T, accountID int64, turn codexWireTurn, body []byte) []byte {
+	t.Helper()
+	account := codexWireAccount(accountID, codexFingerprintDevice, nil)
+	dialer := &codexWireDialer{outputs: codexWireContinuationOutputs}
+	codexWireForwardHTTP(t, codexWireHTTPToWSService(account, dialer), account, turn, body)
+	return dialer.sent(t).frames[0]
+}
+
+// codexWireIncrementalFrame 按官方 prepare_websocket_request 把完整帧改成续写帧：previous_response_id 排在 input 前
+// （ResponseCreateWsRequest 的字段顺序），input 只留 skip 之后的新增项，其余字节不变。
+func codexWireIncrementalFrame(t *testing.T, full []byte, previousResponseID string, skip int) string {
+	t.Helper()
+	input := gjson.GetBytes(full, "input")
+	items := input.Array()
+	require.GreaterOrEqual(t, len(items), skip)
+	tail := make([]string, 0, len(items)-skip)
+	for _, item := range items[skip:] {
+		tail = append(tail, item.Raw)
+	}
+	old := `"input":` + input.Raw
+	require.Equal(t, 1, strings.Count(string(full), old))
+	return strings.Replace(string(full), old, `"previous_response_id":"`+previousResponseID+`","input":[`+strings.Join(tail, ",")+`]`, 1)
+}
+
+// codexWireStripSendTime 去掉每帧不同的发出时刻，便于逐字节比较。
+func codexWireStripSendTime(t *testing.T, frame []byte) string {
+	t.Helper()
+	out, err := sjson.SetBytes(frame, "client_metadata.x-codex-ws-stream-request-start-ms", "0")
+	require.NoError(t, err)
+	return string(out)
+}
+
+// 电脑用 HTTP、sub2api 用 WebSocket 连上游时，同一条连接上的后续请求与官方 WebSocket 客户端一样改发续写帧：
+// 上一回复完整走完、请求属性没变、input 是上一请求加上一回复输出项再追加新项，就只发 previous_response_id 和新增项
+// （codex-rs core/src/client.rs prepare_websocket_request，跨回合也一样）。
+func TestCodexWire_DeviceModeHTTPToWSContinuesLikeOfficialWebSocket(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	first, toolFollowUp, nextTurn := codexWireContinuationTurns()
+	account := codexWireAccount(9301, codexFingerprintDevice, nil)
+	dialer := &codexWireDialer{outputs: codexWireContinuationOutputs}
+	svc := codexWireHTTPToWSService(account, dialer)
+	codexWireForwardHTTP(t, svc, account, first, first.body(false))
+	codexWireForwardHTTP(t, svc, account, toolFollowUp, toolFollowUp.body(false))
+	codexWireForwardHTTP(t, svc, account, nextTurn, nextTurn.body(false))
+	sent := dialer.sent(t)
+	require.Len(t, sent.frames, 3)
+
+	require.Equal(t, codexWireStripSendTime(t, codexWireFullFrame(t, 9301, first, first.body(false))), codexWireStripSendTime(t, sent.frames[0]))
+	wantToolFollowUp := codexWireIncrementalFrame(t, codexWireFullFrame(t, 9301, toolFollowUp, toolFollowUp.body(false)), "resp_wire_1", 3)
+	require.Equal(t, codexWireStripSendTime(t, []byte(wantToolFollowUp)), codexWireStripSendTime(t, sent.frames[1]))
+	wantNextTurn := codexWireIncrementalFrame(t, codexWireFullFrame(t, 9301, nextTurn, nextTurn.body(false)), "resp_wire_2", 6)
+	require.Equal(t, codexWireStripSendTime(t, []byte(wantNextTurn)), codexWireStripSendTime(t, sent.frames[2]))
+}
+
+// 有任何一处对不上就照官方发完整帧：请求属性变了、历史被改写（例如压缩）、回放的输出项与上游给的不是同一项。
+func TestCodexWire_DeviceModeHTTPToWSSendsFullFrameWhenHistoryDiverges(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	first, toolFollowUp, _ := codexWireContinuationTurns()
+	cases := map[string]func([]byte) []byte{
+		"reasoning effort changed": func(body []byte) []byte {
+			return bytes.Replace(body, []byte(`"effort":"medium"`), []byte(`"effort":"high"`), 1)
+		},
+		"earlier history rewritten": func(body []byte) []byte {
+			return bytes.Replace(body, []byte(`"text":"hi"`), []byte(`"text":"hi (summarized)"`), 1)
+		},
+		"replayed output is another item": func(body []byte) []byte {
+			return bytes.Replace(body, []byte(`"call_id":"call_wire_1","internal`), []byte(`"call_id":"call_other","internal`), 1)
+		},
+	}
+	for name, edit := range cases {
+		t.Run(name, func(t *testing.T) {
+			account := codexWireAccount(9302, codexFingerprintDevice, nil)
+			dialer := &codexWireDialer{outputs: codexWireContinuationOutputs}
+			svc := codexWireHTTPToWSService(account, dialer)
+			codexWireForwardHTTP(t, svc, account, first, first.body(false))
+			body := edit(toolFollowUp.body(false))
+			codexWireForwardHTTP(t, svc, account, toolFollowUp, body)
+			sent := dialer.sent(t)
+			require.Len(t, sent.frames, 2)
+			require.Equal(t, codexWireStripSendTime(t, codexWireFullFrame(t, 9302, toolFollowUp, body)), codexWireStripSendTime(t, sent.frames[1]))
+		})
+	}
+}
+
+// 上游不认续写帧（例如连接上的上一回复已失效）时，换一条连接重发完整帧，电脑这边照常拿到回复。
+func TestCodexWire_DeviceModeHTTPToWSResendsFullFrameWhenContinuationIsRejected(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	first, toolFollowUp, _ := codexWireContinuationTurns()
+	account := codexWireAccount(9303, codexFingerprintDevice, nil)
+	dialer := &codexWireDialer{
+		outputs: codexWireContinuationOutputs,
+		reject: func(frame []byte) string {
+			if !gjson.GetBytes(frame, "previous_response_id").Exists() {
+				return ""
+			}
+			return `{"type":"error","error":{"type":"invalid_request_error","code":"previous_response_not_found","message":"Previous response with id 'resp_wire_1' not found.","param":"previous_response_id"}}`
+		},
+	}
+	svc := codexWireHTTPToWSService(account, dialer)
+	codexWireForwardHTTP(t, svc, account, first, first.body(false))
+	codexWireForwardHTTP(t, svc, account, toolFollowUp, toolFollowUp.body(false))
+
+	dialer.mu.Lock()
+	conns := append([]*codexWireConn(nil), dialer.conns...)
+	dialer.mu.Unlock()
+	require.Len(t, conns, 2, "被拒后换一条新连接")
+	rejected := conns[0].frames()
+	require.Len(t, rejected, 2)
+	require.Equal(t, "resp_wire_1", gjson.GetBytes(rejected[1], "previous_response_id").String())
+	resent := conns[1].frames()
+	require.Len(t, resent, 1)
+	require.Equal(t, codexWireStripSendTime(t, codexWireFullFrame(t, 9303, toolFollowUp, toolFollowUp.body(false))), codexWireStripSendTime(t, resent[0]))
+}
+
+// 上游出错后重连重试时，官方原样重发同一请求；「仅设备」档也不再删 include 等字段。
+func TestCodexWire_DeviceModeHTTPToWSRetryResendsSameRequest(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	first, _, _ := codexWireContinuationTurns()
+	account := codexWireAccount(9304, codexFingerprintDevice, nil)
+	var frames atomic.Int32
+	dialer := &codexWireDialer{reject: func([]byte) string {
+		if frames.Add(1) > 1 {
+			return ""
+		}
+		return `{"type":"error","error":{"type":"server_error","code":"server_error","message":"temporary failure"}}`
+	}}
+	svc := codexWireHTTPToWSService(account, dialer)
+	codexWireForwardHTTP(t, svc, account, first, first.body(false))
+
+	dialer.mu.Lock()
+	conns := append([]*codexWireConn(nil), dialer.conns...)
+	dialer.mu.Unlock()
+	require.Len(t, conns, 2)
+	want := codexWireStripSendTime(t, codexWireFullFrame(t, 9304, first, first.body(false)))
+	retried := conns[1].frames()
+	require.Len(t, retried, 1)
+	require.Equal(t, want, codexWireStripSendTime(t, retried[0]))
+	require.True(t, gjson.GetBytes(retried[0], "include").Exists())
+}
+
+// 首帧超过上游 WebSocket 上限时，官方服务器会让客户端自己改走 HTTP（codex-api responses_websocket.rs：
+// 回应前收到 1009 关闭即 WebsocketMessageTooLarge，core 随即 try_switch_fallback_transport），
+// 客户端再用自己的完整历史发 HTTP 请求。「仅设备」档照此办理，不由 sub2api 拼接 HTTP 请求。
+func TestCodexWire_DeviceModeOversizedFirstFrameLetsClientFallBackToHTTP(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	first, _, _ := codexWireContinuationTurns()
+	for _, tc := range []struct {
+		name       string
+		mode       codexFingerprintMode
+		ingress    string
+		userAgent  string
+		wantClosed bool
+	}{
+		{name: "device_ctx_pool", mode: codexFingerprintDevice, ingress: OpenAIWSIngressModeCtxPool, wantClosed: true},
+		{name: "off_ctx_pool", mode: codexFingerprintOff, ingress: OpenAIWSIngressModeCtxPool, wantClosed: false},
+		{name: "device_passthrough", mode: codexFingerprintDevice, ingress: OpenAIWSIngressModePassthrough, wantClosed: true},
+		// rust-v0.170.0 之前的客户端把 1009 当普通断线反复重试，仍走原有的 HTTP 桥接。
+		{name: "device_ctx_pool_before_0170", mode: codexFingerprintDevice, ingress: OpenAIWSIngressModeCtxPool,
+			userAgent: "codex_cli_rs/0.169.0 (Mac OS 15.6.1; arm64) xterm-256color", wantClosed: false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			first := first
+			if tc.userAgent != "" {
+				first.userAgent = tc.userAgent
+			}
+			account := codexWireAccount(9305, tc.mode, nil)
+			cfg := codexWireWSConfig()
+			svc, dialer, upstream := codexWireWSService(tc.ingress, account, cfg, 1)
+			if tc.ingress == OpenAIWSIngressModeCtxPool {
+				cfg.Gateway.OpenAIWS.ModeRouterV2Enabled = false // 生产默认，账号用旧开关启用 WebSocket
+				account.Extra["openai_oauth_responses_websockets_v2_enabled"] = true
+			}
+			cfg.Gateway.OpenAIWS.HTTPBridgeThresholdBytes = 1
+			ginCtx := codexWireGinContext(first.headers(true))
+
+			proxyErrs := make(chan error, 1)
+			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				conn, err := coderws.Accept(w, r, nil)
+				if err != nil {
+					proxyErrs <- err
+					return
+				}
+				defer func() { _ = conn.CloseNow() }()
+				_, frame, err := conn.Read(r.Context())
+				if err != nil {
+					proxyErrs <- err
+					return
+				}
+				proxyErr := svc.ProxyResponsesWebSocketFromClient(r.Context(), ginCtx, conn, account, "oauth-token", frame, nil)
+				// 与 handler 一致：带关闭码的错误按其状态码关闭客户端连接。
+				var closeErr *OpenAIWSClientCloseError
+				if errors.As(proxyErr, &closeErr) {
+					_ = conn.Close(closeErr.StatusCode(), closeErr.Reason())
+				}
+				proxyErrs <- proxyErr
+			}))
+			defer server.Close()
+
+			ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+			defer cancel()
+			client, _, err := coderws.Dial(ctx, "ws"+strings.TrimPrefix(server.URL, "http"), nil)
+			require.NoError(t, err)
+			defer func() { _ = client.CloseNow() }()
+			require.NoError(t, client.Write(ctx, coderws.MessageText, first.body(true)))
+			_, event, readErr := client.Read(ctx)
+			if tc.wantClosed {
+				require.Error(t, readErr, "客户端在回应前应收到关闭，实际收到 %s", event)
+				require.Equal(t, coderws.StatusMessageTooBig, coderws.CloseStatus(readErr))
+				require.Empty(t, upstream.requests, "不应由 sub2api 代发 HTTP 请求")
+				dialer.mu.Lock()
+				dialed := len(dialer.conns)
+				dialer.mu.Unlock()
+				require.Zero(t, dialed, "不应连上游 WebSocket")
+			} else {
+				require.NoError(t, readErr)
+				require.NotEmpty(t, event)
+				require.Len(t, upstream.requests, 1, "保持原有的 HTTP 桥接")
+			}
+			_ = client.Close(coderws.StatusNormalClosure, "done")
+			select {
+			case proxyErr := <-proxyErrs:
+				if tc.wantClosed {
+					var closeErr *OpenAIWSClientCloseError
+					require.ErrorAs(t, proxyErr, &closeErr)
+					require.Equal(t, coderws.StatusMessageTooBig, closeErr.StatusCode())
+				} else {
+					require.NoError(t, proxyErr)
+				}
+			case <-ctx.Done():
+				t.Fatal("等待 sub2api 结束 WebSocket 会话超时")
+			}
+		})
+	}
 }

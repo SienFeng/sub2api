@@ -95,7 +95,7 @@ func (s *OpenAIGatewayService) buildOpenAIWSHeaders(
 
 	sessionResolution := resolveOpenAIWSSessionHeaders(c, promptCacheKey)
 	if c != nil && c.Request != nil {
-		if v := strings.TrimSpace(c.Request.Header.Get("accept-language")); v != "" {
+		if v := strings.TrimSpace(c.Request.Header.Get("accept-language")); v != "" && !codexAccountDropsAcceptLanguage(account) {
 			headers.Set("accept-language", v)
 		}
 		for _, value := range c.Request.Header.Values("x-codex-beta-features") {
@@ -146,10 +146,14 @@ func (s *OpenAIGatewayService) buildOpenAIWSHeaders(
 	}
 	applyCodexAccountIdentityHeaders(headers, codexAccountIdentitySource(c, account), getAPIKeyIDFromContext(c))
 	applyStagedCodexFingerprintHeaders(c, account, headers)
+	// 官方握手与 HTTP 请求一样带省略字段协商头、子代理和父线程，只有 session-id / thread-id，没有下划线会话头
+	// （core/src/client.rs build_websocket_headers）。连接池按线程分连接（openAIWSAcquireRequest.CodexDirect），
+	// 这些头只属于这条连接所属的线程。
+	applyCodexDirectHeaders(c, account, headers)
 	if usesCodexDirectHeaders(c, account) {
-		// 官方握手只有 session-id / thread-id，没有下划线会话头。
-		headers.Del("session_id")
-		headers.Del("conversation_id")
+		// 官方 WebSocket 握手从不带回合令牌（build_websocket_headers 传 None）；同一回合里拿到的令牌写在帧的
+		// client_metadata 里，由客户端自己带上。
+		headers.Del(openAIWSTurnStateHeader)
 	}
 
 	if account != nil && account.UsesOpenAICodexProtocol() {

@@ -58,6 +58,15 @@ type openAIWSUpstreamPingCounter interface {
 	UpstreamPingCount() int64
 }
 
+// openAIWSTextFrameWriter 原样写出一个文本帧。WriteJSON 走 json.Encoder（coder/websocket wsjson），会把 < > &
+// 转义成 \u003c 等并在末尾加换行；转发官方客户端的帧时要逐字节保持原样（官方用 serde_json，两者都没有）。
+type openAIWSTextFrameWriter interface {
+	WriteFrame(ctx context.Context, msgType coderws.MessageType, payload []byte) error
+}
+
+// 生产连接必须能原样写帧，否则 openAIWSConn.writeText 会静默退回 WriteJSON。
+var _ openAIWSTextFrameWriter = (*coderOpenAIWSClientConn)(nil)
+
 // openAIWSForceCloser 不做关闭握手直接切断连接，用于对端已不响应的场景。
 type openAIWSForceCloser interface {
 	CloseNow() error

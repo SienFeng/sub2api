@@ -153,8 +153,9 @@ func (s *OpenAIGatewayService) forwardOpenAIPassthrough(
 		}
 	}
 
+	directBody := account != nil && account.UsesOpenAICodexProtocol() && usesCodexDirectBody(c, account)
 	if account != nil && account.UsesOpenAICodexProtocol() {
-		if isOpenAICodexModel(reqModel) && !gjson.GetBytes(body, "instructions").Exists() {
+		if isOpenAICodexModel(reqModel) && !gjson.GetBytes(body, "instructions").Exists() && !directBody {
 			nextBody, setErr := sjson.SetBytes(body, "instructions", defaultCodexSynthInstructions(reqModel))
 			if setErr != nil {
 				return nil, fmt.Errorf("set passthrough codex instructions: %w", setErr)
@@ -162,7 +163,7 @@ func (s *OpenAIGatewayService) forwardOpenAIPassthrough(
 			body = nextBody
 		}
 
-		normalizedBody, normalized, err := normalizeOpenAIPassthroughOAuthBody(body, isOpenAIResponsesCompactPath(c))
+		normalizedBody, normalized, err := normalizeOpenAIPassthroughOAuthBodyWithOptions(body, isOpenAIResponsesCompactPath(c), directBody)
 		if err != nil {
 			return nil, err
 		}
@@ -209,12 +210,22 @@ func (s *OpenAIGatewayService) forwardOpenAIPassthrough(
 			Config:        s.cfg,
 			ResponsesLite: responsesLite,
 			Compact:       isOpenAIResponsesCompactPath(c),
+			CodexDirect:   directBody,
 		})
 		if normalizeErr != nil {
 			return nil, fmt.Errorf("normalize passthrough Responses compatibility: %w", normalizeErr)
 		}
 		if normalized {
 			body = normalizedBody
+		}
+		if directBody {
+			alignedBody, aligned, alignErr := alignCodexDirectBody(body, codexAccountIdentitySource(c, account), getAPIKeyIDFromContext(c), responsesLite, c.GetHeader(openAISubagentHeader))
+			if alignErr != nil {
+				return nil, fmt.Errorf("align codex passthrough body: %w", alignErr)
+			}
+			if aligned {
+				body = alignedBody
+			}
 		}
 		if account.IsOpenAIOAuthLike() {
 			aliasedBody, reverse, aliased, aliasErr := aliasOpenAIOAuthReservedToolNamesBody(body)
@@ -632,10 +643,14 @@ func (s *OpenAIGatewayService) buildUpstreamRequestOpenAIPassthrough(
 
 	// 透传客户端请求头（安全白名单）。
 	allowTimeoutHeaders := s.isOpenAIPassthroughTimeoutHeadersAllowed()
+	dropAcceptLanguage := codexAccountDropsAcceptLanguage(account)
 	if c != nil && c.Request != nil {
 		for key, values := range c.Request.Header {
 			lower := strings.ToLower(strings.TrimSpace(key))
 			if !isOpenAIPassthroughAllowedRequestHeader(lower, allowTimeoutHeaders) {
+				continue
+			}
+			if dropAcceptLanguage && lower == "accept-language" {
 				continue
 			}
 			for _, v := range values {

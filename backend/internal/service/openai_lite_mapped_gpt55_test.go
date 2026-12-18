@@ -62,6 +62,28 @@ func TestMappedGPT55LiteCompatibility(t *testing.T) {
 	}
 }
 
+// 映射到 gpt-5.5 后请求不再是 Lite：与官方发往非 Lite 端点时一样，去掉只有 Lite 接受的 content_item_metadata，
+// 元数据因此变空的整段不写（codex-rs protocol/src/models.rs clear_content_item_metadata）。
+func TestMappedGPT55LiteCompatibilityClearsContentItemMetadata(t *testing.T) {
+	a := &Account{ID: 12, Platform: PlatformOpenAI, Type: AccountTypeOAuth, Credentials: map[string]any{"model_mapping": map[string]any{"gpt-5.6-sol": "gpt-5.5"}}}
+	body := []byte(`{"model":"gpt-5.5","input":[` +
+		`{"type":"message","role":"user","content":[{"type":"input_text","text":"hi"}],"internal_chat_message_metadata_passthrough":{"turn_id":"t1","content_item_kinds":["user.text"],"content_item_metadata":[{"provenance":{"type":"user"}}]}},` +
+		`{"type":"message","role":"developer","content":[{"type":"input_text","text":"x"}],"internal_chat_message_metadata_passthrough":{"content_item_metadata":[{"provenance":{"type":"system"}}]}},` +
+		`{"type":"function_call_output","call_id":"call1","output":"ok"}],` +
+		`"client_metadata":{"ws_request_header_x_openai_internal_codex_responses_lite":"true"}}`)
+	r, err := http.NewRequest("POST", "http://localhost", bytes.NewReader(body))
+	require.NoError(t, err)
+	r.Header.Set(responsesLiteHeader, "true")
+	require.NoError(t, applyMappedGPT55LiteCompatibility(r, a, body))
+	got, err := io.ReadAll(r.Body)
+	require.NoError(t, err)
+	require.Equal(t, `[`+
+		`{"type":"message","role":"user","content":[{"type":"input_text","text":"hi"}],"internal_chat_message_metadata_passthrough":{"turn_id":"t1","content_item_kinds":["user.text"]}},`+
+		`{"type":"message","role":"developer","content":[{"type":"input_text","text":"x"}]},`+
+		`{"type":"function_call_output","call_id":"call1","output":"ok"}]`, gjson.GetBytes(got, "input").Raw)
+	require.Equal(t, int64(len(got)), r.ContentLength)
+}
+
 func TestMappedGPT55LiteBuildersPreserveIngressForFailover(t *testing.T) {
 	gin.SetMode(gin.TestMode)
 	for _, passthrough := range []bool{false, true} {

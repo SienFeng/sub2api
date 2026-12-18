@@ -404,6 +404,7 @@ func TestOpenAIGatewayService_BuildOpenAIWSHeadersPreservesCodexIdentity(t *test
 	c.Request.Header.Set("thread-id", "thread-ws")
 	c.Request.Header.Set("x-client-request-id", "client-request-ws")
 	c.Request.Header.Set("X-Test", "blocked")
+	c.Request.Header.Set("Accept-Language", "zh-CN")
 
 	svc := &OpenAIGatewayService{}
 	account := &Account{Platform: PlatformOpenAI, Type: AccountTypeAPIKey}
@@ -428,6 +429,8 @@ func TestOpenAIGatewayService_BuildOpenAIWSHeadersPreservesCodexIdentity(t *test
 	require.Equal(t, "thread-ws", headers.Get("thread-id"))
 	require.Equal(t, "client-request-ws", headers.Get("x-client-request-id"))
 	require.Empty(t, headers.Get("X-Test"))
+	// Codex 账号的握手去掉 Accept-Language（官方客户端从不发）；API Key 账号照旧转发。
+	require.Equal(t, "zh-CN", headers.Get("Accept-Language"))
 }
 
 func TestOpenAIGatewayService_BuildOpenAIWSHeadersDeviceModePreservesNamespacedClientSessionIdentity(t *testing.T) {

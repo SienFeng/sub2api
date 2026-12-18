@@ -138,6 +138,9 @@ func (s *OpenAIGatewayService) ProxyResponsesWebSocketFromClient(
 				return fmt.Errorf("websocket ingress requires ws_v2 transport, got=%s", wsDecision.Transport)
 			}
 			if s.shouldBridgeOpenAIWSPassthroughFirstMessage(account, firstClientMessage) {
+				if usesCodexClientHTTPFallback(c, account) {
+					return NewOpenAIWSClientHTTPFallbackCloseError()
+				}
 				forceHTTPBridge = true
 				break
 			}
@@ -286,8 +289,9 @@ func (s *OpenAIGatewayService) ProxyResponsesWebSocketFromClient(
 			normalized = next
 		}
 		normalized = fixCodexTimezone(normalized, codexAccountIdentitySource(c, account))
+		normalized = s.alignCodexBodyOriginator(c, account, normalized)
 		responsesLite := isOpenAIResponsesLiteWebSocketPayload(normalized)
-		if compatibilityBody, compatibilityChanged, compatibilityErr := normalizeOpenAIResponsesWebSocketCompatibilityBodyWithConfig(s.cfg, normalized, account, responsesLite); compatibilityErr != nil {
+		if compatibilityBody, compatibilityChanged, compatibilityErr := s.normalizeOpenAIWSFrameCompatibility(c, account, normalized, responsesLite); compatibilityErr != nil {
 			return openAIWSClientPayload{}, NewOpenAIWSClientCloseError(coderws.StatusPolicyViolation, "invalid websocket request payload", compatibilityErr)
 		} else if compatibilityChanged {
 			normalized = compatibilityBody
@@ -362,6 +366,9 @@ func (s *OpenAIGatewayService) ProxyResponsesWebSocketFromClient(
 		}
 		if accountScoped {
 			normalized = accountScopedPayload
+		}
+		if normalized, scopeErr = alignCodexDirectWSFrame(c, account, normalized); scopeErr != nil {
+			return openAIWSClientPayload{}, NewOpenAIWSClientCloseError(coderws.StatusPolicyViolation, "invalid websocket request payload", scopeErr)
 		}
 		convergedPayload, fingerprintErr := applyCodexWSFingerprintToFrame(normalized, codexFingerprint)
 		if fingerprintErr != nil {
@@ -570,7 +577,12 @@ func (s *OpenAIGatewayService) ProxyResponsesWebSocketFromClient(
 		return err
 	}
 
-	useHTTPBridge := forceHTTPBridge || s.shouldBridgeOpenAIWSHTTP(account, firstPayload.payloadBytes, firstPayload.previousResponseID)
+	sizeBridge := !forceHTTPBridge && s.shouldBridgeOpenAIWSHTTP(account, firstPayload.payloadBytes, firstPayload.previousResponseID)
+	if sizeBridge && usesCodexClientHTTPFallback(c, account) {
+		// 上游 WebSocket 放不下的首帧：「仅设备」档交还官方客户端自己改走 HTTP，不由 sub2api 拼接 HTTP 请求。
+		return NewOpenAIWSClientHTTPFallbackCloseError()
+	}
+	useHTTPBridge := forceHTTPBridge || sizeBridge
 	turnState := strings.TrimSpace(c.GetHeader(openAIWSTurnStateHeader))
 	stateStore := s.getOpenAIWSStateStore()
 	groupID := getOpenAIGroupIDFromContext(c)
@@ -642,6 +654,9 @@ func (s *OpenAIGatewayService) ProxyResponsesWebSocketFromClient(
 		bridgeLastResponseID := ""
 		var bridgeAccountFailoverInput []json.RawMessage
 		bridgeAccountFailoverInputExists := false
+		// directBridge：「仅设备」档的官方客户端；bridgeTurnStateTurnID 是 turnState 所属回合的 turn_id。
+		directBridge := usesCodexDirectBody(c, account)
+		bridgeTurnID, bridgeTurnStateTurnID := "", ""
 		for turn := 1; ; turn++ {
 			if turn > 1 && hooks != nil && hooks.BeforeRequest != nil {
 				if err := hooks.BeforeRequest(turn, currentBridgePayload.rawForHash, currentBridgePayload.originalModel); err != nil {
@@ -653,7 +668,20 @@ func (s *OpenAIGatewayService) ProxyResponsesWebSocketFromClient(
 					return err
 				}
 			}
-			if turnState != "" && c != nil && c.Request != nil {
+			if directBridge {
+				// 官方 HTTP 请求只在同一回合内回带回合令牌（ModelClientSession 每回合新建）。客户端在帧里带了就用它的，
+				// 否则用本回合上一次桥接请求拿到的。
+				bridgeTurnID = gjson.GetBytes(currentBridgePayload.payloadRaw, "client_metadata.turn_id").String()
+				sendTurnState := strings.TrimSpace(gjson.GetBytes(currentBridgePayload.payloadRaw, "client_metadata."+escapeCodexMetadataPathKey(openAIWSTurnStateHeader)).String())
+				if sendTurnState == "" && bridgeTurnStateTurnID == bridgeTurnID {
+					sendTurnState = turnState
+				}
+				if sendTurnState != "" {
+					c.Request.Header.Set(openAIWSTurnStateHeader, sendTurnState)
+				} else {
+					c.Request.Header.Del(openAIWSTurnStateHeader)
+				}
+			} else if turnState != "" && c != nil && c.Request != nil {
 				c.Request.Header.Set(openAIWSTurnStateHeader, turnState)
 			}
 			if c != nil && sessionHash != "" {
@@ -669,7 +697,7 @@ func (s *OpenAIGatewayService) ProxyResponsesWebSocketFromClient(
 			if contextWindowBoundary.Changed {
 				if contextWindowBoundary.PreviousResponseIDRemoved {
 					responsesLite := isOpenAIResponsesLiteWebSocketPayload(boundaryPayload)
-					if compatBody, compatChanged, compatErr := normalizeOpenAIResponsesWebSocketCompatibilityBodyWithConfig(s.cfg, boundaryPayload, account, responsesLite); compatErr != nil {
+					if compatBody, compatChanged, compatErr := s.normalizeOpenAIWSFrameCompatibility(c, account, boundaryPayload, responsesLite); compatErr != nil {
 						return NewOpenAIWSClientCloseError(coderws.StatusPolicyViolation, "invalid websocket request payload", compatErr)
 					} else if compatChanged {
 						boundaryPayload = compatBody
@@ -914,7 +942,13 @@ func (s *OpenAIGatewayService) ProxyResponsesWebSocketFromClient(
 			if bridgeTurnState := strings.TrimSpace(result.ResponseHeaders.Get(openAIWSTurnStateHeader)); bridgeTurnState != "" {
 				// Follow-up turns on this bridge retain their own upstream state;
 				// publishing it by session hash would leak it to independent bridges.
-				turnState = bridgeTurnState
+				if !directBridge {
+					turnState = bridgeTurnState
+				} else if bridgeTurnStateTurnID != bridgeTurnID {
+					// 官方回合令牌是本回合第一次拿到的那个（OnceLock），后续应答里的不再替换。
+					turnState = bridgeTurnState
+					bridgeTurnStateTurnID = bridgeTurnID
+				}
 			}
 			if contextWindowBoundary.WindowID != "" {
 				lastBridgeWindowID = contextWindowBoundary.WindowID
@@ -984,6 +1018,7 @@ func (s *OpenAIGatewayService) ProxyResponsesWebSocketFromClient(
 			return ""
 		}(),
 		ForceNewConn: false,
+		CodexDirect:  usesCodexDirectHeaders(c, account),
 	}
 	pool := s.getOpenAIWSConnPool()
 	if pool == nil {
@@ -1114,12 +1149,14 @@ func (s *OpenAIGatewayService) ProxyResponsesWebSocketFromClient(
 			if stateStore != nil && sessionHash != "" {
 				stateStore.BindSessionTurnState(groupID, sessionHash, handshakeTurnState, s.openAIWSSessionStickyTTL())
 			}
-			updatedHeaders := cloneHeader(baseAcquireReq.Headers)
-			if updatedHeaders == nil {
-				updatedHeaders = make(http.Header)
+			if !baseAcquireReq.CodexDirect {
+				updatedHeaders := cloneHeader(baseAcquireReq.Headers)
+				if updatedHeaders == nil {
+					updatedHeaders = make(http.Header)
+				}
+				updatedHeaders.Set(openAIWSTurnStateHeader, handshakeTurnState)
+				baseAcquireReq.Headers = updatedHeaders
 			}
-			updatedHeaders.Set(openAIWSTurnStateHeader, handshakeTurnState)
-			baseAcquireReq.Headers = updatedHeaders
 		}
 		logOpenAIWSModeInfo(
 			"ingress_ws_upstream_connected account_id=%d turn=%d conn_id=%s conn_reused=%v conn_idle_ms=%d conn_age_ms=%d upstream_pings=%d conn_pick_ms=%d queue_wait_ms=%d preferred_conn_id=%s",
@@ -1140,6 +1177,7 @@ func (s *OpenAIGatewayService) ProxyResponsesWebSocketFromClient(
 	var rejectedFieldRetryState *openAIResponsesRejectedFieldRetryState
 	// 增量帧不一定带换档记录，实际档位按连接记住最后一次换档的值。
 	var inputEffortTracker openAIWSInputEffortTracker
+	codexDirectFrames := usesCodexDirectBody(c, account)
 	sendAndRelay := func(turn int, lease *openAIWSConnLease, payload []byte, payloadBytes int, originalModel string, imageBillingModel string, imageSizeTier string, imageInputSize string, requestedReasoningEffort *string, allowPrevResponseRecovery bool) (*OpenAIForwardResult, error) {
 		responseModelObserver := &upstreamResponseModelObserver{}
 		if lease == nil {
@@ -1160,10 +1198,17 @@ func (s *OpenAIGatewayService) ProxyResponsesWebSocketFromClient(
 				upstreamPayload = listPayload
 			}
 		}
-		if err := lease.WriteJSONWithContextTimeout(ctx, json.RawMessage(upstreamPayload), s.openAIWSWriteTimeout()); err != nil {
+		var writeErr error
+		if codexDirectFrames {
+			// 「仅设备」档的官方客户端：帧逐字节原样发出（不转义 < > &，末尾不加换行），与官方一致。
+			writeErr = lease.WriteTextWithContextTimeout(ctx, upstreamPayload, s.openAIWSWriteTimeout())
+		} else {
+			writeErr = lease.WriteJSONWithContextTimeout(ctx, json.RawMessage(upstreamPayload), s.openAIWSWriteTimeout())
+		}
+		if writeErr != nil {
 			return nil, wrapOpenAIWSIngressTurnError(
 				"write_upstream",
-				fmt.Errorf("write upstream websocket request: %w", err),
+				fmt.Errorf("write upstream websocket request: %w", writeErr),
 				false,
 			)
 		}
@@ -1538,7 +1583,8 @@ func (s *OpenAIGatewayService) ProxyResponsesWebSocketFromClient(
 		if sessionLease == nil {
 			return
 		}
-		if !lastTurnClean {
+		// 「仅设备」档：官方客户端的上游连接随它自己的会话结束而关闭，不留在池里等别人。
+		if !lastTurnClean || baseAcquireReq.CodexDirect {
 			sessionLease.MarkBroken()
 		}
 		unpinSessionConn(sessionConnID)
@@ -1710,7 +1756,7 @@ func (s *OpenAIGatewayService) ProxyResponsesWebSocketFromClient(
 		if contextWindowBoundary.Changed {
 			if contextWindowBoundary.PreviousResponseIDRemoved {
 				responsesLite := isOpenAIResponsesLiteWebSocketPayload(boundaryPayload)
-				if compatBody, compatChanged, compatErr := normalizeOpenAIResponsesWebSocketCompatibilityBodyWithConfig(s.cfg, boundaryPayload, account, responsesLite); compatErr != nil {
+				if compatBody, compatChanged, compatErr := s.normalizeOpenAIWSFrameCompatibility(c, account, boundaryPayload, responsesLite); compatErr != nil {
 					return NewOpenAIWSClientCloseError(coderws.StatusPolicyViolation, "invalid websocket request payload", compatErr)
 				} else if compatChanged {
 					boundaryPayload = compatBody

@@ -370,29 +370,38 @@ func applyCodexAccountIdentityClientMetadataRaw(body []byte, account *Account, a
 	next := body
 	changed := false
 	originalBodySessionID := ""
-	if cm := gjson.GetBytes(body, "client_metadata"); cm.IsObject() {
-		clientMetadata := map[string]any{}
-		if err := json.Unmarshal([]byte(cm.Raw), &clientMetadata); err != nil {
-			return body, false, fmt.Errorf("decode client_metadata for account identity: %w", err)
+	if cm := root.Get("client_metadata"); cm.IsObject() {
+		if sessionID := cm.Get("session_id"); sessionID.Type == gjson.String {
+			originalBodySessionID = sessionID.Str
 		}
-		originalBodySessionID, _ = clientMetadata["session_id"].(string)
-		metadataChanged := applyCodexAccountIdentityFields(clientMetadata, account, apiKeyID)
-		if applyCodexAccountIdentityEmbeddedMetadata(clientMetadata, account, apiKeyID) {
-			metadataChanged = true
-		}
-		if metadataChanged {
-			raw, err := json.Marshal(clientMetadata)
-			if err != nil {
-				return body, false, fmt.Errorf("encode account-scoped client_metadata: %w", err)
+		// 逐项原地替换值：客户端的 client_metadata 键序（官方是 HashMap，每个请求都不同）和其余字节保持原样，
+		// 整个对象重新编码会把键排成字母序。
+		scoped := make(map[string]string)
+		for _, field := range codexAccountIdentityFieldsFor(account) {
+			value := cm.Get(escapeCodexMetadataPathKey(field.name))
+			if value.Type != gjson.String || strings.TrimSpace(value.Str) == "" {
+				continue
 			}
-			var setErr error
-			next, setErr = sjson.SetRawBytes(next, "client_metadata", raw)
-			if setErr != nil {
-				return body, false, fmt.Errorf("splice account-scoped client_metadata: %w", setErr)
+			if next := scopeCodexAccountIdentityValue(account, apiKeyID, field.kind, value.Str); next != value.Str {
+				scoped[field.name] = next
+			}
+		}
+		if turnMetadata := cm.Get(escapeCodexMetadataPathKey(openAIWSTurnMetadataHeader)); turnMetadata.Type == gjson.String && strings.TrimSpace(turnMetadata.Str) != "" {
+			if next, ok := scopeCodexAccountTurnMetadata(turnMetadata.Str, account, apiKeyID); ok {
+				scoped[openAIWSTurnMetadataHeader] = next
+			}
+		}
+		for name, value := range scoped {
+			literal, err := marshalOpenAIUpstreamJSON(value)
+			if err != nil {
+				return body, false, fmt.Errorf("encode account-scoped client_metadata.%s: %w", name, err)
+			}
+			if next, err = sjson.SetRawBytes(next, "client_metadata."+escapeCodexMetadataPathKey(name), literal); err != nil {
+				return body, false, fmt.Errorf("splice account-scoped client_metadata.%s: %w", name, err)
 			}
 			changed = true
 		}
-		if isCodexGuardianClientMetadata(clientMetadata) {
+		if subagent := cm.Get(escapeCodexMetadataPathKey(openAISubagentHeader)); subagent.Type == gjson.String && subagent.Str == codexGuardianSubagent {
 			input, inputChanged, err := scopeCodexGuardianInputRaw(root.Get("input"), account, apiKeyID)
 			if err != nil {
 				return body, false, fmt.Errorf("scope guardian session line: %w", err)

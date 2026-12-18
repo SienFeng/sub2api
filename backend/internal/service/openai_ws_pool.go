@@ -2,6 +2,7 @@ package service
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"math"
@@ -14,6 +15,7 @@ import (
 	"time"
 
 	"github.com/Wei-Shaw/sub2api/internal/config"
+	coderws "github.com/coder/websocket"
 	"golang.org/x/sync/errgroup"
 )
 
@@ -81,6 +83,9 @@ type openAIWSAcquireRequest struct {
 	ForceNewConn bool
 	// ForcePreferredConn: 强制本次只使用 PreferredConnID，禁止漂移到其它连接。
 	ForcePreferredConn bool
+	// CodexDirect：请求来自「仅设备」档的官方客户端（usesCodexDirectHeaders）。官方每个线程一条上游连接、跨回合复用，
+	// 不预建空闲连接（codex-rs core/src/client.rs ModelClientSession）：连接按会话、线程编号区分，也不为它预建连接。
+	CodexDirect bool
 }
 
 type openAIWSHandshakeCompatibilityKey struct {
@@ -213,6 +218,33 @@ func (l *openAIWSConnLease) WriteJSONWithContextTimeout(ctx context.Context, val
 	return conn.writeJSONWithTimeout(ctx, value, timeout)
 }
 
+// TakeCodexDirectContinuation 取走这条连接上可续写的上一回复（见 openAIWSConn.codexDirectContinuation）。
+func (l *openAIWSConnLease) TakeCodexDirectContinuation() *codexDirectWSContinuation {
+	conn, err := l.activeConn()
+	if err != nil {
+		return nil
+	}
+	return conn.codexDirectContinuation.Swap(nil)
+}
+
+// SetCodexDirectContinuation 记下这条连接上刚完整走完的请求与回复。
+func (l *openAIWSConnLease) SetCodexDirectContinuation(next *codexDirectWSContinuation) {
+	if conn, err := l.activeConn(); err == nil {
+		conn.codexDirectContinuation.Store(next)
+	}
+}
+
+// WriteTextWithContextTimeout 把 payload 原样作为一个文本帧写出（见 openAIWSTextFrameWriter）。
+func (l *openAIWSConnLease) WriteTextWithContextTimeout(ctx context.Context, payload []byte, timeout time.Duration) error {
+	conn, err := l.activeConn()
+	if err != nil {
+		return err
+	}
+	return conn.withWriteTimeout(ctx, timeout, func(writeCtx context.Context) error {
+		return conn.writeText(payload, writeCtx)
+	})
+}
+
 func (l *openAIWSConnLease) WriteJSONContext(ctx context.Context, value any) error {
 	conn, err := l.activeConn()
 	if err != nil {
@@ -314,6 +346,10 @@ type openAIWSConn struct {
 	createdAtNano atomic.Int64
 	lastUsedNano  atomic.Int64
 	prewarmed     atomic.Bool
+
+	// codexDirectContinuation 是「仅设备」档 HTTP 转 WebSocket 在这条连接上最近一次完整走完的请求与回复，
+	// 下一个请求据此按官方规则改发续写帧。每次写帧都会先清掉它，别的请求用过这条连接就不能再接着续写。
+	codexDirectContinuation atomic.Pointer[codexDirectWSContinuation]
 }
 
 func newOpenAIWSConn(id string, _ int64, ws openAIWSClientConn, handshakeHeaders http.Header) *openAIWSConn {
@@ -572,6 +608,12 @@ func (c *openAIWSConn) closeWith(force bool) {
 }
 
 func (c *openAIWSConn) writeJSONWithTimeout(parent context.Context, value any, timeout time.Duration) error {
+	return c.withWriteTimeout(parent, timeout, func(writeCtx context.Context) error {
+		return c.writeJSON(value, writeCtx)
+	})
+}
+
+func (c *openAIWSConn) withWriteTimeout(parent context.Context, timeout time.Duration, write func(context.Context) error) error {
 	if c == nil {
 		return errOpenAIWSConnClosed
 	}
@@ -586,12 +628,39 @@ func (c *openAIWSConn) writeJSONWithTimeout(parent context.Context, value any, t
 		writeCtx = context.Background()
 	}
 	if timeout <= 0 {
-		return c.writeJSON(value, writeCtx)
+		return write(writeCtx)
 	}
 	var cancel context.CancelFunc
 	writeCtx, cancel = context.WithTimeout(writeCtx, timeout)
 	defer cancel()
-	return c.writeJSON(value, writeCtx)
+	return write(writeCtx)
+}
+
+// writeText 原样写出一个文本帧；底层连接不支持时退回 WriteJSON（json.RawMessage 会被重新紧凑编码）。
+func (c *openAIWSConn) writeText(payload []byte, writeCtx context.Context) error {
+	c.writeMu.Lock()
+	defer c.writeMu.Unlock()
+	if c.ws == nil {
+		return errOpenAIWSConnClosed
+	}
+	c.codexDirectContinuation.Store(nil)
+	if writeCtx == nil {
+		writeCtx = context.Background()
+	}
+	var err error
+	if writer, ok := c.ws.(openAIWSTextFrameWriter); ok {
+		err = writer.WriteFrame(writeCtx, coderws.MessageText, payload)
+	} else {
+		err = c.ws.WriteJSON(writeCtx, json.RawMessage(payload))
+	}
+	if err != nil {
+		return err
+	}
+	if !c.responseCreateSent {
+		c.recordInitialWebSearch(payload)
+	}
+	c.touch()
+	return nil
 }
 
 func (c *openAIWSConn) writeJSON(value any, writeCtx context.Context) error {
@@ -600,6 +669,7 @@ func (c *openAIWSConn) writeJSON(value any, writeCtx context.Context) error {
 	if c.ws == nil {
 		return errOpenAIWSConnClosed
 	}
+	c.codexDirectContinuation.Store(nil)
 	if writeCtx == nil {
 		writeCtx = context.Background()
 	}
@@ -1154,7 +1224,7 @@ func (p *openAIWSConnPool) acquire(ctx context.Context, req openAIWSAcquireReque
 
 retryAcquire:
 	accountID := req.Account.ID
-	compatibility := normalizeOpenAIWSHandshakeCompatibility(req.Account, req.Headers)
+	compatibility := req.handshakeCompatibility()
 	routingAffinity := normalizeOpenAIWSRoutingAffinity(req.Headers)
 	effectiveMaxConns := p.effectiveMaxConnsByAccount(req.Account)
 	if effectiveMaxConns <= 0 {
@@ -1853,7 +1923,8 @@ func (p *openAIWSConnPool) ensureTargetIdleAsync(accountID int64) {
 	}
 	ap.mu.Lock()
 	defer ap.mu.Unlock()
-	if ap.lastAcquire == nil {
+	if ap.lastAcquire == nil || ap.lastAcquire.CodexDirect {
+		// 官方客户端不预建连接；按某个线程的握手头预建的连接也只能给这个线程用。
 		return
 	}
 	if ap.prewarmActive {
@@ -2162,7 +2233,7 @@ func (p *openAIWSConnPool) dialConn(ctx context.Context, req openAIWSAcquireRequ
 	accountID := req.Account.ID
 	evict := func() { p.evictConn(accountID, id) }
 	pooledConn.onPeerClosed.Store(&evict)
-	pooledConn.handshakeCompatibility = normalizeOpenAIWSHandshakeCompatibility(req.Account, req.Headers)
+	pooledConn.handshakeCompatibility = req.handshakeCompatibility()
 	pooledConn.routingAffinity = normalizeOpenAIWSRoutingAffinity(req.Headers)
 	return pooledConn, nil
 }
@@ -2343,7 +2414,18 @@ func cloneOpenAIWSAcquireRequestPtr(req *openAIWSAcquireRequest) *openAIWSAcquir
 func sameOpenAIWSPrewarmTarget(a, b openAIWSAcquireRequest) bool {
 	return stringsTrim(a.WSURL) == stringsTrim(b.WSURL) &&
 		stringsTrim(a.ProxyURL) == stringsTrim(b.ProxyURL) &&
-		normalizeOpenAIWSHandshakeCompatibility(a.Account, a.Headers) == normalizeOpenAIWSHandshakeCompatibility(b.Account, b.Headers)
+		a.handshakeCompatibility() == b.handshakeCompatibility()
+}
+
+// handshakeCompatibility 是这次取连接要求的握手兼容键：官方客户端直连形态（CodexDirect）另按会话、线程编号区分，
+// 一条连接只承载它握手时所属线程的请求。
+func (req openAIWSAcquireRequest) handshakeCompatibility() openAIWSHandshakeCompatibilityKey {
+	key := normalizeOpenAIWSHandshakeCompatibility(req.Account, req.Headers)
+	if req.CodexDirect {
+		key.sessionIDHyphen = normalizeOpenAIWSStableIdentityHeader(req.Headers, "session-id")
+		key.threadID = normalizeOpenAIWSStableIdentityHeader(req.Headers, "thread-id")
+	}
+	return key
 }
 
 func normalizeOpenAIWSBetaFeatures(headers http.Header) string {

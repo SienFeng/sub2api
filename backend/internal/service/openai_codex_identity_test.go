@@ -346,3 +346,63 @@ func TestCodexCanonicalUserAgentFallsBackWithoutResolver(t *testing.T) {
 	require.Equal(t, codexCLIUserAgent, CodexCanonicalUserAgent())
 	require.Equal(t, codexCLIVersion, CodexCanonicalClientVersion())
 }
+
+// 正文 client_metadata.originator 从 rust-v0.179.0-alpha.3 开始出现（openai/codex #68053）。预发布号必须参与比较，
+// 并且按数字比较；不是 semver 写法的版本号分不出先后，按还没有这一项处理。
+func TestCodexVersionSendsBodyOriginator(t *testing.T) {
+	for version, want := range map[string]bool{
+		"0.146.0":           false,
+		"0.178.0-alpha.7":   false,
+		"0.179.0-alpha.2":   false,
+		"0.179.0-alpha.3":   true,
+		"0.179.0-alpha.5.1": true,
+		"0.179.0-alpha.10":  true,
+		"0.179.0":           true,
+		"0.180.0-alpha.1":   true,
+		"0.179.0.1":         false,
+	} {
+		require.Equal(t, want, codexVersionSendsBodyOriginator(version), version)
+	}
+}
+
+// 只改客户端自带的 client_metadata 对象，其余请求原样转发：没有 client_metadata 时不凭空补，不是对象时不改结构；
+// Messages 兼容桥接的出站请求头不带 originator，正文也不动；API Key 账号和 Grok 账号走的不是 Codex 接口。
+func TestAlignCodexBodyOriginatorLeavesOtherRequestsUntouched(t *testing.T) {
+	SetCodexCanonicalUserAgentResolver(func() string {
+		return "Codex Desktop/0.179.0-alpha.5.1 (Mac OS 26.0.1; arm64) unknown (Codex Desktop; 26.1215.22330)"
+	})
+	t.Cleanup(func() { SetCodexCanonicalUserAgentResolver(nil) })
+	svc := &OpenAIGatewayService{cfg: &config.Config{}}
+	oauth := &Account{Platform: PlatformOpenAI, Type: AccountTypeOAuth}
+	apiKey := &Account{Platform: PlatformOpenAI, Type: AccountTypeAPIKey}
+	grok := &Account{Platform: PlatformGrok, Type: AccountTypeOAuth}
+
+	for name, tc := range map[string]struct {
+		account *Account
+		body    string
+	}{
+		"没有 client_metadata":     {oauth, `{"model":"gpt-6.1-sol","input":[]}`},
+		"client_metadata 为 null": {oauth, `{"model":"gpt-6.1-sol","client_metadata":null}`},
+		"Messages 兼容桥接":          {oauth, `{"model":"gpt-6.1-sol","prompt_cache_key":"anthropic-metadata-1","client_metadata":{"originator":"codex_exec"}}`},
+		"API Key 账号":             {apiKey, `{"model":"gpt-6.1-sol","client_metadata":{"originator":"codex_exec"}}`},
+		"Grok 账号":                {grok, `{"model":"grok-5","client_metadata":{"originator":"codex_exec"}}`},
+	} {
+		require.Equal(t, tc.body, string(svc.alignCodexBodyOriginator(nil, tc.account, []byte(tc.body))), name)
+	}
+}
+
+// 只有 OpenAI 平台的 Codex 账号去掉 Accept-Language；API Key 账号、Grok 照旧，没有账号时（WebSocket 握手允许）不出错。
+func TestCodexAccountDropsAcceptLanguage(t *testing.T) {
+	for name, tc := range map[string]struct {
+		account *Account
+		want    bool
+	}{
+		"没有账号":          {nil, false},
+		"Codex 账号":      {&Account{Platform: PlatformOpenAI, Type: AccountTypeOAuth}, true},
+		"Setup Token":   {&Account{Platform: PlatformOpenAI, Type: AccountTypeSetupToken}, true},
+		"API Key 账号":    {&Account{Platform: PlatformOpenAI, Type: AccountTypeAPIKey}, false},
+		"Grok OAuth 账号": {&Account{Platform: PlatformGrok, Type: AccountTypeOAuth}, false},
+	} {
+		require.Equal(t, tc.want, codexAccountDropsAcceptLanguage(tc.account), name)
+	}
+}

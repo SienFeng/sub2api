@@ -11,6 +11,7 @@ import (
 	"github.com/google/uuid"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+	"github.com/tidwall/gjson"
 )
 
 const testCodexFingerprintSeed = "11111111-1111-4111-8111-111111111111"
@@ -762,6 +763,28 @@ func TestApplyCodexFingerprintClientMetadataRaw_MatchesMapVariant(t *testing.T) 
 			})
 		}
 	}
+}
+
+// 「仅设备」档只换设备编号（client_metadata 一项和内嵌 turn metadata 一项），原地替换，客户端的键序原样保留：
+// 官方的 client_metadata 是 HashMap，每个请求顺序都不同，整个对象重新编码会排成字母序。
+func TestApplyCodexFingerprintClientMetadataRaw_DeviceModeKeepsClientKeyOrder(t *testing.T) {
+	account := newTestOAuthAccount(4244, map[string]any{codexFingerprintModeExtraKey: string(codexFingerprintDevice)})
+	ids := resolveCodexFingerprintIDs(account, "client-sess-order", codexFingerprintDevice)
+	require.NotNil(t, ids)
+	body := []byte(`{"model":"gpt-6.1-sol","client_metadata":{"x-codex-window-id":"w:0","x-codex-turn-metadata":"{\"installation_id\":\"real-install\",\"note\":\"<a&b>\"}","turn_id":"t","x-codex-installation-id":"real-install","session_id":"s"}}`)
+
+	out, changed, err := applyCodexFingerprintClientMetadataRaw(body, ids)
+	require.NoError(t, err)
+	require.True(t, changed)
+	var keys []string
+	gjson.GetBytes(out, "client_metadata").ForEach(func(key, _ gjson.Result) bool {
+		keys = append(keys, key.String())
+		return true
+	})
+	require.Equal(t, []string{"x-codex-window-id", "x-codex-turn-metadata", "turn_id", "x-codex-installation-id", "session_id"}, keys)
+	require.Equal(t, ids.installationID, gjson.GetBytes(out, "client_metadata.x-codex-installation-id").String())
+	require.Equal(t, ids.installationID, gjson.Get(gjson.GetBytes(out, "client_metadata.x-codex-turn-metadata").String(), "installation_id").String())
+	require.NotContains(t, string(out), `\u003c`)
 }
 
 func TestApplyCodexFingerprintClientMetadataRaw_PreservesUnrelatedFields(t *testing.T) {

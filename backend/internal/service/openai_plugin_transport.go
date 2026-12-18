@@ -20,6 +20,13 @@ func (s *OpenAIGatewayService) doOpenAIUpstream(request *http.Request, proxyURL 
 	if err := applyCodexRequestCompression(request, account); err != nil {
 		return nil, err
 	}
+	// 官方用 ChatGPT 登录时 HTTP 对话请求默认 zstd 压缩（codex-rs core/src/client.rs，EnableRequestCompression
+	// 默认开启）。「仅设备」档发往 ChatGPT 的请求照做，不取决于账号开关；已压缩的请求不会重复压缩。
+	if source, err := resolveCredentialAccount(request.Context(), s.accountRepo, account); err == nil && usesCodexDirectTransport(source) {
+		if err := compressCodexRequestBody(request); err != nil {
+			return nil, err
+		}
+	}
 	return s.doCodexDirect(request, account, func() (*http.Response, error) {
 		return s.httpUpstream.Do(request, proxyURL, account.ID, account.Concurrency)
 	})

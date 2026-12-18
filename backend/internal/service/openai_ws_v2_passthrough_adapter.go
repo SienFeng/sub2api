@@ -765,8 +765,9 @@ func (s *OpenAIGatewayService) proxyResponsesWebSocketV2Passthrough(
 		firstClientMessage = next
 	}
 	firstClientMessage = fixCodexTimezone(firstClientMessage, codexAccountIdentitySource(c, account))
+	firstClientMessage = s.alignCodexBodyOriginator(c, account, firstClientMessage)
 	firstMessageResponsesLite := isOpenAIResponsesLiteWebSocketPayload(firstClientMessage)
-	if normalized, compatibilityChanged, normalizeErr := normalizeOpenAIResponsesWebSocketCompatibilityBodyWithConfig(s.cfg, firstClientMessage, account, firstMessageResponsesLite); normalizeErr != nil {
+	if normalized, compatibilityChanged, normalizeErr := s.normalizeOpenAIWSFrameCompatibility(c, account, firstClientMessage, firstMessageResponsesLite); normalizeErr != nil {
 		return fmt.Errorf("normalize first websocket response.create: %w", normalizeErr)
 	} else if compatibilityChanged {
 		firstClientMessage = normalized
@@ -787,6 +788,9 @@ func (s *OpenAIGatewayService) proxyResponsesWebSocketV2Passthrough(
 	}
 	if accountScoped {
 		firstClientMessage = accountScopedFirst
+	}
+	if firstClientMessage, scopeErr = alignCodexDirectWSFrame(c, account, firstClientMessage); scopeErr != nil {
+		return NewOpenAIWSClientCloseError(coderws.StatusPolicyViolation, "invalid websocket request payload", scopeErr)
 	}
 	// 入口已为本账号解析并暂存设备编号；握手头也读取同一份。
 	codexFingerprint := stagedCodexFingerprintIDs(c, account)
@@ -1038,7 +1042,8 @@ func (s *OpenAIGatewayService) proxyResponsesWebSocketV2Passthrough(
 			responsesLite := isResponseCreate && isOpenAIResponsesLiteWebSocketPayload(payload)
 			if isResponseCreate {
 				payload = fixCodexTimezone(payload, codexAccountIdentitySource(c, account))
-				if normalized, compatibilityChanged, normalizeErr := normalizeOpenAIResponsesWebSocketCompatibilityBodyWithConfig(s.cfg, payload, account, responsesLite); normalizeErr != nil {
+				payload = s.alignCodexBodyOriginator(c, account, payload)
+				if normalized, compatibilityChanged, normalizeErr := s.normalizeOpenAIWSFrameCompatibility(c, account, payload, responsesLite); normalizeErr != nil {
 					return payload, nil, NewOpenAIWSClientCloseError(coderws.StatusPolicyViolation, "invalid websocket request payload", normalizeErr)
 				} else if compatibilityChanged {
 					payload = normalized
@@ -1061,6 +1066,9 @@ func (s *OpenAIGatewayService) proxyResponsesWebSocketV2Passthrough(
 				}
 				if accountScoped {
 					payload = accountScopedPayload
+				}
+				if payload, scopeErr = alignCodexDirectWSFrame(c, account, payload); scopeErr != nil {
+					return payload, nil, NewOpenAIWSClientCloseError(coderws.StatusPolicyViolation, "invalid websocket request payload", scopeErr)
 				}
 				convergedPayload, fingerprintErr := applyCodexWSFingerprintToFrame(payload, codexFingerprint)
 				if fingerprintErr != nil {

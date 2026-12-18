@@ -8,7 +8,11 @@ import (
 	"sync/atomic"
 
 	"github.com/Wei-Shaw/sub2api/internal/pkg/openai"
+	"github.com/gin-gonic/gin"
 	"github.com/google/uuid"
+	"github.com/tidwall/gjson"
+	"github.com/tidwall/sjson"
+	"golang.org/x/mod/semver"
 )
 
 // codexUpstreamMinVersion 上游 /backend-api/codex 接受的最低 version 头：
@@ -172,6 +176,67 @@ func codexClientVersionFromUA(ua string) string {
 		return codexCLIVersion
 	}
 	return version
+}
+
+// codexBodyOriginatorMinVersion 是官方客户端开始在正文 client_metadata 里写 originator 的版本：
+// openai/codex #68053 首次出现在 rust-v0.179.0-alpha.3，alpha.2 和 0.178.x 的正文都没有这一项。
+const codexBodyOriginatorMinVersion = "v0.179.0-alpha.3"
+
+// codexVersionSendsBodyOriginator 判断该版本的官方客户端是否在正文 client_metadata 里写 originator。
+// 按 semver 比较，预发布号参与比较（alpha.2 < alpha.3 < alpha.10 < 正式版）；CompareVersions 会丢掉
+// 预发布号，分不出 alpha.2 和 alpha.3。不是 semver 写法的版本号（如四段数字）分不出先后，按还没有这一项处理。
+func codexVersionSendsBodyOriginator(version string) bool {
+	v := "v" + strings.TrimSpace(version)
+	return semver.IsValid(v) && semver.Compare(v, codexBodyOriginatorMinVersion) >= 0
+}
+
+// alignCodexBodyOriginator 让正文 client_metadata.originator 与出站 originator 请求头一致。
+// 官方客户端从 0.179.0-alpha.3 起在请求头和正文里写同一个程序名（codex-rs core/src/responses_metadata.rs
+// client_metadata、core/src/client.rs add_originator_header）。请求头已统一成网关的对外身份，正文照转的话，
+// 各台电脑的程序名（codex_exec、codex-tui、Codex Desktop）会和请求头对不上；对外版本还没有这一项时，
+// 0.179 客户端带来的这一项又和对外版本对不上。所以对外版本带这一项时写入请求头的程序名，否则去掉。
+//
+// 生效条件与请求头统一相同：发往 ChatGPT Codex 接口的账号（Grok 的 OAuth 账号发往 xAI，不带 Codex 身份头）
+// 且强制统一开启（关闭时请求头保留客户端自己的程序名，正文也原样保留）。只改客户端自带的 client_metadata
+// 对象，不凭空创建；Messages 兼容桥接不是官方 /responses 请求，出站请求头不带 originator，正文也不动。
+func (s *OpenAIGatewayService) alignCodexBodyOriginator(c *gin.Context, account *Account, body []byte) []byte {
+	if !account.UsesOpenAICodexProtocol() || account.Platform == PlatformGrok || !codexIdentityEnforcement.Load() {
+		return body
+	}
+	metadata := gjson.GetBytes(body, "client_metadata")
+	if !metadata.IsObject() || isOpenAICompatMessagesBridgeContext(c) || isOpenAICompatMessagesBridgeBody(body) {
+		return body
+	}
+	identity := resolveCodexOutboundIdentity(s.codexIdentityOverrideUA(account))
+	current := metadata.Get("originator")
+	var (
+		next []byte
+		err  error
+	)
+	switch {
+	case codexVersionSendsBodyOriginator(identity.version):
+		if current.Type == gjson.String && current.Str == identity.originator {
+			return body
+		}
+		next, err = sjson.SetBytes(body, "client_metadata.originator", identity.originator)
+	case current.Exists():
+		next, err = sjson.DeleteBytes(body, "client_metadata.originator")
+	default:
+		return body
+	}
+	if err != nil {
+		// 路径是常量，sjson 只会因路径非法报错；真走到这里时保持原文，不发出改了一半的正文。
+		return body
+	}
+	return next
+}
+
+// codexAccountDropsAcceptLanguage 判断账号转出去的请求是否去掉客户端带来的 Accept-Language。
+// 官方 Codex 客户端的任何请求都不带这个头：codex-rs 源码里没有它，0.179 命令行与 App 内置版本的抓包也没有。
+// 电脑上的其它程序、Node 的 fetch（默认补 "*"）会带上，照转就和官方对不上，所以 OpenAI 平台的 Codex 账号
+// 一律去掉，与指纹档位、身份统一开关无关。API Key 账号照旧转发；Grok 发往 xAI，不在此列。
+func codexAccountDropsAcceptLanguage(account *Account) bool {
+	return account.UsesOpenAICodexProtocol() && account.Platform != PlatformGrok
 }
 
 // ensureCodexIdentityHeaders 补齐 OAuth（ChatGPT 内部接口）出站请求所需的 Codex 身份头。

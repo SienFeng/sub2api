@@ -1,11 +1,17 @@
 package service
 
 import (
+	"errors"
 	"net/http"
 	"strconv"
 	"strings"
 	"sync"
 	"time"
+
+	"github.com/Wei-Shaw/sub2api/internal/pkg/openai"
+	coderws "github.com/coder/websocket"
+	"github.com/gin-gonic/gin"
+	"golang.org/x/mod/semver"
 )
 
 // openAIWSMaxMessageBytesHeader is the WebSocket handshake response header the
@@ -141,4 +147,31 @@ func SetOpenAIWSClientMaxMessageBytesHeader(headers http.Header, readLimit int64
 		return
 	}
 	headers.Set(openAIWSMaxMessageBytesHeader, strconv.FormatInt(readLimit, 10))
+}
+
+// ErrOpenAIWSClientHTTPFallback 表示请求交还给客户端改走 HTTP，不是账号或上游故障。
+var ErrOpenAIWSClientHTTPFallback = errors.New("websocket message exceeds the upstream limit; client falls back to HTTP")
+
+// NewOpenAIWSClientHTTPFallbackCloseError 在回应前以 1009 关闭客户端连接。官方 Codex 客户端据此判定
+// WebsocketMessageTooLarge，自己改走 HTTP 并用完整历史重发（codex-api endpoint/responses_websocket.rs，
+// core client.rs try_switch_fallback_transport），与官方服务器拒收过大消息时的表现一致。
+func NewOpenAIWSClientHTTPFallbackCloseError() error {
+	return NewOpenAIWSClientCloseError(coderws.StatusMessageTooBig,
+		"message exceeds the upstream websocket limit; retry over HTTPS", ErrOpenAIWSClientHTTPFallback)
+}
+
+// codexMessageTooBigFallbackMinVersion 是官方客户端开始把回应前的 1009 关闭当作 WebsocketMessageTooLarge、
+// 立即改走 HTTP 的版本（rust-v0.170.0 的 codex-api endpoint/responses_websocket.rs；0.169.0 还没有）。
+// 更早的版本把它当普通断线反复重试。
+const codexMessageTooBigFallbackMinVersion = "v0.170.0"
+
+// usesCodexClientHTTPFallback 判断上游 WebSocket 放不下的首帧能否交还客户端改走 HTTP：
+// 「仅设备」档的官方客户端，且版本会按 1009 立即回落；其余仍由 sub2api 桥接到 HTTP。
+func usesCodexClientHTTPFallback(c *gin.Context, account *Account) bool {
+	if !usesCodexDirectBody(c, account) {
+		return false
+	}
+	version := NormalizeCodexClientVersion(openai.CodexUserAgentVersion(c.GetHeader("User-Agent")))
+	v := "v" + version
+	return version != "" && semver.IsValid(v) && semver.Compare(v, codexMessageTooBigFallbackMinVersion) >= 0
 }

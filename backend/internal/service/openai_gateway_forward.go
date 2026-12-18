@@ -90,6 +90,7 @@ func (s *OpenAIGatewayService) Forward(ctx context.Context, c *gin.Context, acco
 
 	// 放在执行作用域之后、正文规整之前：前者要用客户端原文取键，后者会清掉换算日期要用的条目时刻。
 	body = fixCodexTimezone(body, codexAccountIdentitySource(c, account))
+	body = s.alignCodexBodyOriginator(c, account, body)
 	normalizedBody, normalized, err := normalizeOpenAICodexCompactReasoningEffortForAccount(c, account, body)
 	if err != nil {
 		return nil, err
@@ -454,8 +455,11 @@ func (s *OpenAIGatewayService) Forward(ctx context.Context, c *gin.Context, acco
 			upstreamModel = compactModel
 		}
 	}
+	// 「仅设备」档的官方客户端按直连写法组装正文（usesCodexDirectBody）：0.179 起官方不发顶层 instructions，
+	// 基础提示词就在 input 的 developer 消息里，不再补一份。
+	directBody := account.UsesOpenAICodexProtocol() && usesCodexDirectBody(c, account)
 	instructionsEmpty := requestView.InstructionsEmpty
-	if instructionsEmpty && account.UsesOpenAICodexProtocol() && !compatMessagesBridge && !nativeCNResponses {
+	if instructionsEmpty && account.UsesOpenAICodexProtocol() && !compatMessagesBridge && !nativeCNResponses && !directBody {
 		markPatchSet("instructions", defaultCodexSynthInstructions(upstreamModel))
 	}
 	if billingModel != requestedModel {
@@ -563,7 +567,37 @@ func (s *OpenAIGatewayService) Forward(ctx context.Context, c *gin.Context, acco
 		}
 	}
 
-	if account.UsesOpenAICodexProtocol() {
+	if account.UsesOpenAICodexProtocol() && directBody {
+		// 「仅设备」档的官方客户端与透传线路同样逐字节处理（prepareCodexDirectHTTPBody）。先落下此前的改写：
+		// 原地补丁直接写进正文；只能在 map 上完成的改写（少见，如图片工具桥接）按原有方式编码一次。
+		if err := flushPatches(); err != nil {
+			return nil, err
+		}
+		if reqBody != nil {
+			if bodyModified {
+				encoded, marshalErr := marshalOpenAIUpstreamJSON(reqBody)
+				if marshalErr != nil {
+					return nil, fmt.Errorf("serialize request body: %w", marshalErr)
+				}
+				body = encoded
+			}
+			reqBody = nil
+		}
+		prepared, clientKey, prepareErr := s.prepareCodexDirectHTTPBody(c, account, body, responsesLite)
+		if prepareErr != nil {
+			return nil, prepareErr
+		}
+		body = prepared
+		requestView = newOpenAIRequestView(body)
+		bodyModified = false
+		clientPromptCacheKey = clientKey
+		if strings.TrimSpace(clientKey) != "" {
+			// 正文里已是按账号换算后的值；请求头构造器用电脑原本的值按同一命名空间换算一次。
+			promptCacheKey = clientKey
+		} else if requestView.PromptCacheKey != "" {
+			promptCacheKey = requestView.PromptCacheKey
+		}
+	} else if account.UsesOpenAICodexProtocol() {
 		decoded, decodeErr := ensureReqBody()
 		if decodeErr != nil {
 			return nil, decodeErr
@@ -817,6 +851,17 @@ func (s *OpenAIGatewayService) Forward(ctx context.Context, c *gin.Context, acco
 		requestView = newOpenAIRequestView(body)
 		reqBody = nil
 	}
+	if directBody {
+		alignedBody, aligned, alignErr := alignCodexDirectBody(body, codexAccountIdentitySource(c, account), getAPIKeyIDFromContext(c), responsesLite, c.GetHeader(openAISubagentHeader))
+		if alignErr != nil {
+			return nil, fmt.Errorf("align codex request body: %w", alignErr)
+		}
+		if aligned {
+			body = alignedBody
+			requestView = newOpenAIRequestView(body)
+			reqBody = nil
+		}
+	}
 	// 剥离本会话已被上游判定失效的加密项（invalid_encrypted_content lineage），
 	// 阻断同一失效密文随客户端历史在每一轮重复触发"被拒→剥离→重试/重连"。
 	// lineage 会话键统一按进场形态的 body 派生：后续重试可能改写 body，
@@ -870,6 +915,11 @@ func (s *OpenAIGatewayService) Forward(ctx context.Context, c *gin.Context, acco
 		wsReqBody, err := ensureReqBody()
 		if err != nil {
 			return nil, err
+		}
+		// 「仅设备」档按电脑的原文排版每一帧（encodeCodexDirectWSFrame）；此时 body 正是 wsReqBody 解码自的字节。
+		var wsDirectFrameTemplate []byte
+		if directBody {
+			wsDirectFrameTemplate = body
 		}
 		_, hasPreviousResponseID := wsReqBody["previous_response_id"]
 		logOpenAIWSModeDebug(
@@ -971,6 +1021,7 @@ func (s *OpenAIGatewayService) Forward(ctx context.Context, c *gin.Context, acco
 				c,
 				account,
 				wsReqBody,
+				wsDirectFrameTemplate,
 				clientPromptCacheKey,
 				wsExecutionScope,
 				token,
@@ -998,6 +1049,10 @@ func (s *OpenAIGatewayService) Forward(ctx context.Context, c *gin.Context, acco
 			reason, retryable := classifyOpenAIWSReconnectReason(wsErr)
 			if reason != "" {
 				wsLastFailureReason = reason
+			}
+			// 「仅设备」档发出的续写帧失败（例如连接上的上一回复已失效）：与官方重置续写状态一样，改发完整帧重试一次。
+			if retryCodexDirectWSWithFullFrame(c) {
+				continue
 			}
 			// previous_response_not_found 说明续链锚点不可用：
 			// 对非 function_call_output 场景，允许一次“去掉 previous_response_id 后重放”。
@@ -1582,8 +1637,12 @@ func (s *OpenAIGatewayService) buildUpstreamRequest(ctx context.Context, c *gin.
 	}
 
 	// Whitelist passthrough headers
+	dropAcceptLanguage := codexAccountDropsAcceptLanguage(account)
 	for key, values := range c.Request.Header {
 		lowerKey := strings.ToLower(key)
+		if dropAcceptLanguage && lowerKey == "accept-language" {
+			continue
+		}
 		if openaiAllowedHeaders[lowerKey] {
 			for _, v := range values {
 				req.Header.Add(key, v)
