@@ -338,6 +338,7 @@ export interface GroupRateMultiplierEntry {
   user_status: string
   rate_multiplier?: number | null
   rpm_override?: number | null
+  max_reasoning_effort?: string | null
 }
 
 /**
@@ -446,6 +447,60 @@ export async function clearGroupRPMOverrides(id: number): Promise<{ message: str
 }
 
 /**
+ * Per-user reasoning effort cap entry for a user in a group
+ */
+export interface GroupReasoningEffortOverrideEntry {
+  user_id: number
+  user_name: string
+  user_email: string
+  user_notes: string
+  user_status: string
+  max_reasoning_effort: string
+}
+
+/**
+ * Get per-user reasoning effort caps for a group (subset of rate-multipliers endpoint).
+ */
+export async function getGroupReasoningEffortOverrides(id: number): Promise<GroupReasoningEffortOverrideEntry[]> {
+  const { data } = await apiClient.get<GroupRateMultiplierEntry[]>(
+    `/admin/groups/${id}/rate-multipliers`
+  )
+  return data
+    .filter(e => typeof e.max_reasoning_effort === 'string' && e.max_reasoning_effort !== '')
+    .map(e => ({
+      user_id: e.user_id,
+      user_name: e.user_name,
+      user_email: e.user_email,
+      user_notes: e.user_notes,
+      user_status: e.user_status,
+      max_reasoning_effort: e.max_reasoning_effort as string
+    }))
+}
+
+/**
+ * Batch set per-user reasoning effort caps for a group (replaces the group's caps).
+ * Only touches max_reasoning_effort; preserves rate_multiplier and rpm_override on existing rows.
+ */
+export async function batchSetGroupReasoningEffortOverrides(
+  id: number,
+  entries: Array<{ user_id: number; max_reasoning_effort: string }>
+): Promise<{ message: string }> {
+  const { data } = await apiClient.put<{ message: string }>(
+    `/admin/groups/${id}/reasoning-effort-overrides`,
+    { entries }
+  )
+  return data
+}
+
+/**
+ * Clear all per-user reasoning effort caps for a group.
+ */
+export async function clearGroupReasoningEffortOverrides(id: number): Promise<{ message: string }> {
+  const { data } = await apiClient.delete<{ message: string }>(`/admin/groups/${id}/reasoning-effort-overrides`)
+  return data
+}
+
+/**
  * Get usage summary (today + yesterday + cumulative cost) for all groups
  * @returns Array of group usage summaries
  */
@@ -495,6 +550,9 @@ export const groupsAPI = {
   batchSetGroupRateMultipliers,
   getGroupRPMOverrides,
   clearGroupRPMOverrides,
+  getGroupReasoningEffortOverrides,
+  batchSetGroupReasoningEffortOverrides,
+  clearGroupReasoningEffortOverrides,
   batchSetGroupRPMOverrides,
   updateSortOrder,
   getUsageSummary,

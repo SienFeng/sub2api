@@ -62,3 +62,22 @@ func TestGroupRequestsDecodeCodexModeFilters(t *testing.T) {
 	require.NotNil(t, updateReq.CodexFilterPersistentEffort, "传空串表示恢复默认档位")
 	require.Empty(t, *updateReq.CodexFilterPersistentEffort)
 }
+
+func TestGroupRequestsDecodeCodexAutomationGuard(t *testing.T) {
+	var createReq CreateGroupRequest
+	require.NoError(t, json.Unmarshal([]byte(`{"name":"codex","codex_filter_goal":true,"codex_filter_goal_effort":"low",`+
+		`"codex_exec_serial":true,"codex_subagent_serial":true}`), &createReq))
+	require.True(t, createReq.CodexFilterGoal)
+	require.Equal(t, "low", createReq.CodexFilterGoalEffort)
+	require.True(t, createReq.CodexExecSerial)
+	require.True(t, createReq.CodexSubagentSerial)
+
+	var updateReq UpdateGroupRequest
+	require.NoError(t, json.Unmarshal([]byte(`{"codex_filter_goal":false,"codex_filter_goal_effort":""}`), &updateReq))
+	require.NotNil(t, updateReq.CodexFilterGoal, "传 false 表示关闭")
+	require.False(t, *updateReq.CodexFilterGoal)
+	require.NotNil(t, updateReq.CodexFilterGoalEffort, "传空串表示改回默认档位")
+	require.Empty(t, *updateReq.CodexFilterGoalEffort)
+	require.Nil(t, updateReq.CodexExecSerial, "没传的开关不改")
+	require.Nil(t, updateReq.CodexSubagentSerial)
+}

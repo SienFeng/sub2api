@@ -242,7 +242,23 @@ describe('GroupsView duplicate action', () => {
     expect(wrapper.find('[data-testid="group-composite-routes"]').exists()).toBe(false)
     expect(wrapper.find('[data-testid="group-rate-multipliers"]').exists()).toBe(false)
     expect(wrapper.find('[data-testid="group-rpm-overrides"]').exists()).toBe(false)
+    expect(wrapper.find('[data-testid="group-reasoning-effort-overrides"]').exists()).toBe(false)
     wrapper.unmount()
+  })
+
+  it('offers per-user effort caps only on platforms with a reasoning ceiling', async () => {
+    const openai = mountView()
+    await flushPromises()
+    expect(openai.find('[data-testid="group-reasoning-effort-overrides"]').exists()).toBe(true)
+    openai.unmount()
+
+    listGroups.mockResolvedValueOnce({
+      items: [{ ...sourceGroup, platform: 'gemini' }], total: 1, page: 1, page_size: 20, pages: 1
+    })
+    const gemini = mountView()
+    await flushPromises()
+    expect(gemini.find('[data-testid="group-reasoning-effort-overrides"]').exists()).toBe(false)
+    gemini.unmount()
   })
 
   it('ignores repeated clicks while the duplicate request is in flight', async () => {

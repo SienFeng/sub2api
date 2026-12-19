@@ -755,7 +755,8 @@ func (s *APIKeyService) GetByID(ctx context.Context, id int64) (*APIKey, error) 
 	return apiKey, nil
 }
 
-// GetByKey 根据Key字符串获取API Key（用于认证）
+// GetByKey 根据Key字符串获取API Key（用于认证）。返回的分组已折入该用户在此分组的专属推理上限
+// （每次都是本次请求自己的副本，快照里存的仍是分组原值）。
 func (s *APIKeyService) GetByKey(ctx context.Context, key string) (*APIKey, error) {
 	// 非 UTF-8 的 key 不可能存在（生成和自定义的 key 都是 ASCII），且 Postgres 会以
 	// invalid byte sequence 拒绝该参数；直接按不存在处理，避免返回 500。
@@ -770,6 +771,7 @@ func (s *APIKeyService) GetByKey(ctx context.Context, key string) (*APIKey, erro
 				return nil, fmt.Errorf("get api key: %w", err)
 			}
 			s.compileAPIKeyIPRules(apiKey)
+			s.applyUserGroupReasoningEffortCapForAuth(ctx, apiKey)
 			return apiKey, nil
 		}
 	}
@@ -787,6 +789,7 @@ func (s *APIKeyService) GetByKey(ctx context.Context, key string) (*APIKey, erro
 				return nil, fmt.Errorf("get api key: %w", err)
 			}
 			s.compileAPIKeyIPRules(apiKey)
+			s.applyUserGroupReasoningEffortCapForAuth(ctx, apiKey)
 			return apiKey, nil
 		}
 	} else {
@@ -799,6 +802,7 @@ func (s *APIKeyService) GetByKey(ctx context.Context, key string) (*APIKey, erro
 				return nil, fmt.Errorf("get api key: %w", err)
 			}
 			s.compileAPIKeyIPRules(apiKey)
+			s.applyUserGroupReasoningEffortCapForAuth(ctx, apiKey)
 			return apiKey, nil
 		}
 	}
@@ -809,6 +813,7 @@ func (s *APIKeyService) GetByKey(ctx context.Context, key string) (*APIKey, erro
 	}
 	apiKey.Key = key
 	s.compileAPIKeyIPRules(apiKey)
+	s.applyUserGroupReasoningEffortCapForAuth(ctx, apiKey)
 	return apiKey, nil
 }
 

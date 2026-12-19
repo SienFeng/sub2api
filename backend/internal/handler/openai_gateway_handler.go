@@ -50,8 +50,13 @@ type OpenAIGatewayHandler struct {
 	opsService                 *service.OpsService
 	concurrencyHelper          *ConcurrencyHelper
 	imageLimiter               *imageConcurrencyLimiter
-	maxAccountSwitches         int
-	cfg                        *config.Config
+	// codexSerialLanes / codexGuardReplies / codexGuardWindows 供 Codex 无人值守管控使用：串行排队、网关回复次数限制、
+	// 压缩上下文前后的计数。
+	codexSerialLanes   *service.CodexSerialLanes
+	codexGuardReplies  *service.CodexGuardReplyLimiter
+	codexGuardWindows  *service.CodexGuardWindowTracker
+	maxAccountSwitches int
+	cfg                *config.Config
 }
 
 type openAIWSTurnChannelMappingSnapshot struct {
@@ -409,6 +414,9 @@ func NewOpenAIGatewayHandler(
 		opsService:               opsService,
 		concurrencyHelper:        NewConcurrencyHelper(concurrencyService, SSEPingFormatComment, pingInterval),
 		imageLimiter:             &imageConcurrencyLimiter{},
+		codexSerialLanes:         service.NewCodexSerialLanes(),
+		codexGuardReplies:        service.NewCodexGuardReplyLimiter(codexGuardReplyWindow, codexGuardReplyMax),
+		codexGuardWindows:        service.NewCodexGuardWindowTracker(codexGuardWindowTTL),
 		maxAccountSwitches:       maxAccountSwitches,
 		cfg:                      cfg,
 	}
@@ -597,6 +605,14 @@ func (h *OpenAIGatewayHandler) Responses(c *gin.Context) {
 	setOpsRequestContext(c, reqModel, reqStream)
 	setOpsEndpointContext(c, "", int16(service.RequestTypeFromLegacy(reqStream, false)))
 
+	// Codex 无人值守管控：需要停下时网关直接回复（不调上游、不计费）；照常转发时去掉网关回过的调用。
+	// 放在内容审核之前：网关自己回复的请求不会发给上游。
+	guardBody, codexGuard, guardHandled := h.applyCodexAutomationGuard(c, reqLog, apiKey, body, reqModel, legacyCompact || nativeV2)
+	if guardHandled {
+		return
+	}
+	body = guardBody
+
 	if decision := h.checkSecurityAudit(c, reqLog, apiKey, subject, service.ContentModerationProtocolOpenAIResponses, reqModel, body); decision != nil && !decision.AllowNextStage {
 		h.openAISecurityAuditError(c, decision)
 		return
@@ -656,6 +672,10 @@ func (h *OpenAIGatewayHandler) Responses(c *gin.Context) {
 
 	service.SetOpsLatencyMs(c, service.OpsAuthLatencyMsKey, time.Since(requestStart).Milliseconds())
 	routingStart := time.Now()
+
+	// 子代理 / codex exec 串行：在占用户并发槽之前排队，免得排队时占着槽位。
+	releaseCodexSerialLane := h.waitCodexSerialLane(c, reqLog, codexGuard, reqStream, &streamStarted)
+	defer releaseCodexSerialLane()
 
 	userReleaseFunc, acquired := h.acquireResponsesUserSlot(c, subject.UserID, subject.Concurrency, reqStream, &streamStarted, reqLog)
 	if !acquired {
@@ -2942,6 +2962,11 @@ func (h *OpenAIGatewayHandler) ResponsesWebSocket(c *gin.Context) {
 		zap.Bool("openai_ws_mode", true),
 	)
 	if !h.ensureResponsesDependencies(c, reqLog) {
+		return
+	}
+	if rejectCodexWebSocketForAutomationGuard(c, apiKey) {
+		reqLog.Info("openai.codex_automation_guard_ws_fallback")
+		h.errorResponse(c, http.StatusUpgradeRequired, "invalid_request_error", "WebSocket is not used for this group; use HTTP")
 		return
 	}
 	reqLog.Info("openai.websocket_ingress_started")

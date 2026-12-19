@@ -876,6 +876,7 @@ export default {
         rateMultiplier: 'Rate Multiplier',
         rpmOverride: 'RPM Override',
         rpmOverrideHint: 'Per-user RPM cap in this group; empty = group default; 0 = unlimited',
+        maxReasoningEffort: 'Effort Cap',
         rateDefault: 'default',
         rpmDefault: 'default',
         exclusive: 'Exclusive',
@@ -1022,6 +1023,16 @@ export default {
       noRpmOverrides: 'No users have an RPM override yet',
       rpmSaved: 'RPM overrides saved',
       groupRpmDefault: 'Group default RPM',
+      reasoningEffortOverrides: 'Effort Caps',
+      reasoningEffortOverridesTitle: 'Per-user Reasoning Effort Caps',
+      addUserReasoningEffort: 'Add User Effort Cap',
+      noReasoningEffortOverrides: 'No users have an effort cap yet',
+      reasoningEffortSaved: 'Effort caps saved',
+      groupReasoningEffortDefault: 'Group reasoning ceiling',
+      groupReasoningEffortUnlimited: 'None',
+      reasoningEffortOverridesHint: 'Give individual users a lower reasoning effort ceiling. When such a user asks for more, the gateway forwards the request at the cap instead of rejecting it (even if the group rejects over-limit requests). The user\'s own usage records still show the effort they picked; admin usage records show the effort actually forwarded, and effort-based billing uses the forwarded effort. Saved settings apply to new requests at once; existing WebSocket sessions must reconnect.',
+      reasoningEffortAboveGroup: '{count} user cap(s) are above the group ceiling {max} and have no effect ({users}). Lower or remove them before saving.',
+      reasoningEffortRowAboveGroup: 'Above group ceiling',
       searchUserPlaceholder: 'Search user email...',
       noRateMultipliers: 'No user rate multipliers configured',
       rateUpdated: 'Rate multiplier updated',
@@ -1285,14 +1296,25 @@ export default {
         freeHint: 'Fast requests in this group still use the priority tier, but customers are charged the equivalent Standard price.'
       },
       codexModeFilter: {
-        title: 'Codex Ultra / Persistent filters',
+        title: 'Codex Ultra / Persistent / Goal filters',
         ultra: 'Filter Ultra',
         ultraHint: 'Clients can still choose Ultra and the request is not rejected. The gateway removes the instruction to proactively delegate work to parallel sub-agents and forwards an ordinary request at the effort chosen below (XHigh by default), or at the reasoning ceiling if that is lower. Usage records still show Ultra.',
         ultraEffort: 'Ultra forward effort',
         persistent: 'Filter Persistent',
         persistentHint: 'Clients can still turn on persistent mode and the request is not rejected. The gateway removes the persistent-work instructions, deadline and time reminders and forwards the request at the effort chosen below (Medium by default), or at the reasoning ceiling if that is lower. Usage records still show Persistent. The switches and forward efforts apply to new requests as soon as you save; existing WebSocket sessions must reconnect.',
         persistentEffort: 'Persistent forward effort',
-        forwardEffort: 'Forward effort'
+        forwardEffort: 'Forward effort',
+        goal: 'Filter Goal',
+        goalHint: 'Clients can still use /goal and requests are not rejected. Turns the goal starts on its own are rewritten into ordinary requests and forwarded at the effort chosen below (Medium by default, or the reasoning ceiling if that is lower); usage records still show the effort the user picked. After each user message, goal set or resume, the goal advances one turn on its own; then the gateway sets the goal to "paused" for the client (no text is inserted), and the user carries on by replying or resuming the goal. With this on, Codex clients in this group switch to HTTP automatically.',
+        goalEffort: 'Goal forward effort'
+      },
+      codexAutomationGuard: {
+        title: 'Codex request queueing',
+        intro: 'Queueing only: no request is rejected and nothing fixed is sent back. Requests of the same kind are forwarded upstream one at a time; a request that waits more than 150 seconds is forwarded anyway. With any of them on, Codex clients in this group switch to HTTP automatically. Saved settings apply to new requests at once; existing WebSocket sessions must reconnect.',
+        execSerial: 'Forward scripted runs (codex exec) one at a time',
+        execSerialHint: 'Multiple codex exec requests from the same API key are forwarded in turn, not in parallel. A script that calls exec repeatedly still starts several runs; quota and RPM limits cap the total.',
+        subagentSerial: 'Forward sub-agents one at a time',
+        subagentSerialHint: 'Sub-agents in the same conversation no longer send requests at the same time; the gateway forwards them in turn, and sub-agents the user asked for still run. This limits how many run at once, not the total usage.'
       },
       invalidRequestFallback: {
         title: 'Invalid Request Fallback Group',

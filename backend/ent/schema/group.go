@@ -311,6 +311,20 @@ func (Group) Fields() []ent.Field {
 			MaxLen(20).
 			Default("").
 			Comment("过滤 Persistent 后的转发档位：low/medium/high/xhigh/max，空字符串表示 medium"),
+		field.Bool("codex_filter_goal").
+			Default(false).
+			Comment("过滤 Codex Goal：续跑说明改成普通请求并按指定档位转发，第二次自动续跑时网关让客户端暂停目标"),
+		field.String("codex_filter_goal_effort").
+			MaxLen(20).
+			Default("").
+			Comment("过滤 Goal 后的转发档位：low/medium/high/xhigh/max，空字符串表示 medium"),
+		// Codex 无人值守管控：只排队，不拒绝、不回复。
+		field.Bool("codex_exec_serial").
+			Default(false).
+			Comment("codex exec 串行：同一 API Key 的 exec 请求依次转发"),
+		field.Bool("codex_subagent_serial").
+			Default(false).
+			Comment("子代理串行：同一主对话下的子代理请求依次转发"),
 		field.JSON("reasoning_effort_mappings", []domain.ReasoningEffortMapping{}).
 			Default([]domain.ReasoningEffortMapping{}).
 			SchemaType(map[string]string{dialect.Postgres: "jsonb"}).

@@ -445,6 +445,20 @@
                 }}</span>
               </button>
               <button
+                v-if="
+                  !authStore.isSimpleMode &&
+                  supportsReasoningEffortPolicyPlatform(row.platform)
+                "
+                data-testid="group-reasoning-effort-overrides"
+                @click="handleReasoningEffortOverrides(row)"
+                class="flex flex-col items-center gap-0.5 rounded-lg p-1.5 text-gray-500 transition-colors hover:bg-gray-100 hover:text-indigo-600 dark:hover:bg-dark-700 dark:hover:text-indigo-400"
+              >
+                <Icon name="sparkles" size="sm" />
+                <span class="text-xs">{{
+                  t("admin.groups.reasoningEffortOverrides")
+                }}</span>
+              </button>
+              <button
                 @click="handleDelete(row)"
                 class="flex flex-col items-center gap-0.5 rounded-lg p-1.5 text-gray-500 transition-colors hover:bg-red-50 hover:text-red-600 dark:hover:bg-red-900/20 dark:hover:text-red-400"
               >
@@ -1563,7 +1577,7 @@
           </p>
         </div>
 
-        <!-- Codex Ultra / Persistent 过滤（OpenAI 与 Composite 平台）：不拒绝请求，转发前改成普通档位 -->
+        <!-- Codex Ultra / Persistent / Goal 过滤（OpenAI 与 Composite 平台）：不拒绝请求，转发前改成普通请求 -->
         <div
           v-if="supportsGroupOpenAIFast(createForm.platform)"
           class="border-t border-gray-200 dark:border-dark-400 pt-4 mt-4"
@@ -1637,6 +1651,79 @@
               class="w-36 shrink-0"
             />
           </div>
+          <div class="flex items-center justify-between gap-4 mt-4">
+            <label class="text-sm text-gray-600 dark:text-gray-400">
+              {{ t("admin.groups.codexModeFilter.goal") }}
+            </label>
+            <Toggle
+              data-testid="create-codex-filter-goal"
+              :aria-label="t('admin.groups.codexModeFilter.goal')"
+              v-model="createForm.codex_filter_goal"
+            />
+          </div>
+          <p class="text-xs text-gray-500 dark:text-gray-400 mt-1">
+            {{ t("admin.groups.codexModeFilter.goalHint") }}
+          </p>
+          <div
+            v-if="createForm.codex_filter_goal"
+            class="flex items-center justify-between gap-4 mt-2"
+          >
+            <label
+              for="create-codex-filter-goal-effort"
+              class="text-sm text-gray-600 dark:text-gray-400"
+            >
+              {{ t("admin.groups.codexModeFilter.forwardEffort") }}
+            </label>
+            <Select
+              id="create-codex-filter-goal-effort"
+              data-testid="create-codex-filter-goal-effort"
+              v-model="createForm.codex_filter_goal_effort"
+              :options="codexModeFilterEffortOptions"
+              :aria-label="t('admin.groups.codexModeFilter.goalEffort')"
+              :searchable="false"
+              class="w-36 shrink-0"
+            />
+          </div>
+        </div>
+
+        <!-- Codex 请求排队（OpenAI 与 Composite 平台）：不拒绝请求、不回固定内容，同类请求逐个转发 -->
+        <div
+          v-if="supportsGroupOpenAIFast(createForm.platform)"
+          data-testid="create-codex-automation-guard"
+          class="border-t border-gray-200 dark:border-dark-400 pt-4 mt-4"
+        >
+          <h4 class="text-sm font-medium text-gray-700 dark:text-gray-300 mb-1">
+            {{ t("admin.groups.codexAutomationGuard.title") }}
+          </h4>
+          <p class="text-xs text-gray-500 dark:text-gray-400 mb-3">
+            {{ t("admin.groups.codexAutomationGuard.intro") }}
+          </p>
+          <div class="flex items-center justify-between gap-4">
+            <label class="text-sm text-gray-600 dark:text-gray-400">
+              {{ t("admin.groups.codexAutomationGuard.execSerial") }}
+            </label>
+            <Toggle
+              data-testid="create-codex-exec-serial"
+              :aria-label="t('admin.groups.codexAutomationGuard.execSerial')"
+              v-model="createForm.codex_exec_serial"
+            />
+          </div>
+          <p class="text-xs text-gray-500 dark:text-gray-400 mt-1">
+            {{ t("admin.groups.codexAutomationGuard.execSerialHint") }}
+          </p>
+          <div class="flex items-center justify-between gap-4 mt-4">
+            <label class="text-sm text-gray-600 dark:text-gray-400">
+              {{ t("admin.groups.codexAutomationGuard.subagentSerial") }}
+            </label>
+            <Toggle
+              data-testid="create-codex-subagent-serial"
+              :aria-label="t('admin.groups.codexAutomationGuard.subagentSerial')"
+              v-model="createForm.codex_subagent_serial"
+            />
+          </div>
+          <p class="text-xs text-gray-500 dark:text-gray-400 mt-1">
+            {{ t("admin.groups.codexAutomationGuard.subagentSerialHint") }}
+          </p>
         </div>
 
         <!-- Codex Live 开关（OpenAI 与 Composite 平台） -->
@@ -3245,7 +3332,7 @@
           </p>
         </div>
 
-        <!-- Codex Ultra / Persistent 过滤（OpenAI 与 Composite 平台）：不拒绝请求，转发前改成普通档位 -->
+        <!-- Codex Ultra / Persistent / Goal 过滤（OpenAI 与 Composite 平台）：不拒绝请求，转发前改成普通请求 -->
         <div
           v-if="supportsGroupOpenAIFast(editForm.platform)"
           class="border-t border-gray-200 dark:border-dark-400 pt-4 mt-4"
@@ -3319,6 +3406,79 @@
               class="w-36 shrink-0"
             />
           </div>
+          <div class="flex items-center justify-between gap-4 mt-4">
+            <label class="text-sm text-gray-600 dark:text-gray-400">
+              {{ t("admin.groups.codexModeFilter.goal") }}
+            </label>
+            <Toggle
+              data-testid="edit-codex-filter-goal"
+              :aria-label="t('admin.groups.codexModeFilter.goal')"
+              v-model="editForm.codex_filter_goal"
+            />
+          </div>
+          <p class="text-xs text-gray-500 dark:text-gray-400 mt-1">
+            {{ t("admin.groups.codexModeFilter.goalHint") }}
+          </p>
+          <div
+            v-if="editForm.codex_filter_goal"
+            class="flex items-center justify-between gap-4 mt-2"
+          >
+            <label
+              for="edit-codex-filter-goal-effort"
+              class="text-sm text-gray-600 dark:text-gray-400"
+            >
+              {{ t("admin.groups.codexModeFilter.forwardEffort") }}
+            </label>
+            <Select
+              id="edit-codex-filter-goal-effort"
+              data-testid="edit-codex-filter-goal-effort"
+              v-model="editForm.codex_filter_goal_effort"
+              :options="codexModeFilterEffortOptions"
+              :aria-label="t('admin.groups.codexModeFilter.goalEffort')"
+              :searchable="false"
+              class="w-36 shrink-0"
+            />
+          </div>
+        </div>
+
+        <!-- Codex 请求排队（OpenAI 与 Composite 平台）：不拒绝请求、不回固定内容，同类请求逐个转发 -->
+        <div
+          v-if="supportsGroupOpenAIFast(editForm.platform)"
+          data-testid="edit-codex-automation-guard"
+          class="border-t border-gray-200 dark:border-dark-400 pt-4 mt-4"
+        >
+          <h4 class="text-sm font-medium text-gray-700 dark:text-gray-300 mb-1">
+            {{ t("admin.groups.codexAutomationGuard.title") }}
+          </h4>
+          <p class="text-xs text-gray-500 dark:text-gray-400 mb-3">
+            {{ t("admin.groups.codexAutomationGuard.intro") }}
+          </p>
+          <div class="flex items-center justify-between gap-4">
+            <label class="text-sm text-gray-600 dark:text-gray-400">
+              {{ t("admin.groups.codexAutomationGuard.execSerial") }}
+            </label>
+            <Toggle
+              data-testid="edit-codex-exec-serial"
+              :aria-label="t('admin.groups.codexAutomationGuard.execSerial')"
+              v-model="editForm.codex_exec_serial"
+            />
+          </div>
+          <p class="text-xs text-gray-500 dark:text-gray-400 mt-1">
+            {{ t("admin.groups.codexAutomationGuard.execSerialHint") }}
+          </p>
+          <div class="flex items-center justify-between gap-4 mt-4">
+            <label class="text-sm text-gray-600 dark:text-gray-400">
+              {{ t("admin.groups.codexAutomationGuard.subagentSerial") }}
+            </label>
+            <Toggle
+              data-testid="edit-codex-subagent-serial"
+              :aria-label="t('admin.groups.codexAutomationGuard.subagentSerial')"
+              v-model="editForm.codex_subagent_serial"
+            />
+          </div>
+          <p class="text-xs text-gray-500 dark:text-gray-400 mt-1">
+            {{ t("admin.groups.codexAutomationGuard.subagentSerialHint") }}
+          </p>
         </div>
 
         <!-- Codex Live 开关（OpenAI 与 Composite 平台） -->
@@ -4340,6 +4500,14 @@
       @close="showRPMOverridesModal = false"
       @success="loadGroups"
     />
+
+    <!-- Group per-user reasoning effort caps -->
+    <GroupReasoningEffortOverridesModal
+      :show="showReasoningEffortOverridesModal"
+      :group="reasoningEffortOverridesGroup"
+      @close="showReasoningEffortOverridesModal = false"
+      @success="loadGroups"
+    />
   </AppLayout>
 </template>
 
@@ -4384,6 +4552,7 @@ import Icon from "@/components/icons/Icon.vue";
 import GroupI18nField from "@/components/admin/group/GroupI18nField.vue";
 import GroupRateMultipliersModal from "@/components/admin/group/GroupRateMultipliersModal.vue";
 import GroupRPMOverridesModal from "@/components/admin/group/GroupRPMOverridesModal.vue";
+import GroupReasoningEffortOverridesModal from "@/components/admin/group/GroupReasoningEffortOverridesModal.vue";
 import GroupCapacityBadge from "@/components/common/GroupCapacityBadge.vue";
 import ReasoningEffortPolicyFields from "@/components/admin/group/ReasoningEffortPolicyFields.vue";
 import CodexManifestAccountsField from "@/components/admin/group/CodexManifestAccountsField.vue";
@@ -4427,6 +4596,11 @@ import {
   setModelAllowlistCandidates,
 } from "./groupModelAllowlist";
 import { createModelAllowlistCandidatesTracker } from "./modelAllowlistCandidates";
+import {
+  codexAutomationGuardFormFromAPI,
+  codexAutomationGuardToAPI,
+  defaultCodexAutomationGuardForm,
+} from "./groupsCodexAutomationGuard";
 import { normalizeSupportedModelScopesForPlatform } from "./groupsSupportedModelScopes";
 import {
   isProfitControlPlatform,
@@ -4704,7 +4878,7 @@ const exclusiveOptions = computed(() => [
   { value: "false", label: t("admin.groups.nonExclusive") },
 ]);
 
-// 过滤 Ultra / Persistent 后的转发档位选项，档位名称与使用记录里的写法一致。
+// 过滤 Ultra / Persistent / Goal 后的转发档位选项，档位名称与使用记录里的写法一致。
 const codexModeFilterEffortOptions = codexModeFilterEffortValues.map((value) => ({
   value,
   label: formatReasoningEffort(value),
@@ -4941,6 +5115,8 @@ const showRateMultipliersModal = ref(false);
 const rateMultipliersGroup = ref<AdminGroup | null>(null);
 const showRPMOverridesModal = ref(false);
 const rpmOverridesGroup = ref<AdminGroup | null>(null);
+const showReasoningEffortOverridesModal = ref(false);
+const reasoningEffortOverridesGroup = ref<AdminGroup | null>(null);
 const sortableGroups = ref<AdminGroup[]>([]);
 type ConcreteGroupPlatform = Exclude<GroupPlatform, "composite">;
 type CompositeRouteFormState = {
@@ -5056,6 +5232,7 @@ const createForm = reactive({
   codex_filter_persistent: false,
   codex_filter_ultra_effort: codexFilterUltraDefaultEffort as string,
   codex_filter_persistent_effort: codexFilterPersistentDefaultEffort as string,
+  ...defaultCodexAutomationGuardForm(),
   model_pricing: [] as PricingFormEntry[],
   // 图片生成计费配置
   allow_image_generation: false,
@@ -5428,6 +5605,7 @@ const editForm = reactive({
   codex_filter_persistent: false,
   codex_filter_ultra_effort: codexFilterUltraDefaultEffort as string,
   codex_filter_persistent_effort: codexFilterPersistentDefaultEffort as string,
+  ...defaultCodexAutomationGuardForm(),
   model_pricing: [] as PricingFormEntry[],
   // 图片生成计费配置
   allow_image_generation: false,
@@ -5925,6 +6103,7 @@ const closeCreateModal = () => {
   createForm.codex_filter_persistent = false;
   createForm.codex_filter_ultra_effort = codexFilterUltraDefaultEffort;
   createForm.codex_filter_persistent_effort = codexFilterPersistentDefaultEffort;
+  Object.assign(createForm, defaultCodexAutomationGuardForm());
   createForm.model_pricing = [];
   createForm.web_search_price_per_call = null;
   createForm.search_price_per_1k = null;
@@ -6076,6 +6255,10 @@ const handleCreateGroup = async () => {
         supportsGroupOpenAIFast(createForm.platform),
         createForm.codex_filter_persistent_effort,
         codexFilterPersistentDefaultEffort,
+      ),
+      ...codexAutomationGuardToAPI(
+        supportsGroupOpenAIFast(createForm.platform),
+        createForm,
       ),
       model_pricing: groupPricingToAPI(
         createForm.model_pricing,
@@ -6234,6 +6417,7 @@ const handleEdit = async (group: AdminGroup) => {
     group.codex_filter_persistent_effort,
     codexFilterPersistentDefaultEffort,
   );
+  Object.assign(editForm, codexAutomationGuardFormFromAPI(group));
   editForm.model_pricing = groupPricingFromAPI(group.model_pricing);
   editForm.allow_image_generation = group.allow_image_generation ?? false;
   editForm.allow_batch_image_generation =
@@ -6375,6 +6559,7 @@ const closeEditModal = () => {
   editForm.codex_filter_persistent = false;
   editForm.codex_filter_ultra_effort = codexFilterUltraDefaultEffort;
   editForm.codex_filter_persistent_effort = codexFilterPersistentDefaultEffort;
+  Object.assign(editForm, defaultCodexAutomationGuardForm());
   editForm.model_pricing = [];
   editForm.web_search_price_per_call = null;
   editForm.search_price_per_1k = null;
@@ -6460,6 +6645,10 @@ const handleUpdateGroup = async () => {
         supportsGroupOpenAIFast(editForm.platform),
         editForm.codex_filter_persistent_effort,
         codexFilterPersistentDefaultEffort,
+      ),
+      ...codexAutomationGuardToAPI(
+        supportsGroupOpenAIFast(editForm.platform),
+        editForm,
       ),
       model_pricing: groupPricingToAPI(
         editForm.model_pricing,
@@ -6627,6 +6816,11 @@ const handleRateMultipliers = (group: AdminGroup) => {
 const handleRPMOverrides = (group: AdminGroup) => {
   rpmOverridesGroup.value = group;
   showRPMOverridesModal.value = true;
+};
+
+const handleReasoningEffortOverrides = (group: AdminGroup) => {
+  reasoningEffortOverridesGroup.value = group;
+  showReasoningEffortOverridesModal.value = true;
 };
 
 const handleDuplicate = async (group: AdminGroup) => {

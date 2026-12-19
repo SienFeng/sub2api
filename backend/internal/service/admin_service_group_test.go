@@ -1241,6 +1241,67 @@ func TestAdminService_CreateGroup_CodexModeFiltersOnlyForOpenAIGroups(t *testing
 	require.Nil(t, repo.created)
 }
 
+func TestAdminService_CreateGroup_CodexAutomationGuard(t *testing.T) {
+	repo := &groupRepoStubForAdmin{}
+	svc := &adminServiceImpl{groupRepo: repo}
+
+	_, err := svc.CreateGroup(context.Background(), &CreateGroupInput{
+		Name: "openai-group", Platform: PlatformOpenAI, RateMultiplier: 1,
+		CodexFilterGoal: true, CodexFilterGoalEffort: " High ", CodexExecSerial: true, CodexSubagentSerial: true,
+	})
+	require.NoError(t, err)
+	require.True(t, repo.created.CodexFilterGoal)
+	require.Equal(t, "high", repo.created.CodexFilterGoalEffort, "保存规范写法")
+	require.True(t, repo.created.CodexExecSerial)
+	require.True(t, repo.created.CodexSubagentSerial)
+
+	_, err = svc.CreateGroup(context.Background(), &CreateGroupInput{
+		Name: "anthropic-group", Platform: PlatformAnthropic, RateMultiplier: 1,
+		CodexFilterGoal: true, CodexFilterGoalEffort: "low", CodexExecSerial: true, CodexSubagentSerial: true,
+	})
+	require.NoError(t, err)
+	require.False(t, repo.created.CodexFilterGoal, "只有 OpenAI 与组合分组保存")
+	require.Empty(t, repo.created.CodexFilterGoalEffort)
+	require.False(t, repo.created.CodexExecSerial)
+	require.False(t, repo.created.CodexSubagentSerial)
+
+	repo.created = nil
+	_, err = svc.CreateGroup(context.Background(), &CreateGroupInput{
+		Name: "bad-effort", Platform: PlatformOpenAI, RateMultiplier: 1, CodexFilterGoal: true, CodexFilterGoalEffort: "minimal",
+	})
+	require.Error(t, err)
+	require.Equal(t, http.StatusBadRequest, infraerrors.Code(err))
+	require.Nil(t, repo.created, "不认识的档位不保存")
+}
+
+func TestAdminService_UpdateGroup_CodexAutomationGuard(t *testing.T) {
+	existing := &Group{ID: 1, Name: "openai-group", Platform: PlatformOpenAI, Status: StatusActive,
+		CodexFilterGoal: true, CodexFilterGoalEffort: "low", CodexExecSerial: true}
+	repo := &groupRepoStubForAdmin{getByID: existing}
+	svc := &adminServiceImpl{groupRepo: repo}
+
+	serial := true
+	_, err := svc.UpdateGroup(context.Background(), existing.ID, &UpdateGroupInput{CodexSubagentSerial: &serial})
+	require.NoError(t, err)
+	require.True(t, repo.updated.CodexSubagentSerial)
+	require.True(t, repo.updated.CodexFilterGoal, "未提供的开关保持原值")
+	require.Equal(t, "low", repo.updated.CodexFilterGoalEffort)
+	require.True(t, repo.updated.CodexExecSerial)
+
+	off, cleared := false, ""
+	_, err = svc.UpdateGroup(context.Background(), existing.ID, &UpdateGroupInput{CodexFilterGoal: &off, CodexFilterGoalEffort: &cleared})
+	require.NoError(t, err)
+	require.False(t, repo.updated.CodexFilterGoal)
+	require.Empty(t, repo.updated.CodexFilterGoalEffort, "空串改回默认档位")
+
+	bad := "ultra"
+	repo.updated = nil
+	_, err = svc.UpdateGroup(context.Background(), existing.ID, &UpdateGroupInput{CodexFilterGoalEffort: &bad})
+	require.Error(t, err)
+	require.Equal(t, http.StatusBadRequest, infraerrors.Code(err))
+	require.Nil(t, repo.updated, "不认识的值不保存")
+}
+
 func TestAdminService_CreateGroup_InvalidPeakRateReturnsBadRequest(t *testing.T) {
 	repo := &groupRepoStubForAdmin{}
 	svc := &adminServiceImpl{groupRepo: repo}

@@ -65,6 +65,8 @@ type AdminService interface {
 	BatchSetGroupRateMultipliers(ctx context.Context, groupID int64, entries []GroupRateMultiplierInput) error
 	ClearGroupRPMOverrides(ctx context.Context, groupID int64) error
 	BatchSetGroupRPMOverrides(ctx context.Context, groupID int64, entries []GroupRPMOverrideInput) error
+	ClearGroupReasoningEffortOverrides(ctx context.Context, groupID int64) error
+	BatchSetGroupReasoningEffortOverrides(ctx context.Context, groupID int64, entries []GroupReasoningEffortOverrideInput) error
 	UpdateGroupSortOrders(ctx context.Context, updates []GroupSortOrderUpdate) error
 
 	// API Key management (admin)
@@ -153,6 +155,9 @@ const (
 	AdminGroupOperationMultiplier     AdminGroupOperation = "multiplier"
 	AdminGroupOperationRPMOverride    AdminGroupOperation = "rpm_override"
 	AdminGroupOperationSort           AdminGroupOperation = "sort"
+
+	// AdminGroupOperationReasoningEffortOverride 分组内用户专属推理上限。
+	AdminGroupOperationReasoningEffortOverride AdminGroupOperation = "reasoning_effort_override"
 )
 
 func ValidateSimpleModeGroupOperation(cfg *config.Config, operation AdminGroupOperation) error {
@@ -315,6 +320,11 @@ type CreateGroupInput struct {
 	// CodexFilterUltraEffort / CodexFilterPersistentEffort 过滤后的转发档位，空串表示默认（xhigh / medium）。
 	CodexFilterUltraEffort      string
 	CodexFilterPersistentEffort string
+	// 过滤 Codex Goal 及其转发档位（同 Ultra / Persistent）；codex exec 串行、子代理串行。仅 OpenAI 与组合分组生效。
+	CodexFilterGoal       bool
+	CodexFilterGoalEffort string
+	CodexExecSerial       bool
+	CodexSubagentSerial   bool
 	// ReasoningEffortMappings Anthropic/OpenAI 推理强度映射，可按模型精确名、前缀或后缀限定。
 	ReasoningEffortMappings []ReasoningEffortMapping
 	// 分组利润控制（五个 token 平台分组可启用；margin/buffer 为小数，nil 按 0 处理）
@@ -405,6 +415,11 @@ type UpdateGroupInput struct {
 	// CodexFilterUltraEffort / CodexFilterPersistentEffort nil 表示未提供不改动，空串表示恢复默认档位。
 	CodexFilterUltraEffort      *string
 	CodexFilterPersistentEffort *string
+	// 过滤 Codex Goal 及其转发档位、codex exec 串行、子代理串行；nil 表示未提供不改动。
+	CodexFilterGoal       *bool
+	CodexFilterGoalEffort *string
+	CodexExecSerial       *bool
+	CodexSubagentSerial   *bool
 	// ReasoningEffortMappings nil 表示不修改，空数组表示清空，非空数组表示替换。
 	ReasoningEffortMappings *[]ReasoningEffortMapping
 	// 分组利润控制（nil 表示不修改；margin/buffer 为小数）

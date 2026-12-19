@@ -42,6 +42,11 @@ type rpmStatusRateRepoStub struct {
 	overrides map[int64]*int
 }
 
+// GetMaxReasoningEffortByUserAndGroup: no per-user effort cap in these tests (auth may look it up).
+func (s *rpmStatusRateRepoStub) GetMaxReasoningEffortByUserAndGroup(_ context.Context, _, _ int64) (*string, error) {
+	return nil, nil
+}
+
 func (s *rpmStatusRateRepoStub) GetRPMOverrideByUserAndGroup(_ context.Context, _, groupID int64) (*int, error) {
 	return s.overrides[groupID], nil
 }

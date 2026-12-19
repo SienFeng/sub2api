@@ -57,6 +57,19 @@ export function reasoningEffortOptionsForPlatform(platform: GroupPlatform) {
   }));
 }
 
+// 分组内用户专属推理上限可选的档位：按分组平台列出；分组设了上限时只列不高于它的档位（专属上限只会更严）。
+export function userReasoningEffortCapOptions(
+  platform: GroupPlatform,
+  groupMax: string | null | undefined,
+) {
+  const values = reasoningEffortValuesForPlatform(platform);
+  const limit = values.indexOf((groupMax ?? "").trim().toLowerCase());
+  return (limit >= 0 ? values.slice(0, limit + 1) : values).map((value) => ({
+    value,
+    label: value,
+  }));
+}
+
 export function reasoningEffortSourceOptionsForPlatform(
   platform: GroupPlatform,
 ) {
@@ -326,6 +339,7 @@ export const codexModeFilterEffortValues = [
 ] as const;
 export const codexFilterUltraDefaultEffort = "xhigh";
 export const codexFilterPersistentDefaultEffort = "medium";
+export const codexFilterGoalDefaultEffort = "medium";
 
 const isCodexModeFilterEffort = (value: string): boolean =>
   (codexModeFilterEffortValues as readonly string[]).includes(value);

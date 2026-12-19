@@ -63,6 +63,11 @@ type rpmOverrideRepoStub struct {
 	calls    int32
 }
 
+// GetMaxReasoningEffortByUserAndGroup: no per-user effort cap in these tests (auth may look it up).
+func (s *rpmOverrideRepoStub) GetMaxReasoningEffortByUserAndGroup(_ context.Context, _, _ int64) (*string, error) {
+	return nil, nil
+}
+
 func (s *rpmOverrideRepoStub) GetRPMOverrideByUserAndGroup(_ context.Context, _, _ int64) (*int, error) {
 	atomic.AddInt32(&s.calls, 1)
 	if s.err != nil {

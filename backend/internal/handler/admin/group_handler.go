@@ -260,6 +260,12 @@ type CreateGroupRequest struct {
 	// 过滤后的转发档位（low/medium/high/xhigh/max），空字符串表示默认：Ultra 按 xhigh、Persistent 按 medium。
 	CodexFilterUltraEffort      string `json:"codex_filter_ultra_effort"`
 	CodexFilterPersistentEffort string `json:"codex_filter_persistent_effort"`
+	// 过滤 Codex Goal 及其转发档位（low/medium/high/xhigh/max，空串为 medium）、codex exec 串行、子代理串行，
+	// 仅 OpenAI 与组合分组生效。
+	CodexFilterGoal       bool   `json:"codex_filter_goal"`
+	CodexFilterGoalEffort string `json:"codex_filter_goal_effort"`
+	CodexExecSerial       bool   `json:"codex_exec_serial"`
+	CodexSubagentSerial   bool   `json:"codex_subagent_serial"`
 	// Anthropic/OpenAI 推理强度映射，可按模型精确名、前缀或后缀限定。
 	ReasoningEffortMappings []service.ReasoningEffortMapping `json:"reasoning_effort_mappings"`
 	// 从指定分组复制账号（创建后自动绑定）
@@ -344,6 +350,11 @@ type UpdateGroupRequest struct {
 	// 过滤后的转发档位；nil 不修改，空字符串恢复默认档位。
 	CodexFilterUltraEffort      *string `json:"codex_filter_ultra_effort"`
 	CodexFilterPersistentEffort *string `json:"codex_filter_persistent_effort"`
+	// 过滤 Codex Goal 及其转发档位、codex exec 串行、子代理串行；nil 不修改。
+	CodexFilterGoal       *bool   `json:"codex_filter_goal"`
+	CodexFilterGoalEffort *string `json:"codex_filter_goal_effort"`
+	CodexExecSerial       *bool   `json:"codex_exec_serial"`
+	CodexSubagentSerial   *bool   `json:"codex_subagent_serial"`
 	// nil 不修改，空数组清空，非空数组替换。
 	ReasoningEffortMappings *[]service.ReasoningEffortMapping `json:"reasoning_effort_mappings"`
 	// 从指定分组复制账号（同步操作：先清空当前分组的账号绑定，再绑定源分组的账号）
@@ -748,6 +759,10 @@ func (h *GroupHandler) Create(c *gin.Context) {
 		CodexFilterPersistent:           req.CodexFilterPersistent,
 		CodexFilterUltraEffort:          req.CodexFilterUltraEffort,
 		CodexFilterPersistentEffort:     req.CodexFilterPersistentEffort,
+		CodexFilterGoal:                 req.CodexFilterGoal,
+		CodexFilterGoalEffort:           req.CodexFilterGoalEffort,
+		CodexExecSerial:                 req.CodexExecSerial,
+		CodexSubagentSerial:             req.CodexSubagentSerial,
 		ReasoningEffortMappings:         req.ReasoningEffortMappings,
 		CopyAccountsFromGroupIDs:        req.CopyAccountsFromGroupIDs,
 	})
@@ -901,6 +916,10 @@ func (h *GroupHandler) Update(c *gin.Context) {
 		CodexFilterPersistent:           req.CodexFilterPersistent,
 		CodexFilterUltraEffort:          req.CodexFilterUltraEffort,
 		CodexFilterPersistentEffort:     req.CodexFilterPersistentEffort,
+		CodexFilterGoal:                 req.CodexFilterGoal,
+		CodexFilterGoalEffort:           req.CodexFilterGoalEffort,
+		CodexExecSerial:                 req.CodexExecSerial,
+		CodexSubagentSerial:             req.CodexSubagentSerial,
 		ReasoningEffortMappings:         req.ReasoningEffortMappings,
 		CopyAccountsFromGroupIDs:        req.CopyAccountsFromGroupIDs,
 	})
@@ -1145,6 +1164,58 @@ func (h *GroupHandler) ClearGroupRPMOverrides(c *gin.Context) {
 	}
 
 	response.Success(c, gin.H{"message": "RPM overrides cleared successfully"})
+}
+
+// BatchSetGroupReasoningEffortOverridesRequest represents batch set per-user reasoning effort caps request
+type BatchSetGroupReasoningEffortOverridesRequest struct {
+	Entries []service.GroupReasoningEffortOverrideInput `json:"entries" binding:"required"`
+}
+
+// BatchSetGroupReasoningEffortOverrides handles batch setting per-user reasoning effort caps in a group.
+// Requests above a user's cap are forwarded at the cap, never rejected.
+// PUT /api/v1/admin/groups/:id/reasoning-effort-overrides
+func (h *GroupHandler) BatchSetGroupReasoningEffortOverrides(c *gin.Context) {
+	if h.rejectUnsupportedSimpleModeOperation(c, "advanced") {
+		return
+	}
+	groupID, err := strconv.ParseInt(c.Param("id"), 10, 64)
+	if err != nil {
+		response.BadRequest(c, "Invalid group ID")
+		return
+	}
+
+	var req BatchSetGroupReasoningEffortOverridesRequest
+	if err := c.ShouldBindJSON(&req); err != nil {
+		response.BadRequest(c, "Invalid request: "+err.Error())
+		return
+	}
+
+	if err := h.adminService.BatchSetGroupReasoningEffortOverrides(c.Request.Context(), groupID, req.Entries); err != nil {
+		response.ErrorFrom(c, err)
+		return
+	}
+
+	response.Success(c, gin.H{"message": "Reasoning effort overrides updated successfully"})
+}
+
+// ClearGroupReasoningEffortOverrides handles clearing all per-user reasoning effort caps for a group
+// DELETE /api/v1/admin/groups/:id/reasoning-effort-overrides
+func (h *GroupHandler) ClearGroupReasoningEffortOverrides(c *gin.Context) {
+	if h.rejectUnsupportedSimpleModeOperation(c, "advanced") {
+		return
+	}
+	groupID, err := strconv.ParseInt(c.Param("id"), 10, 64)
+	if err != nil {
+		response.BadRequest(c, "Invalid group ID")
+		return
+	}
+
+	if err := h.adminService.ClearGroupReasoningEffortOverrides(c.Request.Context(), groupID); err != nil {
+		response.ErrorFrom(c, err)
+		return
+	}
+
+	response.Success(c, gin.H{"message": "Reasoning effort overrides cleared successfully"})
 }
 
 // UpdateSortOrderRequest represents the request to update group sort orders

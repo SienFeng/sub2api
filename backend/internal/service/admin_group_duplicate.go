@@ -166,6 +166,10 @@ func cloneGroupForDuplicate(source *Group, operationID string) *Group {
 		CodexFilterPersistent:       source.CodexFilterPersistent,
 		CodexFilterUltraEffort:      source.CodexFilterUltraEffort,
 		CodexFilterPersistentEffort: source.CodexFilterPersistentEffort,
+		CodexFilterGoal:             source.CodexFilterGoal,
+		CodexFilterGoalEffort:       source.CodexFilterGoalEffort,
+		CodexExecSerial:             source.CodexExecSerial,
+		CodexSubagentSerial:         source.CodexSubagentSerial,
 		ReasoningEffortMappings:     append([]ReasoningEffortMapping(nil), source.ReasoningEffortMappings...),
 	}
 }

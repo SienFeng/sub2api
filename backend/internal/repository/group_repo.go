@@ -153,6 +153,10 @@ func createGroupRecord(ctx context.Context, client *dbent.Client, groupIn *servi
 		SetCodexFilterPersistent(groupIn.CodexFilterPersistent).
 		SetCodexFilterUltraEffort(groupIn.CodexFilterUltraEffort).
 		SetCodexFilterPersistentEffort(groupIn.CodexFilterPersistentEffort).
+		SetCodexFilterGoal(groupIn.CodexFilterGoal).
+		SetCodexFilterGoalEffort(groupIn.CodexFilterGoalEffort).
+		SetCodexExecSerial(groupIn.CodexExecSerial).
+		SetCodexSubagentSerial(groupIn.CodexSubagentSerial).
 		SetReasoningEffortMappings(groupIn.ReasoningEffortMappings).
 		SetPeakRateEnabled(groupIn.PeakRateEnabled).
 		SetPeakStart(groupIn.PeakStart).
@@ -343,6 +347,10 @@ func (r *groupRepository) Update(ctx context.Context, groupIn *service.Group) er
 		SetCodexFilterPersistent(groupIn.CodexFilterPersistent).
 		SetCodexFilterUltraEffort(groupIn.CodexFilterUltraEffort).
 		SetCodexFilterPersistentEffort(groupIn.CodexFilterPersistentEffort).
+		SetCodexFilterGoal(groupIn.CodexFilterGoal).
+		SetCodexFilterGoalEffort(groupIn.CodexFilterGoalEffort).
+		SetCodexExecSerial(groupIn.CodexExecSerial).
+		SetCodexSubagentSerial(groupIn.CodexSubagentSerial).
 		SetReasoningEffortMappings(groupIn.ReasoningEffortMappings).
 		SetPeakRateEnabled(groupIn.PeakRateEnabled).
 		SetPeakStart(groupIn.PeakStart).

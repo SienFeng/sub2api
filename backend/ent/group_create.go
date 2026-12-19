@@ -948,6 +948,62 @@ func (_c *GroupCreate) SetNillableCodexFilterPersistentEffort(v *string) *GroupC
 	return _c
 }
 
+// SetCodexFilterGoal sets the "codex_filter_goal" field.
+func (_c *GroupCreate) SetCodexFilterGoal(v bool) *GroupCreate {
+	_c.mutation.SetCodexFilterGoal(v)
+	return _c
+}
+
+// SetNillableCodexFilterGoal sets the "codex_filter_goal" field if the given value is not nil.
+func (_c *GroupCreate) SetNillableCodexFilterGoal(v *bool) *GroupCreate {
+	if v != nil {
+		_c.SetCodexFilterGoal(*v)
+	}
+	return _c
+}
+
+// SetCodexFilterGoalEffort sets the "codex_filter_goal_effort" field.
+func (_c *GroupCreate) SetCodexFilterGoalEffort(v string) *GroupCreate {
+	_c.mutation.SetCodexFilterGoalEffort(v)
+	return _c
+}
+
+// SetNillableCodexFilterGoalEffort sets the "codex_filter_goal_effort" field if the given value is not nil.
+func (_c *GroupCreate) SetNillableCodexFilterGoalEffort(v *string) *GroupCreate {
+	if v != nil {
+		_c.SetCodexFilterGoalEffort(*v)
+	}
+	return _c
+}
+
+// SetCodexExecSerial sets the "codex_exec_serial" field.
+func (_c *GroupCreate) SetCodexExecSerial(v bool) *GroupCreate {
+	_c.mutation.SetCodexExecSerial(v)
+	return _c
+}
+
+// SetNillableCodexExecSerial sets the "codex_exec_serial" field if the given value is not nil.
+func (_c *GroupCreate) SetNillableCodexExecSerial(v *bool) *GroupCreate {
+	if v != nil {
+		_c.SetCodexExecSerial(*v)
+	}
+	return _c
+}
+
+// SetCodexSubagentSerial sets the "codex_subagent_serial" field.
+func (_c *GroupCreate) SetCodexSubagentSerial(v bool) *GroupCreate {
+	_c.mutation.SetCodexSubagentSerial(v)
+	return _c
+}
+
+// SetNillableCodexSubagentSerial sets the "codex_subagent_serial" field if the given value is not nil.
+func (_c *GroupCreate) SetNillableCodexSubagentSerial(v *bool) *GroupCreate {
+	if v != nil {
+		_c.SetCodexSubagentSerial(*v)
+	}
+	return _c
+}
+
 // SetReasoningEffortMappings sets the "reasoning_effort_mappings" field.
 func (_c *GroupCreate) SetReasoningEffortMappings(v []domain.ReasoningEffortMapping) *GroupCreate {
 	_c.mutation.SetReasoningEffortMappings(v)
@@ -1313,6 +1369,22 @@ func (_c *GroupCreate) defaults() error {
 		v := group.DefaultCodexFilterPersistentEffort
 		_c.mutation.SetCodexFilterPersistentEffort(v)
 	}
+	if _, ok := _c.mutation.CodexFilterGoal(); !ok {
+		v := group.DefaultCodexFilterGoal
+		_c.mutation.SetCodexFilterGoal(v)
+	}
+	if _, ok := _c.mutation.CodexFilterGoalEffort(); !ok {
+		v := group.DefaultCodexFilterGoalEffort
+		_c.mutation.SetCodexFilterGoalEffort(v)
+	}
+	if _, ok := _c.mutation.CodexExecSerial(); !ok {
+		v := group.DefaultCodexExecSerial
+		_c.mutation.SetCodexExecSerial(v)
+	}
+	if _, ok := _c.mutation.CodexSubagentSerial(); !ok {
+		v := group.DefaultCodexSubagentSerial
+		_c.mutation.SetCodexSubagentSerial(v)
+	}
 	if _, ok := _c.mutation.ReasoningEffortMappings(); !ok {
 		v := group.DefaultReasoningEffortMappings
 		_c.mutation.SetReasoningEffortMappings(v)
@@ -1554,6 +1626,23 @@ func (_c *GroupCreate) check() error {
 		if err := group.CodexFilterPersistentEffortValidator(v); err != nil {
 			return &ValidationError{Name: "codex_filter_persistent_effort", err: fmt.Errorf(`ent: validator failed for field "Group.codex_filter_persistent_effort": %w`, err)}
 		}
+	}
+	if _, ok := _c.mutation.CodexFilterGoal(); !ok {
+		return &ValidationError{Name: "codex_filter_goal", err: errors.New(`ent: missing required field "Group.codex_filter_goal"`)}
+	}
+	if _, ok := _c.mutation.CodexFilterGoalEffort(); !ok {
+		return &ValidationError{Name: "codex_filter_goal_effort", err: errors.New(`ent: missing required field "Group.codex_filter_goal_effort"`)}
+	}
+	if v, ok := _c.mutation.CodexFilterGoalEffort(); ok {
+		if err := group.CodexFilterGoalEffortValidator(v); err != nil {
+			return &ValidationError{Name: "codex_filter_goal_effort", err: fmt.Errorf(`ent: validator failed for field "Group.codex_filter_goal_effort": %w`, err)}
+		}
+	}
+	if _, ok := _c.mutation.CodexExecSerial(); !ok {
+		return &ValidationError{Name: "codex_exec_serial", err: errors.New(`ent: missing required field "Group.codex_exec_serial"`)}
+	}
+	if _, ok := _c.mutation.CodexSubagentSerial(); !ok {
+		return &ValidationError{Name: "codex_subagent_serial", err: errors.New(`ent: missing required field "Group.codex_subagent_serial"`)}
 	}
 	if _, ok := _c.mutation.ReasoningEffortMappings(); !ok {
 		return &ValidationError{Name: "reasoning_effort_mappings", err: errors.New(`ent: missing required field "Group.reasoning_effort_mappings"`)}
@@ -1869,6 +1958,22 @@ func (_c *GroupCreate) createSpec() (*Group, *sqlgraph.CreateSpec) {
 	if value, ok := _c.mutation.CodexFilterPersistentEffort(); ok {
 		_spec.SetField(group.FieldCodexFilterPersistentEffort, field.TypeString, value)
 		_node.CodexFilterPersistentEffort = value
+	}
+	if value, ok := _c.mutation.CodexFilterGoal(); ok {
+		_spec.SetField(group.FieldCodexFilterGoal, field.TypeBool, value)
+		_node.CodexFilterGoal = value
+	}
+	if value, ok := _c.mutation.CodexFilterGoalEffort(); ok {
+		_spec.SetField(group.FieldCodexFilterGoalEffort, field.TypeString, value)
+		_node.CodexFilterGoalEffort = value
+	}
+	if value, ok := _c.mutation.CodexExecSerial(); ok {
+		_spec.SetField(group.FieldCodexExecSerial, field.TypeBool, value)
+		_node.CodexExecSerial = value
+	}
+	if value, ok := _c.mutation.CodexSubagentSerial(); ok {
+		_spec.SetField(group.FieldCodexSubagentSerial, field.TypeBool, value)
+		_node.CodexSubagentSerial = value
 	}
 	if value, ok := _c.mutation.ReasoningEffortMappings(); ok {
 		_spec.SetField(group.FieldReasoningEffortMappings, field.TypeJSON, value)
@@ -3119,6 +3224,54 @@ func (u *GroupUpsert) SetCodexFilterPersistentEffort(v string) *GroupUpsert {
 // UpdateCodexFilterPersistentEffort sets the "codex_filter_persistent_effort" field to the value that was provided on create.
 func (u *GroupUpsert) UpdateCodexFilterPersistentEffort() *GroupUpsert {
 	u.SetExcluded(group.FieldCodexFilterPersistentEffort)
+	return u
+}
+
+// SetCodexFilterGoal sets the "codex_filter_goal" field.
+func (u *GroupUpsert) SetCodexFilterGoal(v bool) *GroupUpsert {
+	u.Set(group.FieldCodexFilterGoal, v)
+	return u
+}
+
+// UpdateCodexFilterGoal sets the "codex_filter_goal" field to the value that was provided on create.
+func (u *GroupUpsert) UpdateCodexFilterGoal() *GroupUpsert {
+	u.SetExcluded(group.FieldCodexFilterGoal)
+	return u
+}
+
+// SetCodexFilterGoalEffort sets the "codex_filter_goal_effort" field.
+func (u *GroupUpsert) SetCodexFilterGoalEffort(v string) *GroupUpsert {
+	u.Set(group.FieldCodexFilterGoalEffort, v)
+	return u
+}
+
+// UpdateCodexFilterGoalEffort sets the "codex_filter_goal_effort" field to the value that was provided on create.
+func (u *GroupUpsert) UpdateCodexFilterGoalEffort() *GroupUpsert {
+	u.SetExcluded(group.FieldCodexFilterGoalEffort)
+	return u
+}
+
+// SetCodexExecSerial sets the "codex_exec_serial" field.
+func (u *GroupUpsert) SetCodexExecSerial(v bool) *GroupUpsert {
+	u.Set(group.FieldCodexExecSerial, v)
+	return u
+}
+
+// UpdateCodexExecSerial sets the "codex_exec_serial" field to the value that was provided on create.
+func (u *GroupUpsert) UpdateCodexExecSerial() *GroupUpsert {
+	u.SetExcluded(group.FieldCodexExecSerial)
+	return u
+}
+
+// SetCodexSubagentSerial sets the "codex_subagent_serial" field.
+func (u *GroupUpsert) SetCodexSubagentSerial(v bool) *GroupUpsert {
+	u.Set(group.FieldCodexSubagentSerial, v)
+	return u
+}
+
+// UpdateCodexSubagentSerial sets the "codex_subagent_serial" field to the value that was provided on create.
+func (u *GroupUpsert) UpdateCodexSubagentSerial() *GroupUpsert {
+	u.SetExcluded(group.FieldCodexSubagentSerial)
 	return u
 }
 
@@ -4487,6 +4640,62 @@ func (u *GroupUpsertOne) SetCodexFilterPersistentEffort(v string) *GroupUpsertOn
 func (u *GroupUpsertOne) UpdateCodexFilterPersistentEffort() *GroupUpsertOne {
 	return u.Update(func(s *GroupUpsert) {
 		s.UpdateCodexFilterPersistentEffort()
+	})
+}
+
+// SetCodexFilterGoal sets the "codex_filter_goal" field.
+func (u *GroupUpsertOne) SetCodexFilterGoal(v bool) *GroupUpsertOne {
+	return u.Update(func(s *GroupUpsert) {
+		s.SetCodexFilterGoal(v)
+	})
+}
+
+// UpdateCodexFilterGoal sets the "codex_filter_goal" field to the value that was provided on create.
+func (u *GroupUpsertOne) UpdateCodexFilterGoal() *GroupUpsertOne {
+	return u.Update(func(s *GroupUpsert) {
+		s.UpdateCodexFilterGoal()
+	})
+}
+
+// SetCodexFilterGoalEffort sets the "codex_filter_goal_effort" field.
+func (u *GroupUpsertOne) SetCodexFilterGoalEffort(v string) *GroupUpsertOne {
+	return u.Update(func(s *GroupUpsert) {
+		s.SetCodexFilterGoalEffort(v)
+	})
+}
+
+// UpdateCodexFilterGoalEffort sets the "codex_filter_goal_effort" field to the value that was provided on create.
+func (u *GroupUpsertOne) UpdateCodexFilterGoalEffort() *GroupUpsertOne {
+	return u.Update(func(s *GroupUpsert) {
+		s.UpdateCodexFilterGoalEffort()
+	})
+}
+
+// SetCodexExecSerial sets the "codex_exec_serial" field.
+func (u *GroupUpsertOne) SetCodexExecSerial(v bool) *GroupUpsertOne {
+	return u.Update(func(s *GroupUpsert) {
+		s.SetCodexExecSerial(v)
+	})
+}
+
+// UpdateCodexExecSerial sets the "codex_exec_serial" field to the value that was provided on create.
+func (u *GroupUpsertOne) UpdateCodexExecSerial() *GroupUpsertOne {
+	return u.Update(func(s *GroupUpsert) {
+		s.UpdateCodexExecSerial()
+	})
+}
+
+// SetCodexSubagentSerial sets the "codex_subagent_serial" field.
+func (u *GroupUpsertOne) SetCodexSubagentSerial(v bool) *GroupUpsertOne {
+	return u.Update(func(s *GroupUpsert) {
+		s.SetCodexSubagentSerial(v)
+	})
+}
+
+// UpdateCodexSubagentSerial sets the "codex_subagent_serial" field to the value that was provided on create.
+func (u *GroupUpsertOne) UpdateCodexSubagentSerial() *GroupUpsertOne {
+	return u.Update(func(s *GroupUpsert) {
+		s.UpdateCodexSubagentSerial()
 	})
 }
 
@@ -6031,6 +6240,62 @@ func (u *GroupUpsertBulk) SetCodexFilterPersistentEffort(v string) *GroupUpsertB
 func (u *GroupUpsertBulk) UpdateCodexFilterPersistentEffort() *GroupUpsertBulk {
 	return u.Update(func(s *GroupUpsert) {
 		s.UpdateCodexFilterPersistentEffort()
+	})
+}
+
+// SetCodexFilterGoal sets the "codex_filter_goal" field.
+func (u *GroupUpsertBulk) SetCodexFilterGoal(v bool) *GroupUpsertBulk {
+	return u.Update(func(s *GroupUpsert) {
+		s.SetCodexFilterGoal(v)
+	})
+}
+
+// UpdateCodexFilterGoal sets the "codex_filter_goal" field to the value that was provided on create.
+func (u *GroupUpsertBulk) UpdateCodexFilterGoal() *GroupUpsertBulk {
+	return u.Update(func(s *GroupUpsert) {
+		s.UpdateCodexFilterGoal()
+	})
+}
+
+// SetCodexFilterGoalEffort sets the "codex_filter_goal_effort" field.
+func (u *GroupUpsertBulk) SetCodexFilterGoalEffort(v string) *GroupUpsertBulk {
+	return u.Update(func(s *GroupUpsert) {
+		s.SetCodexFilterGoalEffort(v)
+	})
+}
+
+// UpdateCodexFilterGoalEffort sets the "codex_filter_goal_effort" field to the value that was provided on create.
+func (u *GroupUpsertBulk) UpdateCodexFilterGoalEffort() *GroupUpsertBulk {
+	return u.Update(func(s *GroupUpsert) {
+		s.UpdateCodexFilterGoalEffort()
+	})
+}
+
+// SetCodexExecSerial sets the "codex_exec_serial" field.
+func (u *GroupUpsertBulk) SetCodexExecSerial(v bool) *GroupUpsertBulk {
+	return u.Update(func(s *GroupUpsert) {
+		s.SetCodexExecSerial(v)
+	})
+}
+
+// UpdateCodexExecSerial sets the "codex_exec_serial" field to the value that was provided on create.
+func (u *GroupUpsertBulk) UpdateCodexExecSerial() *GroupUpsertBulk {
+	return u.Update(func(s *GroupUpsert) {
+		s.UpdateCodexExecSerial()
+	})
+}
+
+// SetCodexSubagentSerial sets the "codex_subagent_serial" field.
+func (u *GroupUpsertBulk) SetCodexSubagentSerial(v bool) *GroupUpsertBulk {
+	return u.Update(func(s *GroupUpsert) {
+		s.SetCodexSubagentSerial(v)
+	})
+}
+
+// UpdateCodexSubagentSerial sets the "codex_subagent_serial" field to the value that was provided on create.
+func (u *GroupUpsertBulk) UpdateCodexSubagentSerial() *GroupUpsertBulk {
+	return u.Update(func(s *GroupUpsert) {
+		s.UpdateCodexSubagentSerial()
 	})
 }
 

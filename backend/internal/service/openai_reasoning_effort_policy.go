@@ -680,6 +680,8 @@ func applyReasoningEffortPolicy(body []byte, modelOverride, maxEffort string, ma
 }
 
 func applyOpenAIWSReasoningEffortPolicy(payload []byte, hooks *OpenAIWSIngressHooks) ([]byte, error) {
+	// 网关在 HTTP 路径上回过的调用（Codex 无人值守管控）会留在客户端历史里；之后改走 WebSocket 时同样不能发给上游。
+	payload, _ = StripCodexGuardItems(payload)
 	if hooks == nil {
 		return payload, nil
 	}

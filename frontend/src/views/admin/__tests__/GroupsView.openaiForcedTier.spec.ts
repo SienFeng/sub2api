@@ -89,6 +89,10 @@ const sourceGroup = {
   codex_filter_persistent: false,
   codex_filter_ultra_effort: "",
   codex_filter_persistent_effort: "",
+  codex_filter_goal: false,
+  codex_filter_goal_effort: "",
+  codex_exec_serial: false,
+  codex_subagent_serial: false,
   model_pricing: [],
   profit_control_enabled: false,
   profit_min_margin: 0,
@@ -331,13 +335,13 @@ describe("GroupsView OpenAI forced service tier", () => {
 
 const codexFilter = (
   wrapper: ReturnType<typeof mountView>,
-  name: "ultra" | "persistent",
+  name: "ultra" | "persistent" | "goal",
 ) => wrapper.find(`[data-testid="edit-codex-filter-${name}"]`);
 
 // Select 被替换成桩组件，直接读它的 props、发 update:modelValue 模拟选择。
 const codexFilterEffort = (
   wrapper: ReturnType<typeof mountView>,
-  name: "ultra" | "persistent",
+  name: "ultra" | "persistent" | "goal",
 ) => wrapper.findComponent(`[data-testid="edit-codex-filter-${name}-effort"]`);
 
 describe("GroupsView Codex mode filters", () => {
@@ -459,6 +463,164 @@ describe("GroupsView Codex mode filters", () => {
     expect(await submit(wrapper)).toMatchObject({
       codex_filter_ultra_effort: "max",
       codex_filter_persistent_effort: "",
+    });
+
+    wrapper.unmount();
+  });
+
+  it("filters Goal with its own forward effort, medium by default", async () => {
+    const wrapper = await openEditDialog(sourceGroup);
+
+    expect(codexFilter(wrapper, "goal").attributes("aria-checked")).toBe("false");
+    expect(codexFilterEffort(wrapper, "goal").exists()).toBe(false);
+
+    await codexFilter(wrapper, "goal").trigger("click");
+    const goal = codexFilterEffort(wrapper, "goal");
+    expect(goal.exists()).toBe(true);
+    expect(goal.props("modelValue")).toBe("medium");
+    expect(
+      (goal.props("options") as Array<{ value: string }>).map((option) => option.value),
+    ).toEqual(["low", "medium", "high", "xhigh", "max"]);
+    expect(await submit(wrapper)).toMatchObject({
+      codex_filter_goal: true,
+      codex_filter_goal_effort: "",
+    });
+
+    wrapper.unmount();
+  });
+
+  it("saves another Goal forward effort as chosen", async () => {
+    const wrapper = await openEditDialog(sourceGroup);
+
+    await codexFilter(wrapper, "goal").trigger("click");
+    codexFilterEffort(wrapper, "goal").vm.$emit("update:modelValue", "low");
+    await flushPromises();
+    expect(await submit(wrapper)).toMatchObject({
+      codex_filter_goal: true,
+      codex_filter_goal_effort: "low",
+    });
+
+    wrapper.unmount();
+  });
+
+  it("loads a stored Goal filter and resaves it unchanged", async () => {
+    const wrapper = await openEditDialog({
+      ...sourceGroup,
+      codex_filter_goal: true,
+      codex_filter_goal_effort: "high",
+    });
+
+    expect(codexFilter(wrapper, "goal").attributes("aria-checked")).toBe("true");
+    expect(codexFilterEffort(wrapper, "goal").props("modelValue")).toBe("high");
+    expect(await submit(wrapper)).toMatchObject({
+      codex_filter_goal: true,
+      codex_filter_goal_effort: "high",
+    });
+
+    wrapper.unmount();
+  });
+});
+
+type CodexGuardToggle = "exec-serial" | "subagent-serial";
+
+const codexGuardToggle = (wrapper: ReturnType<typeof mountView>, name: CodexGuardToggle) =>
+  wrapper.find(`[data-testid="edit-codex-${name}"]`);
+
+const codexGuardIsOn = (wrapper: ReturnType<typeof mountView>, name: CodexGuardToggle) =>
+  codexGuardToggle(wrapper, name).attributes("aria-checked") === "true";
+
+describe("GroupsView Codex unattended-run controls", () => {
+  beforeEach(() => {
+    localStorage.clear();
+    listGroups.mockReset();
+    getModelAllowlistCandidates.mockReset();
+    getUsageSummary.mockReset();
+    getCapacitySummary.mockReset();
+    getLiveCapability.mockReset();
+    createGroup.mockReset();
+    updateGroup.mockReset();
+
+    getModelAllowlistCandidates.mockResolvedValue([]);
+    getUsageSummary.mockResolvedValue([]);
+    getCapacitySummary.mockResolvedValue([]);
+    getLiveCapability.mockResolvedValue({ supported: false });
+    updateGroup.mockResolvedValue({});
+  });
+
+  it("starts with both queues off", async () => {
+    const wrapper = await openEditDialog(sourceGroup);
+
+    expect(codexGuardIsOn(wrapper, "exec-serial")).toBe(false);
+    expect(codexGuardIsOn(wrapper, "subagent-serial")).toBe(false);
+    // 旧版的步数上限和 App 自动化回合已经去掉。
+    expect(wrapper.find('[data-testid="edit-codex-step-limit-enabled"]').exists()).toBe(false);
+    expect(wrapper.find('[data-testid="edit-codex-automation-mode"]').exists()).toBe(false);
+
+    const payload = JSON.parse(JSON.stringify(await submit(wrapper)));
+    expect(payload).toMatchObject({
+      codex_exec_serial: false,
+      codex_subagent_serial: false,
+    });
+    for (const removed of [
+      "codex_goal_single_turn",
+      "codex_turn_step_limit",
+      "codex_automation_mode",
+      "codex_exec_limit",
+    ]) {
+      expect(payload).not.toHaveProperty(removed);
+    }
+
+    wrapper.unmount();
+  });
+
+  it("loads the stored queues and resaves them unchanged", async () => {
+    const wrapper = await openEditDialog({
+      ...sourceGroup,
+      codex_exec_serial: true,
+      codex_subagent_serial: true,
+    });
+
+    expect(codexGuardIsOn(wrapper, "exec-serial")).toBe(true);
+    expect(codexGuardIsOn(wrapper, "subagent-serial")).toBe(true);
+    expect(await submit(wrapper)).toMatchObject({
+      codex_exec_serial: true,
+      codex_subagent_serial: true,
+    });
+
+    wrapper.unmount();
+  });
+
+  it("turns each queue on independently", async () => {
+    const wrapper = await openEditDialog(sourceGroup);
+
+    await codexGuardToggle(wrapper, "subagent-serial").trigger("click");
+    expect(codexGuardIsOn(wrapper, "exec-serial")).toBe(false);
+    expect(codexGuardIsOn(wrapper, "subagent-serial")).toBe(true);
+    expect(await submit(wrapper)).toMatchObject({
+      codex_exec_serial: false,
+      codex_subagent_serial: true,
+    });
+
+    wrapper.unmount();
+  });
+
+  it("hides the controls and submits them off for groups outside OpenAI", async () => {
+    const wrapper = await openEditDialog({
+      ...sourceGroup,
+      platform: "anthropic",
+      codex_filter_goal: true,
+      codex_filter_goal_effort: "high",
+      codex_exec_serial: true,
+      codex_subagent_serial: true,
+    });
+
+    expect(wrapper.find('[data-testid="edit-codex-automation-guard"]').exists()).toBe(false);
+    expect(codexFilter(wrapper, "goal").exists()).toBe(false);
+    expect(await submit(wrapper)).toMatchObject({
+      codex_filter_goal: false,
+      codex_filter_goal_effort: "",
+      codex_exec_serial: false,
+      codex_subagent_serial: false,
     });
 
     wrapper.unmount();

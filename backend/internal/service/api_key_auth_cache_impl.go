@@ -14,7 +14,7 @@ import (
 	"github.com/dgraph-io/ristretto"
 )
 
-const apiKeyAuthSnapshotVersion = 30 // v30: group codex_filter_ultra / codex_filter_persistent and their forward efforts (OpenAI gateway reads them from ctx)
+const apiKeyAuthSnapshotVersion = 31 // v31: group codex_filter_goal and its forward effort, codex exec / subagent serial lanes; user-group max_reasoning_effort cap
 
 type apiKeyAuthCacheConfig struct {
 	l1Size        int
@@ -379,6 +379,17 @@ func (s *APIKeyService) snapshotFromAPIKey(ctx context.Context, apiKey *APIKey) 
 		}
 		// 查询失败时不记录分组，checkRPM 会回退到 DB 查询
 	}
+	// 填充 (user, group) 专属推理上限；只查分组上限生效的平台。查询失败时不记录分组，GetByKey 回源 DB。
+	if apiKey.GroupID != nil && *apiKey.GroupID > 0 && s.userGroupRateRepo != nil &&
+		apiKey.Group != nil && len(reasoningEffortValuesForPlatform(apiKey.Group.Platform)) > 0 {
+		effort, err := s.userGroupRateRepo.GetMaxReasoningEffortByUserAndGroup(ctx, apiKey.UserID, *apiKey.GroupID)
+		if err == nil {
+			if effort != nil {
+				snapshot.User.UserGroupMaxReasoningEffort = *effort
+			}
+			snapshot.User.UserGroupMaxReasoningEffortGroupID = *apiKey.GroupID
+		}
+	}
 	if apiKey.Group != nil {
 		snapshot.Group = &APIKeyAuthGroupSnapshot{
 			ID:                              apiKey.Group.ID,
@@ -435,6 +446,10 @@ func (s *APIKeyService) snapshotFromAPIKey(ctx context.Context, apiKey *APIKey) 
 			CodexFilterPersistent:           apiKey.Group.CodexFilterPersistent,
 			CodexFilterUltraEffort:          apiKey.Group.CodexFilterUltraEffort,
 			CodexFilterPersistentEffort:     apiKey.Group.CodexFilterPersistentEffort,
+			CodexFilterGoal:                 apiKey.Group.CodexFilterGoal,
+			CodexFilterGoalEffort:           apiKey.Group.CodexFilterGoalEffort,
+			CodexExecSerial:                 apiKey.Group.CodexExecSerial,
+			CodexSubagentSerial:             apiKey.Group.CodexSubagentSerial,
 			ReasoningEffortMappings:         apiKey.Group.ReasoningEffortMappings,
 			PeakRateEnabled:                 apiKey.Group.PeakRateEnabled,
 			PeakStart:                       apiKey.Group.PeakStart,
@@ -487,6 +502,9 @@ func (s *APIKeyService) snapshotToAPIKey(key string, snapshot *APIKeyAuthSnapsho
 			RPMLimit:                    snapshot.User.RPMLimit,
 			UserGroupRPMOverride:        snapshot.User.UserGroupRPMOverride,
 			UserGroupRPMOverrideGroupID: snapshot.User.UserGroupRPMOverrideGroupID,
+
+			UserGroupMaxReasoningEffort:        snapshot.User.UserGroupMaxReasoningEffort,
+			UserGroupMaxReasoningEffortGroupID: snapshot.User.UserGroupMaxReasoningEffortGroupID,
 		},
 	}
 	if snapshot.Group != nil {
@@ -546,6 +564,10 @@ func (s *APIKeyService) snapshotToAPIKey(key string, snapshot *APIKeyAuthSnapsho
 			CodexFilterPersistent:           snapshot.Group.CodexFilterPersistent,
 			CodexFilterUltraEffort:          snapshot.Group.CodexFilterUltraEffort,
 			CodexFilterPersistentEffort:     snapshot.Group.CodexFilterPersistentEffort,
+			CodexFilterGoal:                 snapshot.Group.CodexFilterGoal,
+			CodexFilterGoalEffort:           snapshot.Group.CodexFilterGoalEffort,
+			CodexExecSerial:                 snapshot.Group.CodexExecSerial,
+			CodexSubagentSerial:             snapshot.Group.CodexSubagentSerial,
 			ReasoningEffortMappings:         snapshot.Group.ReasoningEffortMappings,
 			PeakRateEnabled:                 snapshot.Group.PeakRateEnabled,
 			PeakStart:                       snapshot.Group.PeakStart,

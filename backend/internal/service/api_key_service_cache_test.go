@@ -307,6 +307,10 @@ func TestAPIKeyService_SnapshotRoundTrip_PreservesReasoningEffortPolicy(t *testi
 			CodexFilterPersistent:       true,
 			CodexFilterUltraEffort:      "high",
 			CodexFilterPersistentEffort: "low",
+			CodexFilterGoal:             true,
+			CodexFilterGoalEffort:       "low",
+			CodexExecSerial:             true,
+			CodexSubagentSerial:         true,
 			ReasoningEffortMappings: []ReasoningEffortMapping{
 				{From: "max", To: "xhigh"},
 			},
@@ -325,6 +329,10 @@ func TestAPIKeyService_SnapshotRoundTrip_PreservesReasoningEffortPolicy(t *testi
 	require.True(t, roundTrip.Group.CodexFilterPersistent)
 	require.Equal(t, "high", roundTrip.Group.CodexFilterUltraEffort, "转发路径从快照读分组，转发档位必须随快照缓存")
 	require.Equal(t, "low", roundTrip.Group.CodexFilterPersistentEffort)
+	require.True(t, roundTrip.Group.CodexFilterGoal, "转发路径从快照读分组，过滤 Goal 与无人值守管控必须随快照缓存")
+	require.Equal(t, "low", roundTrip.Group.CodexFilterGoalEffort)
+	require.True(t, roundTrip.Group.CodexExecSerial)
+	require.True(t, roundTrip.Group.CodexSubagentSerial)
 	require.Equal(t, apiKey.Group.ReasoningEffortMappings, roundTrip.Group.ReasoningEffortMappings)
 }
 

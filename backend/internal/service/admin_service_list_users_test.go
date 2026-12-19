@@ -113,6 +113,18 @@ func (s *userGroupRateRepoStubForListUsers) ClearGroupRPMOverrides(_ context.Con
 	panic("unexpected ClearGroupRPMOverrides call")
 }
 
+func (s *userGroupRateRepoStubForListUsers) GetMaxReasoningEffortByUserAndGroup(_ context.Context, _, _ int64) (*string, error) {
+	panic("unexpected GetMaxReasoningEffortByUserAndGroup call")
+}
+
+func (s *userGroupRateRepoStubForListUsers) SyncGroupReasoningEffortOverrides(_ context.Context, _ int64, _ []GroupReasoningEffortOverrideInput) error {
+	panic("unexpected SyncGroupReasoningEffortOverrides call")
+}
+
+func (s *userGroupRateRepoStubForListUsers) ClearGroupReasoningEffortOverrides(_ context.Context, _ int64) error {
+	panic("unexpected ClearGroupReasoningEffortOverrides call")
+}
+
 func (s *userGroupRateRepoStubForListUsers) DeleteByGroupID(_ context.Context, _ int64) error {
 	panic("unexpected DeleteByGroupID call")
 }

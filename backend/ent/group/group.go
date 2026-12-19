@@ -154,6 +154,14 @@ const (
 	FieldCodexFilterUltraEffort = "codex_filter_ultra_effort"
 	// FieldCodexFilterPersistentEffort holds the string denoting the codex_filter_persistent_effort field in the database.
 	FieldCodexFilterPersistentEffort = "codex_filter_persistent_effort"
+	// FieldCodexFilterGoal holds the string denoting the codex_filter_goal field in the database.
+	FieldCodexFilterGoal = "codex_filter_goal"
+	// FieldCodexFilterGoalEffort holds the string denoting the codex_filter_goal_effort field in the database.
+	FieldCodexFilterGoalEffort = "codex_filter_goal_effort"
+	// FieldCodexExecSerial holds the string denoting the codex_exec_serial field in the database.
+	FieldCodexExecSerial = "codex_exec_serial"
+	// FieldCodexSubagentSerial holds the string denoting the codex_subagent_serial field in the database.
+	FieldCodexSubagentSerial = "codex_subagent_serial"
 	// FieldReasoningEffortMappings holds the string denoting the reasoning_effort_mappings field in the database.
 	FieldReasoningEffortMappings = "reasoning_effort_mappings"
 	// FieldProfitControlEnabled holds the string denoting the profit_control_enabled field in the database.
@@ -306,6 +314,10 @@ var Columns = []string{
 	FieldCodexFilterPersistent,
 	FieldCodexFilterUltraEffort,
 	FieldCodexFilterPersistentEffort,
+	FieldCodexFilterGoal,
+	FieldCodexFilterGoalEffort,
+	FieldCodexExecSerial,
+	FieldCodexSubagentSerial,
 	FieldReasoningEffortMappings,
 	FieldProfitControlEnabled,
 	FieldProfitMinMargin,
@@ -465,6 +477,16 @@ var (
 	DefaultCodexFilterPersistentEffort string
 	// CodexFilterPersistentEffortValidator is a validator for the "codex_filter_persistent_effort" field. It is called by the builders before save.
 	CodexFilterPersistentEffortValidator func(string) error
+	// DefaultCodexFilterGoal holds the default value on creation for the "codex_filter_goal" field.
+	DefaultCodexFilterGoal bool
+	// DefaultCodexFilterGoalEffort holds the default value on creation for the "codex_filter_goal_effort" field.
+	DefaultCodexFilterGoalEffort string
+	// CodexFilterGoalEffortValidator is a validator for the "codex_filter_goal_effort" field. It is called by the builders before save.
+	CodexFilterGoalEffortValidator func(string) error
+	// DefaultCodexExecSerial holds the default value on creation for the "codex_exec_serial" field.
+	DefaultCodexExecSerial bool
+	// DefaultCodexSubagentSerial holds the default value on creation for the "codex_subagent_serial" field.
+	DefaultCodexSubagentSerial bool
 	// DefaultReasoningEffortMappings holds the default value on creation for the "reasoning_effort_mappings" field.
 	DefaultReasoningEffortMappings []domain.ReasoningEffortMapping
 	// DefaultProfitControlEnabled holds the default value on creation for the "profit_control_enabled" field.
@@ -786,6 +808,26 @@ func ByCodexFilterUltraEffort(opts ...sql.OrderTermOption) OrderOption {
 // ByCodexFilterPersistentEffort orders the results by the codex_filter_persistent_effort field.
 func ByCodexFilterPersistentEffort(opts ...sql.OrderTermOption) OrderOption {
 	return sql.OrderByField(FieldCodexFilterPersistentEffort, opts...).ToFunc()
+}
+
+// ByCodexFilterGoal orders the results by the codex_filter_goal field.
+func ByCodexFilterGoal(opts ...sql.OrderTermOption) OrderOption {
+	return sql.OrderByField(FieldCodexFilterGoal, opts...).ToFunc()
+}
+
+// ByCodexFilterGoalEffort orders the results by the codex_filter_goal_effort field.
+func ByCodexFilterGoalEffort(opts ...sql.OrderTermOption) OrderOption {
+	return sql.OrderByField(FieldCodexFilterGoalEffort, opts...).ToFunc()
+}
+
+// ByCodexExecSerial orders the results by the codex_exec_serial field.
+func ByCodexExecSerial(opts ...sql.OrderTermOption) OrderOption {
+	return sql.OrderByField(FieldCodexExecSerial, opts...).ToFunc()
+}
+
+// ByCodexSubagentSerial orders the results by the codex_subagent_serial field.
+func ByCodexSubagentSerial(opts ...sql.OrderTermOption) OrderOption {
+	return sql.OrderByField(FieldCodexSubagentSerial, opts...).ToFunc()
 }
 
 // ByProfitControlEnabled orders the results by the profit_control_enabled field.

@@ -377,13 +377,17 @@ func sanitizeGroupOpenAIFast(group *Group) {
 	}
 }
 
-// sanitizeGroupCodexModeFilters 只有 OpenAI 与组合分组会接 Codex 请求，其它平台不保存这两个开关和转发档位。
+// sanitizeGroupCodexModeFilters 只有 OpenAI 与组合分组会接 Codex 请求，其它平台不保存这些开关和转发档位。
 func sanitizeGroupCodexModeFilters(group *Group) {
 	if group != nil && !groupSupportsOpenAIFast(group.Platform) {
 		group.CodexFilterUltra = false
 		group.CodexFilterPersistent = false
 		group.CodexFilterUltraEffort = ""
 		group.CodexFilterPersistentEffort = ""
+		group.CodexFilterGoal = false
+		group.CodexFilterGoalEffort = ""
+		group.CodexExecSerial = false
+		group.CodexSubagentSerial = false
 	}
 }
 
@@ -455,6 +459,10 @@ func (s *adminServiceImpl) CreateGroup(ctx context.Context, input *CreateGroupIn
 		return nil, err
 	}
 	codexFilterPersistentEffort, err := normalizeCodexModeFilterEffortInput(input.CodexFilterPersistentEffort)
+	if err != nil {
+		return nil, err
+	}
+	codexFilterGoalEffort, err := normalizeCodexModeFilterEffortInput(input.CodexFilterGoalEffort)
 	if err != nil {
 		return nil, err
 	}
@@ -673,6 +681,10 @@ func (s *adminServiceImpl) CreateGroup(ctx context.Context, input *CreateGroupIn
 		CodexFilterPersistent:       input.CodexFilterPersistent,
 		CodexFilterUltraEffort:      codexFilterUltraEffort,
 		CodexFilterPersistentEffort: codexFilterPersistentEffort,
+		CodexFilterGoal:             input.CodexFilterGoal,
+		CodexFilterGoalEffort:       codexFilterGoalEffort,
+		CodexExecSerial:             input.CodexExecSerial,
+		CodexSubagentSerial:         input.CodexSubagentSerial,
 		ReasoningEffortMappings:     reasoningEffortMappings,
 	}
 	sanitizeGroupMessagesDispatchFields(group)
@@ -1127,6 +1139,22 @@ func (s *adminServiceImpl) UpdateGroup(ctx context.Context, id int64, input *Upd
 		}
 		group.CodexFilterPersistentEffort = value
 	}
+	if input.CodexFilterGoal != nil {
+		group.CodexFilterGoal = *input.CodexFilterGoal
+	}
+	if input.CodexFilterGoalEffort != nil {
+		value, err := normalizeCodexModeFilterEffortInput(*input.CodexFilterGoalEffort)
+		if err != nil {
+			return nil, err
+		}
+		group.CodexFilterGoalEffort = value
+	}
+	if input.CodexExecSerial != nil {
+		group.CodexExecSerial = *input.CodexExecSerial
+	}
+	if input.CodexSubagentSerial != nil {
+		group.CodexSubagentSerial = *input.CodexSubagentSerial
+	}
 	sanitizeGroupMessagesDispatchFields(group)
 	sanitizeGroupOpenAIFast(group)
 	sanitizeGroupCodexModeFilters(group)
@@ -1348,7 +1376,20 @@ func (s *adminServiceImpl) ClearGroupRateMultipliers(ctx context.Context, groupI
 	if s.userGroupRateRepo == nil {
 		return nil
 	}
-	return s.userGroupRateRepo.DeleteByGroupID(ctx, groupID)
+	// 这个接口原来整行删除，倍率和专属 RPM 一起清掉。专属推理上限后来也存在同一行里，不能跟着被删
+	// （删了之后 auth cache 还会按旧快照继续执行几分钟，然后悄悄失效），所以改成清空倍率、RPM 两列，
+	// 三列都空的行才删除；对倍率和 RPM 的清空范围不变。
+	if err := s.userGroupRateRepo.ClearGroupRPMOverrides(ctx, groupID); err != nil {
+		return err
+	}
+	if err := s.userGroupRateRepo.SyncGroupRateMultipliers(ctx, groupID, nil); err != nil {
+		return err
+	}
+	// 专属 RPM 嵌在 auth cache snapshot 里，清掉后要失效相关缓存（与 ClearGroupRPMOverrides 一致）。
+	if s.authCacheInvalidator != nil {
+		s.authCacheInvalidator.InvalidateAuthCacheByGroupID(ctx, groupID)
+	}
+	return nil
 }
 
 func (s *adminServiceImpl) BatchSetGroupRateMultipliers(ctx context.Context, groupID int64, entries []GroupRateMultiplierInput) error {
@@ -1403,6 +1444,82 @@ func (s *adminServiceImpl) BatchSetGroupRPMOverrides(ctx context.Context, groupI
 		s.authCacheInvalidator.InvalidateAuthCacheByGroupID(ctx, groupID)
 	}
 	return nil
+}
+
+func (s *adminServiceImpl) ClearGroupReasoningEffortOverrides(ctx context.Context, groupID int64) error {
+	if err := s.ValidateSimpleModeGroupOperation(AdminGroupOperationReasoningEffortOverride); err != nil {
+		return err
+	}
+	if s.userGroupRateRepo == nil {
+		return nil
+	}
+	if err := s.userGroupRateRepo.ClearGroupReasoningEffortOverrides(ctx, groupID); err != nil {
+		return err
+	}
+	// 专属推理上限嵌在 auth cache snapshot 里（网关鉴权时折进本次请求的分组上限），变更后必须失效相关缓存。
+	if s.authCacheInvalidator != nil {
+		s.authCacheInvalidator.InvalidateAuthCacheByGroupID(ctx, groupID)
+	}
+	return nil
+}
+
+func (s *adminServiceImpl) BatchSetGroupReasoningEffortOverrides(ctx context.Context, groupID int64, entries []GroupReasoningEffortOverrideInput) error {
+	if err := s.ValidateSimpleModeGroupOperation(AdminGroupOperationReasoningEffortOverride); err != nil {
+		return err
+	}
+	if s.userGroupRateRepo == nil {
+		return nil
+	}
+	group, err := s.groupRepo.GetByIDLite(ctx, groupID)
+	if err != nil {
+		return err
+	}
+	normalized, err := normalizeGroupReasoningEffortOverrides(group, entries)
+	if err != nil {
+		return err
+	}
+	if err := s.userGroupRateRepo.SyncGroupReasoningEffortOverrides(ctx, groupID, normalized); err != nil {
+		return err
+	}
+	// 专属推理上限嵌在 auth cache snapshot 里（网关鉴权时折进本次请求的分组上限），变更后必须失效相关缓存。
+	if s.authCacheInvalidator != nil {
+		s.authCacheInvalidator.InvalidateAuthCacheByGroupID(ctx, groupID)
+	}
+	return nil
+}
+
+// normalizeGroupReasoningEffortOverrides 按分组平台校验专属推理上限：只接受该平台分组上限可用的档位，
+// 分组自己设了上限时不能高于它（专属上限只会更严，高于分组上限不起作用，直接提示管理员）。空字符串按清除处理。
+func normalizeGroupReasoningEffortOverrides(group *Group, entries []GroupReasoningEffortOverrideInput) ([]GroupReasoningEffortOverrideInput, error) {
+	if group == nil || len(reasoningEffortValuesForPlatform(group.Platform)) == 0 {
+		return nil, infraerrors.BadRequest("REASONING_EFFORT_OVERRIDE_UNSUPPORTED", fmt.Sprintf(
+			"per-user reasoning effort caps are only supported for %s, %s and %s groups", PlatformOpenAI, PlatformAnthropic, PlatformComposite))
+	}
+	groupMax, groupErr := normalizeMaxReasoningEffortForPlatform(group.Platform, group.MaxReasoningEffort)
+	groupRank, hasGroupMax := reasoningEffortRank(groupMax)
+	hasGroupMax = hasGroupMax && groupErr == nil
+	out := make([]GroupReasoningEffortOverrideInput, 0, len(entries))
+	for _, e := range entries {
+		if e.UserID <= 0 {
+			return nil, infraerrors.BadRequest("INVALID_USER_ID", fmt.Sprintf("invalid user_id %d", e.UserID))
+		}
+		if e.MaxReasoningEffort == nil || strings.TrimSpace(*e.MaxReasoningEffort) == "" {
+			out = append(out, GroupReasoningEffortOverrideInput{UserID: e.UserID})
+			continue
+		}
+		value, err := normalizeMaxReasoningEffortForPlatform(group.Platform, *e.MaxReasoningEffort)
+		if err != nil || value == "" {
+			return nil, infraerrors.BadRequest("INVALID_REASONING_EFFORT_OVERRIDE", fmt.Sprintf(
+				"max_reasoning_effort %q is not supported for this group (user_id=%d); allowed values: %s",
+				*e.MaxReasoningEffort, e.UserID, strings.Join(reasoningEffortValuesForPlatform(group.Platform), ", ")))
+		}
+		if rank, _ := reasoningEffortRank(value); hasGroupMax && rank > groupRank {
+			return nil, infraerrors.BadRequest("REASONING_EFFORT_OVERRIDE_ABOVE_GROUP", fmt.Sprintf(
+				"max_reasoning_effort %s for user_id=%d is above the group's ceiling %s", value, e.UserID, groupMax))
+		}
+		out = append(out, GroupReasoningEffortOverrideInput{UserID: e.UserID, MaxReasoningEffort: &value})
+	}
+	return out, nil
 }
 
 func (s *adminServiceImpl) UpdateGroupSortOrders(ctx context.Context, updates []GroupSortOrderUpdate) error {

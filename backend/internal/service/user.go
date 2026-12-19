@@ -84,6 +84,11 @@ type User struct {
 	// 等于当前分组且 UserGroupRPMOverride 为 nil 时表示确认无 override，checkRPM 不再查 DB。
 	UserGroupRPMOverrideGroupID int64
 
+	// UserGroupMaxReasoningEffort / UserGroupMaxReasoningEffortGroupID 来自 auth cache snapshot 的
+	// (user, group) 专属推理上限及已查询的分组 ID（0 = 未知，GetByKey 回源 DB）。字段不持久化到数据库。
+	UserGroupMaxReasoningEffort        string
+	UserGroupMaxReasoningEffortGroupID int64
+
 	APIKeys       []APIKey
 	Subscriptions []UserSubscription
 }

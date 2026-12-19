@@ -185,6 +185,10 @@ func TestDuplicateGroupCopiesConfigurationDeeplyAndResetsRuntimeState(t *testing
 		CodexFilterPersistent:       true,
 		CodexFilterUltraEffort:      "high",
 		CodexFilterPersistentEffort: "low",
+		CodexFilterGoal:             true,
+		CodexFilterGoalEffort:       "low",
+		CodexExecSerial:             true,
+		CodexSubagentSerial:         true,
 		ReasoningEffortMappings:     []ReasoningEffortMapping{{From: "max", To: "xhigh"}},
 		CreatedAt:                   createdAt,
 		UpdatedAt:                   createdAt,
@@ -230,6 +234,10 @@ func TestDuplicateGroupCopiesConfigurationDeeplyAndResetsRuntimeState(t *testing
 	require.True(t, duplicate.CodexFilterPersistent)
 	require.Equal(t, "high", duplicate.CodexFilterUltraEffort)
 	require.Equal(t, "low", duplicate.CodexFilterPersistentEffort)
+	require.True(t, duplicate.CodexFilterGoal)
+	require.Equal(t, "low", duplicate.CodexFilterGoalEffort)
+	require.True(t, duplicate.CodexExecSerial)
+	require.True(t, duplicate.CodexSubagentSerial)
 	require.Equal(t, source.ReasoningEffortMappings, duplicate.ReasoningEffortMappings)
 	require.EqualValues(t, 2, duplicate.AccountCount)
 	require.EqualValues(t, 2, duplicate.ActiveAccountCount)

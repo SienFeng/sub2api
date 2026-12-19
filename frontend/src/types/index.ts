@@ -650,6 +650,11 @@ export interface AdminGroup extends Group {
   /** 过滤后的转发档位，空字符串表示默认（Ultra 按 xhigh、Persistent 按 medium） */
   codex_filter_ultra_effort: string
   codex_filter_persistent_effort: string
+  /** Codex 无人值守管控：过滤 Goal 及其转发档位（空字符串表示默认 medium），codex exec / 子代理排队转发 */
+  codex_filter_goal: boolean
+  codex_filter_goal_effort: string
+  codex_exec_serial: boolean
+  codex_subagent_serial: boolean
   model_pricing: import('@/api/admin/channels').ChannelModelPricing[]
   // 分组利润控制（openai/anthropic/gemini/grok/antigravity 分组可启用；margin/buffer 为小数存储）。
   // 仅管理员可见：与 rate_multiplier 相乘即可反推上游成本上限，不得下放到 Group。
@@ -833,6 +838,10 @@ export interface CreateGroupRequest {
   codex_filter_persistent?: boolean
   codex_filter_ultra_effort?: string
   codex_filter_persistent_effort?: string
+  codex_filter_goal?: boolean
+  codex_filter_goal_effort?: string
+  codex_exec_serial?: boolean
+  codex_subagent_serial?: boolean
   model_pricing?: import('@/api/admin/channels').ChannelModelPricing[]
   allow_image_generation?: boolean
   allow_batch_image_generation?: boolean
@@ -906,6 +915,10 @@ export interface UpdateGroupRequest {
   codex_filter_persistent?: boolean
   codex_filter_ultra_effort?: string
   codex_filter_persistent_effort?: string
+  codex_filter_goal?: boolean
+  codex_filter_goal_effort?: string
+  codex_exec_serial?: boolean
+  codex_subagent_serial?: boolean
   model_pricing?: import('@/api/admin/channels').ChannelModelPricing[]
   allow_image_generation?: boolean
   allow_batch_image_generation?: boolean

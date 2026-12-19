@@ -30,6 +30,7 @@ type stubAdminService struct {
 	guardedDeletedGroupIDs              []int64
 	deleteGroupIfEmptyErr               error
 	advancedGroupOperationCalls         int
+	lastReasoningEffortOverrides        []service.GroupReasoningEffortOverrideInput
 	lastListGroupsIsExclusive           *bool
 	createdProxies                      []*service.CreateProxyInput
 	updatedProxyIDs                     []int64
@@ -429,6 +430,16 @@ func (s *stubAdminService) ClearGroupRPMOverrides(_ context.Context, _ int64) er
 
 func (s *stubAdminService) BatchSetGroupRPMOverrides(_ context.Context, _ int64, _ []service.GroupRPMOverrideInput) error {
 	s.advancedGroupOperationCalls++
+	return nil
+}
+
+func (s *stubAdminService) ClearGroupReasoningEffortOverrides(_ context.Context, _ int64) error {
+	return nil
+}
+
+func (s *stubAdminService) BatchSetGroupReasoningEffortOverrides(_ context.Context, _ int64, entries []service.GroupReasoningEffortOverrideInput) error {
+	s.advancedGroupOperationCalls++
+	s.lastReasoningEffortOverrides = entries
 	return nil
 }
 

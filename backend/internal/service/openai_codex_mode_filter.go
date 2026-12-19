@@ -14,7 +14,7 @@ import (
 	"go.uber.org/zap"
 )
 
-// Codex 的 Ultra / Persistent 过滤（分组开关，默认关闭）。
+// Codex 的 Ultra / Persistent / Goal 过滤（分组开关，默认关闭）。
 //
 // 这两档在官方客户端（codex-rs 0.178）里都不是独立的推理档位：
 //   - Ultra：reasoning.effort 按模型的 multi_agent_reasoning_effort 发送（gpt-6.3-astra 等为 xhigh；
@@ -29,6 +29,13 @@ import (
 // 「只在用户要求时派子代理」说明；Persistent 去掉上面三类内容。转发档位由分组选择，没选时 Ultra 按 xhigh、
 // Persistent 按 medium。分组推理上限低于转发档位时改用上限，免得网关自己定的档位被「超过上限时拒绝」挡掉。
 // 使用记录里的「所选档位」在过滤之前绑定，仍显示用户选的 Ultra / Persistent。
+//
+// Goal（codex-rs 0.179 ext/goal）：目标进行中时客户端每轮结束后自动开新一轮（回合信息 turn_trigger=goal），
+// 输入里追加一条 <codex_internal_context source="goal"> 包着的续跑说明（templates/goals/continuation.md），
+// 要求模型跨轮持续推进、完成前不要收尾。过滤后这段说明换成「把目标当作这一轮的普通请求处理，照常收尾」，
+// 外层标签和目标内容（goal_objective）不动；从续跑说明到下一次用户操作（用户消息、/goal 设定或修改）之间
+// 按 Goal 的转发档位发送：不高于用户所选，默认 medium，分组推理上限更低时取上限。目标停不停由无人值守管控
+// 负责（DecideCodexAutomationGuard）：只改写请求拦不住客户端开下一轮。
 //
 // 每个条目的改法只取决于它自己和排在它前面的条目，与本轮选的是哪一档无关：历史里留下的旧说明
 // 每次都按同样方式改写，前后两次请求的公共前缀不变，不会因此打断上游的提示缓存。
@@ -49,6 +56,7 @@ const (
 	// xhigh 是 gpt-6.3-astra 的 multi_agent_reasoning_effort，Ultra 在这些模型上本来就按它发送。
 	codexDefaultUltraEffort      = "xhigh"
 	codexDefaultPersistentEffort = "medium"
+	codexDefaultGoalEffort       = "medium"
 
 	codexContentKindMultiAgentMode   = "multi_agent.mode_instructions"
 	codexContentKindPersistentPrefix = "persistent_mode."
@@ -65,6 +73,11 @@ const (
 	codexCurrentTimeReminderTag       = "<current_time_reminder>"
 	codexPersistentBudgetRetiredText  = "The previous reasoning budget and deadline no longer apply."
 	codexPersistentBudgetDeadlineText = "\n\nThe task deadline is "
+
+	// codexGoalConvertedText 是过滤后续跑说明的开头，无人值守管控据此认出目标续跑。第二段沿用官方说明的原句。
+	codexGoalConvertedText         = "Work on the active thread goal as an ordinary request in this turn."
+	codexGoalConvertedBody         = codexGoalConvertedText + "\n\nUse the current goal_objective context as the task to pursue. If the objective is missing or truncated, retrieve the full objective with get_goal.\n\nHandle it as you would the same task sent as a normal message in this conversation: do the work in this turn, verify it as you normally would, and finish with your usual final response, including anything that remains."
+	codexInternalContextClosingTag = "</codex_internal_context>"
 )
 
 // 隐藏原生多代理工具（disable_native_tools）时，客户端把说明里的 collaboration tools 换成 multi-agent tools，
@@ -102,7 +115,7 @@ func NormalizeCodexModeFilterEffort(raw string) (string, error) {
 		raw, strings.Join(codexModeFilterEffortValues, ", "))
 }
 
-// CodexModeFilter 是分组上的 Codex Ultra / Persistent 过滤开关。
+// CodexModeFilter 是分组上的 Codex Ultra / Persistent / Goal 过滤开关。
 type CodexModeFilter struct {
 	Ultra      bool
 	Persistent bool
@@ -110,6 +123,9 @@ type CodexModeFilter struct {
 	UltraEffort string
 	// PersistentEffort 是 Persistent 改发的档位：分组选的转发档位（默认 medium）；分组推理上限更低时取上限。
 	PersistentEffort string
+	// Goal 过滤目标续跑；GoalEffort 是续跑时最高的转发档位（默认 medium），分组推理上限更低时取上限。
+	Goal       bool
+	GoalEffort string
 	// ceiling 是分组的推理上限（规范化后），没有上限时为空。
 	ceiling string
 }
@@ -119,7 +135,7 @@ func CodexModeFilterForGroup(group *Group) CodexModeFilter {
 	if group == nil || !groupSupportsOpenAIFast(group.Platform) {
 		return CodexModeFilter{}
 	}
-	filter := CodexModeFilter{Ultra: group.CodexFilterUltra, Persistent: group.CodexFilterPersistent}
+	filter := CodexModeFilter{Ultra: group.CodexFilterUltra, Persistent: group.CodexFilterPersistent, Goal: group.CodexFilterGoal}
 	if _, ok := reasoningEffortRank(group.MaxReasoningEffort); ok {
 		filter.ceiling = NormalizeMaxReasoningEffort(group.MaxReasoningEffort)
 	}
@@ -128,6 +144,9 @@ func CodexModeFilterForGroup(group *Group) CodexModeFilter {
 	}
 	if filter.Persistent {
 		filter.PersistentEffort = codexEffortWithinCeiling(codexModeFilterTarget(group.CodexFilterPersistentEffort, codexDefaultPersistentEffort), group.MaxReasoningEffort)
+	}
+	if filter.Goal {
+		filter.GoalEffort = codexEffortWithinCeiling(codexModeFilterTarget(group.CodexFilterGoalEffort, codexDefaultGoalEffort), group.MaxReasoningEffort)
 	}
 	return filter
 }
@@ -151,7 +170,7 @@ func codexEffortWithinCeiling(target, ceiling string) string {
 }
 
 // Enabled 报告是否打开了任一过滤。
-func (f CodexModeFilter) Enabled() bool { return f.Ultra || f.Persistent }
+func (f CodexModeFilter) Enabled() bool { return f.Ultra || f.Persistent || f.Goal }
 
 func (f CodexModeFilter) ultraEffort() string {
 	if f.UltraEffort != "" {
@@ -165,6 +184,24 @@ func (f CodexModeFilter) persistentEffort() string {
 		return f.PersistentEffort
 	}
 	return codexDefaultPersistentEffort
+}
+
+func (f CodexModeFilter) goalEffort() string {
+	if f.GoalEffort != "" {
+		return f.GoalEffort
+	}
+	return codexDefaultGoalEffort
+}
+
+// goalCapped 返回目标续跑时实际转发的档位：effort 与 Goal 转发档位中较低的一档，不会调高；
+// effort 不是常规档位（如 Persistent 的 disabled）时用 Goal 的转发档位。
+func (f CodexModeFilter) goalCapped(effort string) string {
+	goal := f.goalEffort()
+	goalRank, _ := reasoningEffortRank(goal)
+	if rank, ok := reasoningEffortRank(effort); ok && rank <= goalRank {
+		return effort
+	}
+	return goal
 }
 
 // exceedsCeiling 报告 effort 是否高于分组推理上限。
@@ -191,7 +228,16 @@ func (f CodexModeFilter) filteredTurnEffort(selected string) string {
 
 // filterTurnMetadata 改写回合信息（一段 JSON）里的 reasoning_effort，其余字段和顺序不动。
 func (f CodexModeFilter) filterTurnMetadata(raw string) (string, bool) {
-	target := f.filteredTurnEffort(gjson.Get(raw, "reasoning_effort").String())
+	selected := strings.ToLower(strings.TrimSpace(gjson.Get(raw, "reasoning_effort").String()))
+	target := f.filteredTurnEffort(selected)
+	// 目标续跑的回合按 Goal 的转发档位记，和实际发送的一致。
+	if f.Goal && strings.EqualFold(strings.TrimSpace(gjson.Get(raw, "turn_trigger").String()), "goal") {
+		if base := cmp.Or(target, selected); base != "" {
+			if capped := f.goalCapped(base); capped != selected {
+				target = capped
+			}
+		}
+	}
 	if target == "" {
 		return raw, false
 	}
@@ -249,9 +295,10 @@ func applyCodexModeFilter(body []byte, filter CodexModeFilter, chain *codexModeF
 		}
 	}
 
-	selected := ""
+	selected, trigger := "", ""
 	if turnMetadata := root.Get("client_metadata." + codexTurnMetadataHeader); turnMetadata.Type == gjson.String {
 		selected = strings.ToLower(strings.TrimSpace(gjson.Get(turnMetadata.Str, "reasoning_effort").Str))
+		trigger = strings.ToLower(strings.TrimSpace(gjson.Get(turnMetadata.Str, "turn_trigger").Str))
 		if next, ok := filter.filterTurnMetadata(turnMetadata.Str); ok && next != turnMetadata.Str {
 			replace(turnMetadata, string(appendCodexJSONString(nil, next)))
 		}
@@ -264,13 +311,24 @@ func applyCodexModeFilter(body []byte, filter CodexModeFilter, chain *codexModeF
 	pass := codexModeFilterPass{
 		filter:        filter,
 		selectedUltra: selected == codexReasoningEffortUltra,
+		goalTurn:      filter.Goal && trigger == "goal",
 		state:         start.clone(),
 	}
+	goalMarkers := codexGoalMarkers{last: -1}
+	if pass.goalTurn {
+		goalMarkers = scanCodexGoalMarkers(input)
+		// 看不到这一轮开头（接着上一帧的 WebSocket 增量帧等）时，按回合信息算作目标续跑。
+		if goalMarkers.last < 0 {
+			pass.state.goal = true
+		}
+	}
+	// topEdits 是顶层档位最终要改成的值，按字段记，最后统一替换，免得同一处改两次。
+	topEdits := make(map[string]string, len(codexTopEffortPaths))
 	if filter.Persistent {
 		for _, path := range codexTopEffortPaths {
 			if effort := root.Get(path); isCodexPersistentWireEffort(effort) {
 				pass.persistentContext = true
-				replace(effort, `"`+filter.persistentEffort()+`"`)
+				topEdits[path] = filter.persistentEffort()
 			}
 		}
 		pass.persistentContext = pass.persistentContext ||
@@ -292,7 +350,9 @@ func applyCodexModeFilter(body []byte, filter CodexModeFilter, chain *codexModeF
 	if input.IsArray() {
 		items := make([]string, 0, 16)
 		itemsChanged := false
+		index := -1
 		input.ForEach(func(_, item gjson.Result) bool {
+			index++
 			if isCodexModelOutputItem(item) {
 				if effort := pass.endRun(); effort != "" {
 					items = append(items, codexConfigurationUpdateRaw(effort))
@@ -302,6 +362,9 @@ func applyCodexModeFilter(body []byte, filter CodexModeFilter, chain *codexModeF
 				pass.runOpen = true
 				if isCodexUserInputMessage(item) {
 					pass.decidePin(top)
+				}
+				if filter.Goal {
+					pass.trackGoalSegment(item, index == goalMarkers.last)
 				}
 			}
 			next, keep, changed := pass.filterItem(item)
@@ -334,13 +397,39 @@ func applyCodexModeFilter(body []byte, filter CodexModeFilter, chain *codexModeF
 			}
 			switch {
 			case pass.state.updates && pass.state.pinUltra, !pass.state.updates && currentUltra:
-				replace(effort, `"`+filter.ultraEffort()+`"`)
+				topEdits[path] = filter.ultraEffort()
 			case currentUltra && filter.exceedsCeiling(effort.Str):
-				replace(effort, `"`+filter.ceiling+`"`)
+				topEdits[path] = filter.ceiling
 			}
 		}
 	}
+	// 不发换档记录的模型上，顶层档位就是本轮的档位：本轮处在目标续跑里时降到 Goal 的转发档位。
+	// 用换档记录的模型顶层停在启动时那一档，由上面补在续跑末尾的换档记录生效。
+	if filter.Goal && pass.state.goal && !pass.state.updates {
+		for _, path := range codexTopEffortPaths {
+			effort := root.Get(path)
+			value := strings.TrimSpace(effort.Str)
+			if effort.Type != gjson.String || value == "" {
+				continue
+			}
+			if capped := filter.goalCapped(cmp.Or(topEdits[path], value)); capped != value {
+				topEdits[path] = capped
+			}
+		}
+	}
+	for _, path := range codexTopEffortPaths {
+		if target, ok := topEdits[path]; ok {
+			replace(root.Get(path), `"`+target+`"`)
+		}
+	}
 	chain.finish(prevID, start, pass.state)
+
+	if pass.goalTurn && !goalMarkers.continuation && !goalMarkers.compaction && input.IsArray() && !root.Get("previous_response_id").Exists() {
+		// 带完整历史的目标续跑里一定有续跑说明（或压缩摘要）；没认出来说明客户端换了文字，需要更新常量。
+		logger.L().Warn("openai.codex_goal_filter_text_unrecognized",
+			zap.String("model", root.Get("model").Str),
+		)
+	}
 
 	if filter.Ultra && selected == codexReasoningEffortUltra && !pass.ultraReplaced && pass.sawMultiAgentMode &&
 		!root.Get("previous_response_id").Exists() {
@@ -397,6 +486,9 @@ func codexModeFilterMayApply(body []byte, filter CodexModeFilter) bool {
 	}
 	if filter.Persistent && (bytes.Contains(body, []byte(codexReasoningEffortPersistent)) ||
 		bytes.Contains(body, []byte("disabled"))) {
+		return true
+	}
+	if filter.Goal && bytes.Contains(body, []byte("goal")) {
 		return true
 	}
 	return JSONMayEscapePlainASCII(body)
@@ -467,6 +559,8 @@ type codexModeFilterState struct {
 	updates bool
 	// ultraWire：Ultra 换档记录改写前的值，即这个模型上 Ultra 的实发档位。
 	ultraWire []string
+	// goal：处在目标续跑里（续跑说明之后、下一次用户操作之前）。
+	goal bool
 }
 
 func (s codexModeFilterState) clone() codexModeFilterState {
@@ -515,6 +609,8 @@ type codexModeFilterPass struct {
 	ultraReplaced     bool
 	sawMultiAgentMode bool
 	selectedUltra     bool
+	// goalTurn：打开了 Goal 过滤，且本次请求是目标续跑的回合（回合信息 turn_trigger=goal）。
+	goalTurn bool
 
 	state codexModeFilterState
 	// injectAllowed：可以在一段输入末尾补换档记录。
@@ -664,16 +760,90 @@ func (p *codexModeFilterPass) forwardedTop(top string) string {
 }
 
 // desiredEffort 返回当前这段输入在上游应当生效的档位：Ultra 段用转发档位，客户端处在 Persistent 时用 Persistent 的
-// 转发档位，其余跟客户端一致。第二个返回值报告是不是 Ultra 段。
+// 转发档位，其余跟客户端一致；处在目标续跑里时再降到 Goal 的转发档位（不调高）。第二个返回值报告是不是 Ultra 段。
 func (p *codexModeFilterPass) desiredEffort() (string, bool) {
-	if p.filter.Ultra && p.inUltraSegment() {
-		return p.filter.ultraEffort(), true
+	effort, ultra := p.state.clientEffort, false
+	switch {
+	case p.filter.Ultra && p.inUltraSegment():
+		effort, ultra = p.filter.ultraEffort(), true
+	case p.filter.Persistent && strings.EqualFold(effort, "disabled"):
+		effort = p.filter.persistentEffort()
 	}
-	client := p.state.clientEffort
-	if p.filter.Persistent && strings.EqualFold(client, "disabled") {
-		return p.filter.persistentEffort(), false
+	if p.filter.Goal && p.state.goal && effort != "" {
+		effort = p.filter.goalCapped(effort)
 	}
-	return client, false
+	return effort, ultra
+}
+
+// trackGoalSegment 按条目更新是否处在目标续跑里：续跑说明开始，用户消息或 /goal 设定、修改结束。
+// 压缩会把之前的续跑说明一起换成摘要：本次是目标续跑的回合时，最后一处压缩之后算作续跑。
+func (p *codexModeFilterPass) trackGoalSegment(item gjson.Result, lastMarker bool) {
+	if isCodexCompactionItem(item) {
+		if lastMarker && p.goalTurn {
+			p.state.goal = true
+		}
+		return
+	}
+	if !isCodexUserRoleMessage(item) {
+		return
+	}
+	switch classifyCodexUserMessage(item) {
+	case codexMessageGoalContinuation:
+		p.state.goal = true
+	case codexMessageHuman, codexMessageUserGoal:
+		p.state.goal = false
+	case codexMessageCompactionSummary:
+		if lastMarker && p.goalTurn {
+			p.state.goal = true
+		}
+	}
+}
+
+// codexGoalMarkers 是 input 里最后一处「一轮开头」（用户消息、/goal 设定或修改、续跑说明、压缩）的位置，
+// 以及有没有续跑说明和压缩。
+type codexGoalMarkers struct {
+	last         int
+	continuation bool
+	compaction   bool
+}
+
+func scanCodexGoalMarkers(input gjson.Result) codexGoalMarkers {
+	markers := codexGoalMarkers{last: -1}
+	index := -1
+	input.ForEach(func(_, item gjson.Result) bool {
+		index++
+		if isCodexCompactionItem(item) {
+			markers.last, markers.compaction = index, true
+			return true
+		}
+		if !isCodexUserRoleMessage(item) {
+			return true
+		}
+		switch classifyCodexUserMessage(item) {
+		case codexMessageGoalContinuation:
+			markers.last, markers.continuation = index, true
+		case codexMessageCompactionSummary:
+			markers.last, markers.compaction = index, true
+		case codexMessageHuman, codexMessageUserGoal:
+			markers.last = index
+		}
+		return true
+	})
+	return markers
+}
+
+// convertCodexGoalContinuation 把目标续跑说明换成「当作这一轮的普通请求处理」的说明，外层标签原样保留。
+func convertCodexGoalContinuation(text string) (string, bool) {
+	header, rest, ok := strings.Cut(text, "\n")
+	if !ok || !strings.HasPrefix(header, codexInternalContextPrefix) || !strings.HasSuffix(header, codexGoalSourceAttr) ||
+		!strings.HasPrefix(strings.TrimSpace(rest), codexGoalContinuationText) {
+		return text, false
+	}
+	out := header + "\n" + codexGoalConvertedBody
+	if at := strings.LastIndex(rest, codexInternalContextClosingTag); at >= 0 {
+		out += "\n" + rest[at:]
+	}
+	return out, true
 }
 
 // endRun 在一段客户端输入结束（下一条模型输出之前，或 input 末尾）时调用，返回要补在这段末尾的换档档位；
@@ -740,6 +910,7 @@ func (p *codexModeFilterPass) filterMessage(item gjson.Result) (string, bool, bo
 	kinds := metadata.Get("content_item_kinds").Array()
 	aligned := len(kinds) == len(parts)
 	developer := item.Get("role").Str == "developer"
+	user := item.Get("role").Str == "user"
 
 	dropped := make([]bool, len(parts))
 	rewritten := make([]string, len(parts))
@@ -769,6 +940,14 @@ func (p *codexModeFilterPass) filterMessage(item gjson.Result) (string, bool, bo
 				if raw, err := sjson.SetRaw(part.Raw, "text", string(appendCodexJSONString(nil, next))); err == nil {
 					rewritten[j], changed = raw, true
 					p.ultraReplaced = true
+				}
+			}
+		}
+		// 目标续跑说明是客户端写的 user 消息；用户自己发的同样文字 kind 是 user.*，不动。
+		if p.filter.Goal && user && text.Type == gjson.String && !strings.HasPrefix(kind, "user.") {
+			if next, ok := convertCodexGoalContinuation(text.Str); ok {
+				if raw, err := sjson.SetRaw(part.Raw, "text", string(appendCodexJSONString(nil, next))); err == nil {
+					rewritten[j], changed = raw, true
 				}
 			}
 		}

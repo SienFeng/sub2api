@@ -52,6 +52,11 @@ func (r *keyBillingRouteRateRepo) GetByUserAndGroup(context.Context, int64, int6
 	return nil, nil
 }
 
+// GetMaxReasoningEffortByUserAndGroup: no per-user effort cap in these tests (auth may look it up).
+func (r *keyBillingRouteRateRepo) GetMaxReasoningEffortByUserAndGroup(context.Context, int64, int64) (*string, error) {
+	return nil, nil
+}
+
 func (r *keyBillingRouteRateRepo) GetRPMOverrideByUserAndGroup(context.Context, int64, int64) (*int, error) {
 	return nil, nil
 }

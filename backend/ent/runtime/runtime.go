@@ -1253,20 +1253,38 @@ func init() {
 	group.DefaultCodexFilterPersistentEffort = groupDescCodexFilterPersistentEffort.Default.(string)
 	// group.CodexFilterPersistentEffortValidator is a validator for the "codex_filter_persistent_effort" field. It is called by the builders before save.
 	group.CodexFilterPersistentEffortValidator = groupDescCodexFilterPersistentEffort.Validators[0].(func(string) error)
+	// groupDescCodexFilterGoal is the schema descriptor for codex_filter_goal field.
+	groupDescCodexFilterGoal := groupFields[66].Descriptor()
+	// group.DefaultCodexFilterGoal holds the default value on creation for the codex_filter_goal field.
+	group.DefaultCodexFilterGoal = groupDescCodexFilterGoal.Default.(bool)
+	// groupDescCodexFilterGoalEffort is the schema descriptor for codex_filter_goal_effort field.
+	groupDescCodexFilterGoalEffort := groupFields[67].Descriptor()
+	// group.DefaultCodexFilterGoalEffort holds the default value on creation for the codex_filter_goal_effort field.
+	group.DefaultCodexFilterGoalEffort = groupDescCodexFilterGoalEffort.Default.(string)
+	// group.CodexFilterGoalEffortValidator is a validator for the "codex_filter_goal_effort" field. It is called by the builders before save.
+	group.CodexFilterGoalEffortValidator = groupDescCodexFilterGoalEffort.Validators[0].(func(string) error)
+	// groupDescCodexExecSerial is the schema descriptor for codex_exec_serial field.
+	groupDescCodexExecSerial := groupFields[68].Descriptor()
+	// group.DefaultCodexExecSerial holds the default value on creation for the codex_exec_serial field.
+	group.DefaultCodexExecSerial = groupDescCodexExecSerial.Default.(bool)
+	// groupDescCodexSubagentSerial is the schema descriptor for codex_subagent_serial field.
+	groupDescCodexSubagentSerial := groupFields[69].Descriptor()
+	// group.DefaultCodexSubagentSerial holds the default value on creation for the codex_subagent_serial field.
+	group.DefaultCodexSubagentSerial = groupDescCodexSubagentSerial.Default.(bool)
 	// groupDescReasoningEffortMappings is the schema descriptor for reasoning_effort_mappings field.
-	groupDescReasoningEffortMappings := groupFields[66].Descriptor()
+	groupDescReasoningEffortMappings := groupFields[70].Descriptor()
 	// group.DefaultReasoningEffortMappings holds the default value on creation for the reasoning_effort_mappings field.
 	group.DefaultReasoningEffortMappings = groupDescReasoningEffortMappings.Default.([]domain.ReasoningEffortMapping)
 	// groupDescProfitControlEnabled is the schema descriptor for profit_control_enabled field.
-	groupDescProfitControlEnabled := groupFields[67].Descriptor()
+	groupDescProfitControlEnabled := groupFields[71].Descriptor()
 	// group.DefaultProfitControlEnabled holds the default value on creation for the profit_control_enabled field.
 	group.DefaultProfitControlEnabled = groupDescProfitControlEnabled.Default.(bool)
 	// groupDescProfitMinMargin is the schema descriptor for profit_min_margin field.
-	groupDescProfitMinMargin := groupFields[68].Descriptor()
+	groupDescProfitMinMargin := groupFields[72].Descriptor()
 	// group.DefaultProfitMinMargin holds the default value on creation for the profit_min_margin field.
 	group.DefaultProfitMinMargin = groupDescProfitMinMargin.Default.(float64)
 	// groupDescProfitSafetyBuffer is the schema descriptor for profit_safety_buffer field.
-	groupDescProfitSafetyBuffer := groupFields[69].Descriptor()
+	groupDescProfitSafetyBuffer := groupFields[73].Descriptor()
 	// group.DefaultProfitSafetyBuffer holds the default value on creation for the profit_safety_buffer field.
 	group.DefaultProfitSafetyBuffer = groupDescProfitSafetyBuffer.Default.(float64)
 	idempotencyrecordMixin := schema.IdempotencyRecord{}.Mixin()

@@ -22177,6 +22177,10 @@ type GroupMutation struct {
 	codex_filter_persistent                 *bool
 	codex_filter_ultra_effort               *string
 	codex_filter_persistent_effort          *string
+	codex_filter_goal                       *bool
+	codex_filter_goal_effort                *string
+	codex_exec_serial                       *bool
+	codex_subagent_serial                   *bool
 	reasoning_effort_mappings               *[]domain.ReasoningEffortMapping
 	appendreasoning_effort_mappings         []domain.ReasoningEffortMapping
 	profit_control_enabled                  *bool
@@ -25623,6 +25627,150 @@ func (m *GroupMutation) ResetCodexFilterPersistentEffort() {
 	m.codex_filter_persistent_effort = nil
 }
 
+// SetCodexFilterGoal sets the "codex_filter_goal" field.
+func (m *GroupMutation) SetCodexFilterGoal(b bool) {
+	m.codex_filter_goal = &b
+}
+
+// CodexFilterGoal returns the value of the "codex_filter_goal" field in the mutation.
+func (m *GroupMutation) CodexFilterGoal() (r bool, exists bool) {
+	v := m.codex_filter_goal
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldCodexFilterGoal returns the old "codex_filter_goal" field's value of the Group entity.
+// If the Group object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *GroupMutation) OldCodexFilterGoal(ctx context.Context) (v bool, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldCodexFilterGoal is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldCodexFilterGoal requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldCodexFilterGoal: %w", err)
+	}
+	return oldValue.CodexFilterGoal, nil
+}
+
+// ResetCodexFilterGoal resets all changes to the "codex_filter_goal" field.
+func (m *GroupMutation) ResetCodexFilterGoal() {
+	m.codex_filter_goal = nil
+}
+
+// SetCodexFilterGoalEffort sets the "codex_filter_goal_effort" field.
+func (m *GroupMutation) SetCodexFilterGoalEffort(s string) {
+	m.codex_filter_goal_effort = &s
+}
+
+// CodexFilterGoalEffort returns the value of the "codex_filter_goal_effort" field in the mutation.
+func (m *GroupMutation) CodexFilterGoalEffort() (r string, exists bool) {
+	v := m.codex_filter_goal_effort
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldCodexFilterGoalEffort returns the old "codex_filter_goal_effort" field's value of the Group entity.
+// If the Group object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *GroupMutation) OldCodexFilterGoalEffort(ctx context.Context) (v string, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldCodexFilterGoalEffort is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldCodexFilterGoalEffort requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldCodexFilterGoalEffort: %w", err)
+	}
+	return oldValue.CodexFilterGoalEffort, nil
+}
+
+// ResetCodexFilterGoalEffort resets all changes to the "codex_filter_goal_effort" field.
+func (m *GroupMutation) ResetCodexFilterGoalEffort() {
+	m.codex_filter_goal_effort = nil
+}
+
+// SetCodexExecSerial sets the "codex_exec_serial" field.
+func (m *GroupMutation) SetCodexExecSerial(b bool) {
+	m.codex_exec_serial = &b
+}
+
+// CodexExecSerial returns the value of the "codex_exec_serial" field in the mutation.
+func (m *GroupMutation) CodexExecSerial() (r bool, exists bool) {
+	v := m.codex_exec_serial
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldCodexExecSerial returns the old "codex_exec_serial" field's value of the Group entity.
+// If the Group object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *GroupMutation) OldCodexExecSerial(ctx context.Context) (v bool, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldCodexExecSerial is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldCodexExecSerial requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldCodexExecSerial: %w", err)
+	}
+	return oldValue.CodexExecSerial, nil
+}
+
+// ResetCodexExecSerial resets all changes to the "codex_exec_serial" field.
+func (m *GroupMutation) ResetCodexExecSerial() {
+	m.codex_exec_serial = nil
+}
+
+// SetCodexSubagentSerial sets the "codex_subagent_serial" field.
+func (m *GroupMutation) SetCodexSubagentSerial(b bool) {
+	m.codex_subagent_serial = &b
+}
+
+// CodexSubagentSerial returns the value of the "codex_subagent_serial" field in the mutation.
+func (m *GroupMutation) CodexSubagentSerial() (r bool, exists bool) {
+	v := m.codex_subagent_serial
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldCodexSubagentSerial returns the old "codex_subagent_serial" field's value of the Group entity.
+// If the Group object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *GroupMutation) OldCodexSubagentSerial(ctx context.Context) (v bool, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldCodexSubagentSerial is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldCodexSubagentSerial requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldCodexSubagentSerial: %w", err)
+	}
+	return oldValue.CodexSubagentSerial, nil
+}
+
+// ResetCodexSubagentSerial resets all changes to the "codex_subagent_serial" field.
+func (m *GroupMutation) ResetCodexSubagentSerial() {
+	m.codex_subagent_serial = nil
+}
+
 // SetReasoningEffortMappings sets the "reasoning_effort_mappings" field.
 func (m *GroupMutation) SetReasoningEffortMappings(dem []domain.ReasoningEffortMapping) {
 	m.reasoning_effort_mappings = &dem
@@ -26180,7 +26328,7 @@ func (m *GroupMutation) Type() string {
 // order to get all numeric fields that were incremented/decremented, call
 // AddedFields().
 func (m *GroupMutation) Fields() []string {
-	fields := make([]string, 0, 73)
+	fields := make([]string, 0, 77)
 	if m.created_at != nil {
 		fields = append(fields, group.FieldCreatedAt)
 	}
@@ -26388,6 +26536,18 @@ func (m *GroupMutation) Fields() []string {
 	if m.codex_filter_persistent_effort != nil {
 		fields = append(fields, group.FieldCodexFilterPersistentEffort)
 	}
+	if m.codex_filter_goal != nil {
+		fields = append(fields, group.FieldCodexFilterGoal)
+	}
+	if m.codex_filter_goal_effort != nil {
+		fields = append(fields, group.FieldCodexFilterGoalEffort)
+	}
+	if m.codex_exec_serial != nil {
+		fields = append(fields, group.FieldCodexExecSerial)
+	}
+	if m.codex_subagent_serial != nil {
+		fields = append(fields, group.FieldCodexSubagentSerial)
+	}
 	if m.reasoning_effort_mappings != nil {
 		fields = append(fields, group.FieldReasoningEffortMappings)
 	}
@@ -26546,6 +26706,14 @@ func (m *GroupMutation) Field(name string) (ent.Value, bool) {
 		return m.CodexFilterUltraEffort()
 	case group.FieldCodexFilterPersistentEffort:
 		return m.CodexFilterPersistentEffort()
+	case group.FieldCodexFilterGoal:
+		return m.CodexFilterGoal()
+	case group.FieldCodexFilterGoalEffort:
+		return m.CodexFilterGoalEffort()
+	case group.FieldCodexExecSerial:
+		return m.CodexExecSerial()
+	case group.FieldCodexSubagentSerial:
+		return m.CodexSubagentSerial()
 	case group.FieldReasoningEffortMappings:
 		return m.ReasoningEffortMappings()
 	case group.FieldProfitControlEnabled:
@@ -26701,6 +26869,14 @@ func (m *GroupMutation) OldField(ctx context.Context, name string) (ent.Value, e
 		return m.OldCodexFilterUltraEffort(ctx)
 	case group.FieldCodexFilterPersistentEffort:
 		return m.OldCodexFilterPersistentEffort(ctx)
+	case group.FieldCodexFilterGoal:
+		return m.OldCodexFilterGoal(ctx)
+	case group.FieldCodexFilterGoalEffort:
+		return m.OldCodexFilterGoalEffort(ctx)
+	case group.FieldCodexExecSerial:
+		return m.OldCodexExecSerial(ctx)
+	case group.FieldCodexSubagentSerial:
+		return m.OldCodexSubagentSerial(ctx)
 	case group.FieldReasoningEffortMappings:
 		return m.OldReasoningEffortMappings(ctx)
 	case group.FieldProfitControlEnabled:
@@ -27200,6 +27376,34 @@ func (m *GroupMutation) SetField(name string, value ent.Value) error {
 			return fmt.Errorf("unexpected type %T for field %s", value, name)
 		}
 		m.SetCodexFilterPersistentEffort(v)
+		return nil
+	case group.FieldCodexFilterGoal:
+		v, ok := value.(bool)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetCodexFilterGoal(v)
+		return nil
+	case group.FieldCodexFilterGoalEffort:
+		v, ok := value.(string)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetCodexFilterGoalEffort(v)
+		return nil
+	case group.FieldCodexExecSerial:
+		v, ok := value.(bool)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetCodexExecSerial(v)
+		return nil
+	case group.FieldCodexSubagentSerial:
+		v, ok := value.(bool)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetCodexSubagentSerial(v)
 		return nil
 	case group.FieldReasoningEffortMappings:
 		v, ok := value.([]domain.ReasoningEffortMapping)
@@ -27946,6 +28150,18 @@ func (m *GroupMutation) ResetField(name string) error {
 		return nil
 	case group.FieldCodexFilterPersistentEffort:
 		m.ResetCodexFilterPersistentEffort()
+		return nil
+	case group.FieldCodexFilterGoal:
+		m.ResetCodexFilterGoal()
+		return nil
+	case group.FieldCodexFilterGoalEffort:
+		m.ResetCodexFilterGoalEffort()
+		return nil
+	case group.FieldCodexExecSerial:
+		m.ResetCodexExecSerial()
+		return nil
+	case group.FieldCodexSubagentSerial:
+		m.ResetCodexSubagentSerial()
 		return nil
 	case group.FieldReasoningEffortMappings:
 		m.ResetReasoningEffortMappings()

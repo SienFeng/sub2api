@@ -57,3 +57,23 @@ func TestGroupMapperExposesCodexModeFiltersOnlyToAdmins(t *testing.T) {
 	require.Contains(t, string(adminJSON), `"codex_filter_ultra_effort":"high"`)
 	require.Contains(t, string(adminJSON), `"codex_filter_persistent_effort":"low"`)
 }
+
+func TestGroupMapperExposesCodexAutomationGuardOnlyToAdmins(t *testing.T) {
+	group := &service.Group{
+		ID: 8, Name: "codex", Platform: service.PlatformOpenAI, Status: service.StatusActive,
+		CodexFilterGoal: true, CodexFilterGoalEffort: "low", CodexExecSerial: true, CodexSubagentSerial: true,
+	}
+
+	userJSON, err := json.Marshal(GroupFromService(group))
+	require.NoError(t, err)
+	for _, field := range []string{"codex_filter_goal", "codex_exec_serial", "codex_subagent_serial"} {
+		require.NotContains(t, string(userJSON), field)
+	}
+
+	adminJSON, err := json.Marshal(GroupFromServiceAdmin(group))
+	require.NoError(t, err)
+	require.Contains(t, string(adminJSON), `"codex_filter_goal":true`)
+	require.Contains(t, string(adminJSON), `"codex_filter_goal_effort":"low"`)
+	require.Contains(t, string(adminJSON), `"codex_exec_serial":true`)
+	require.Contains(t, string(adminJSON), `"codex_subagent_serial":true`)
+}

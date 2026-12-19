@@ -360,6 +360,26 @@ func CodexFilterPersistentEffort(v string) predicate.Group {
 	return predicate.Group(sql.FieldEQ(FieldCodexFilterPersistentEffort, v))
 }
 
+// CodexFilterGoal applies equality check predicate on the "codex_filter_goal" field. It's identical to CodexFilterGoalEQ.
+func CodexFilterGoal(v bool) predicate.Group {
+	return predicate.Group(sql.FieldEQ(FieldCodexFilterGoal, v))
+}
+
+// CodexFilterGoalEffort applies equality check predicate on the "codex_filter_goal_effort" field. It's identical to CodexFilterGoalEffortEQ.
+func CodexFilterGoalEffort(v string) predicate.Group {
+	return predicate.Group(sql.FieldEQ(FieldCodexFilterGoalEffort, v))
+}
+
+// CodexExecSerial applies equality check predicate on the "codex_exec_serial" field. It's identical to CodexExecSerialEQ.
+func CodexExecSerial(v bool) predicate.Group {
+	return predicate.Group(sql.FieldEQ(FieldCodexExecSerial, v))
+}
+
+// CodexSubagentSerial applies equality check predicate on the "codex_subagent_serial" field. It's identical to CodexSubagentSerialEQ.
+func CodexSubagentSerial(v bool) predicate.Group {
+	return predicate.Group(sql.FieldEQ(FieldCodexSubagentSerial, v))
+}
+
 // ProfitControlEnabled applies equality check predicate on the "profit_control_enabled" field. It's identical to ProfitControlEnabledEQ.
 func ProfitControlEnabled(v bool) predicate.Group {
 	return predicate.Group(sql.FieldEQ(FieldProfitControlEnabled, v))
@@ -2758,6 +2778,101 @@ func CodexFilterPersistentEffortEqualFold(v string) predicate.Group {
 // CodexFilterPersistentEffortContainsFold applies the ContainsFold predicate on the "codex_filter_persistent_effort" field.
 func CodexFilterPersistentEffortContainsFold(v string) predicate.Group {
 	return predicate.Group(sql.FieldContainsFold(FieldCodexFilterPersistentEffort, v))
+}
+
+// CodexFilterGoalEQ applies the EQ predicate on the "codex_filter_goal" field.
+func CodexFilterGoalEQ(v bool) predicate.Group {
+	return predicate.Group(sql.FieldEQ(FieldCodexFilterGoal, v))
+}
+
+// CodexFilterGoalNEQ applies the NEQ predicate on the "codex_filter_goal" field.
+func CodexFilterGoalNEQ(v bool) predicate.Group {
+	return predicate.Group(sql.FieldNEQ(FieldCodexFilterGoal, v))
+}
+
+// CodexFilterGoalEffortEQ applies the EQ predicate on the "codex_filter_goal_effort" field.
+func CodexFilterGoalEffortEQ(v string) predicate.Group {
+	return predicate.Group(sql.FieldEQ(FieldCodexFilterGoalEffort, v))
+}
+
+// CodexFilterGoalEffortNEQ applies the NEQ predicate on the "codex_filter_goal_effort" field.
+func CodexFilterGoalEffortNEQ(v string) predicate.Group {
+	return predicate.Group(sql.FieldNEQ(FieldCodexFilterGoalEffort, v))
+}
+
+// CodexFilterGoalEffortIn applies the In predicate on the "codex_filter_goal_effort" field.
+func CodexFilterGoalEffortIn(vs ...string) predicate.Group {
+	return predicate.Group(sql.FieldIn(FieldCodexFilterGoalEffort, vs...))
+}
+
+// CodexFilterGoalEffortNotIn applies the NotIn predicate on the "codex_filter_goal_effort" field.
+func CodexFilterGoalEffortNotIn(vs ...string) predicate.Group {
+	return predicate.Group(sql.FieldNotIn(FieldCodexFilterGoalEffort, vs...))
+}
+
+// CodexFilterGoalEffortGT applies the GT predicate on the "codex_filter_goal_effort" field.
+func CodexFilterGoalEffortGT(v string) predicate.Group {
+	return predicate.Group(sql.FieldGT(FieldCodexFilterGoalEffort, v))
+}
+
+// CodexFilterGoalEffortGTE applies the GTE predicate on the "codex_filter_goal_effort" field.
+func CodexFilterGoalEffortGTE(v string) predicate.Group {
+	return predicate.Group(sql.FieldGTE(FieldCodexFilterGoalEffort, v))
+}
+
+// CodexFilterGoalEffortLT applies the LT predicate on the "codex_filter_goal_effort" field.
+func CodexFilterGoalEffortLT(v string) predicate.Group {
+	return predicate.Group(sql.FieldLT(FieldCodexFilterGoalEffort, v))
+}
+
+// CodexFilterGoalEffortLTE applies the LTE predicate on the "codex_filter_goal_effort" field.
+func CodexFilterGoalEffortLTE(v string) predicate.Group {
+	return predicate.Group(sql.FieldLTE(FieldCodexFilterGoalEffort, v))
+}
+
+// CodexFilterGoalEffortContains applies the Contains predicate on the "codex_filter_goal_effort" field.
+func CodexFilterGoalEffortContains(v string) predicate.Group {
+	return predicate.Group(sql.FieldContains(FieldCodexFilterGoalEffort, v))
+}
+
+// CodexFilterGoalEffortHasPrefix applies the HasPrefix predicate on the "codex_filter_goal_effort" field.
+func CodexFilterGoalEffortHasPrefix(v string) predicate.Group {
+	return predicate.Group(sql.FieldHasPrefix(FieldCodexFilterGoalEffort, v))
+}
+
+// CodexFilterGoalEffortHasSuffix applies the HasSuffix predicate on the "codex_filter_goal_effort" field.
+func CodexFilterGoalEffortHasSuffix(v string) predicate.Group {
+	return predicate.Group(sql.FieldHasSuffix(FieldCodexFilterGoalEffort, v))
+}
+
+// CodexFilterGoalEffortEqualFold applies the EqualFold predicate on the "codex_filter_goal_effort" field.
+func CodexFilterGoalEffortEqualFold(v string) predicate.Group {
+	return predicate.Group(sql.FieldEqualFold(FieldCodexFilterGoalEffort, v))
+}
+
+// CodexFilterGoalEffortContainsFold applies the ContainsFold predicate on the "codex_filter_goal_effort" field.
+func CodexFilterGoalEffortContainsFold(v string) predicate.Group {
+	return predicate.Group(sql.FieldContainsFold(FieldCodexFilterGoalEffort, v))
+}
+
+// CodexExecSerialEQ applies the EQ predicate on the "codex_exec_serial" field.
+func CodexExecSerialEQ(v bool) predicate.Group {
+	return predicate.Group(sql.FieldEQ(FieldCodexExecSerial, v))
+}
+
+// CodexExecSerialNEQ applies the NEQ predicate on the "codex_exec_serial" field.
+func CodexExecSerialNEQ(v bool) predicate.Group {
+	return predicate.Group(sql.FieldNEQ(FieldCodexExecSerial, v))
+}
+
+// CodexSubagentSerialEQ applies the EQ predicate on the "codex_subagent_serial" field.
+func CodexSubagentSerialEQ(v bool) predicate.Group {
+	return predicate.Group(sql.FieldEQ(FieldCodexSubagentSerial, v))
+}
+
+// CodexSubagentSerialNEQ applies the NEQ predicate on the "codex_subagent_serial" field.
+func CodexSubagentSerialNEQ(v bool) predicate.Group {
+	return predicate.Group(sql.FieldNEQ(FieldCodexSubagentSerial, v))
 }
 
 // ProfitControlEnabledEQ applies the EQ predicate on the "profit_control_enabled" field.

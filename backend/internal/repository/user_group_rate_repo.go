@@ -15,7 +15,7 @@ type userGroupRateRepository struct {
 	db  *sql.DB
 }
 
-// NewUserGroupRateRepository 创建用户专属分组倍率/RPM 仓储
+// NewUserGroupRateRepository 创建用户专属分组倍率/RPM/推理上限 仓储
 func NewUserGroupRateRepository(sqlDB *sql.DB) service.UserGroupRateRepository {
 	return &userGroupRateRepository{sql: sqlDB, db: sqlDB}
 }
@@ -52,6 +52,23 @@ func dedupeGroupRPMOverrideEntries(entries []service.GroupRPMOverrideInput) []se
 	}
 	index := make(map[int64]int, len(entries))
 	out := make([]service.GroupRPMOverrideInput, 0, len(entries))
+	for _, entry := range entries {
+		if pos, ok := index[entry.UserID]; ok {
+			out[pos] = entry
+			continue
+		}
+		index[entry.UserID] = len(out)
+		out = append(out, entry)
+	}
+	return out
+}
+
+func dedupeGroupReasoningEffortOverrideEntries(entries []service.GroupReasoningEffortOverrideInput) []service.GroupReasoningEffortOverrideInput {
+	if len(entries) < 2 {
+		return entries
+	}
+	index := make(map[int64]int, len(entries))
+	out := make([]service.GroupReasoningEffortOverrideInput, 0, len(entries))
 	for _, entry := range entries {
 		if pos, ok := index[entry.UserID]; ok {
 			out[pos] = entry
@@ -139,10 +156,10 @@ func (r *userGroupRateRepository) GetByUserIDs(ctx context.Context, userIDs []in
 	return result, nil
 }
 
-// GetByGroupID 获取指定分组下所有用户的专属配置（rate 与 rpm_override 任一非 NULL 即返回）
+// GetByGroupID 获取指定分组下所有用户的专属配置（rate、rpm_override、max_reasoning_effort 任一非 NULL 即返回）
 func (r *userGroupRateRepository) GetByGroupID(ctx context.Context, groupID int64) ([]service.UserGroupRateEntry, error) {
 	query := `
-		SELECT ugr.user_id, u.username, u.email, COALESCE(u.notes, ''), u.status, ugr.rate_multiplier, ugr.rpm_override
+		SELECT ugr.user_id, u.username, u.email, COALESCE(u.notes, ''), u.status, ugr.rate_multiplier, ugr.rpm_override, ugr.max_reasoning_effort
 		FROM user_group_rate_multipliers ugr
 		JOIN users u ON u.id = ugr.user_id AND u.deleted_at IS NULL
 		WHERE ugr.group_id = $1
@@ -159,7 +176,8 @@ func (r *userGroupRateRepository) GetByGroupID(ctx context.Context, groupID int6
 		var entry service.UserGroupRateEntry
 		var rate sql.NullFloat64
 		var rpm sql.NullInt32
-		if err := rows.Scan(&entry.UserID, &entry.UserName, &entry.UserEmail, &entry.UserNotes, &entry.UserStatus, &rate, &rpm); err != nil {
+		var effort sql.NullString
+		if err := rows.Scan(&entry.UserID, &entry.UserName, &entry.UserEmail, &entry.UserNotes, &entry.UserStatus, &rate, &rpm, &effort); err != nil {
 			return nil, err
 		}
 		if rate.Valid {
@@ -169,6 +187,10 @@ func (r *userGroupRateRepository) GetByGroupID(ctx context.Context, groupID int6
 		if rpm.Valid {
 			v := int(rpm.Int32)
 			entry.RPMOverride = &v
+		}
+		if effort.Valid {
+			v := effort.String
+			entry.MaxReasoningEffort = &v
 		}
 		result = append(result, entry)
 	}
@@ -214,6 +236,24 @@ func (r *userGroupRateRepository) GetRPMOverrideByUserAndGroup(ctx context.Conte
 	return &v, nil
 }
 
+// GetMaxReasoningEffortByUserAndGroup 获取用户在特定分组的专属推理上限（NULL 或无记录返回 nil）
+func (r *userGroupRateRepository) GetMaxReasoningEffortByUserAndGroup(ctx context.Context, userID, groupID int64) (*string, error) {
+	query := `SELECT max_reasoning_effort FROM user_group_rate_multipliers WHERE user_id = $1 AND group_id = $2`
+	var effort sql.NullString
+	err := scanSingleRow(ctx, r.sql, query, []any{userID, groupID}, &effort)
+	if err == sql.ErrNoRows {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	if !effort.Valid {
+		return nil, nil
+	}
+	v := effort.String
+	return &v, nil
+}
+
 // SyncUserGroupRates 同步用户的分组专属 rate_multiplier。
 //   - 传入空 map：清空该用户所有行的 rate_multiplier；若 rpm_override 也为 NULL 则整行删除。
 //   - 值为 nil：清空对应行的 rate_multiplier（保留 rpm_override）。
@@ -228,7 +268,7 @@ func (r *userGroupRateRepository) SyncUserGroupRates(ctx context.Context, userID
 			return err
 		}
 		_, err := r.sql.ExecContext(ctx,
-			`DELETE FROM user_group_rate_multipliers WHERE user_id = $1 AND rate_multiplier IS NULL AND rpm_override IS NULL`,
+			`DELETE FROM user_group_rate_multipliers WHERE user_id = $1 AND rate_multiplier IS NULL AND rpm_override IS NULL AND max_reasoning_effort IS NULL`,
 			userID)
 		return err
 	}
@@ -254,7 +294,7 @@ func (r *userGroupRateRepository) SyncUserGroupRates(ctx context.Context, userID
 			return err
 		}
 		if _, err := r.sql.ExecContext(ctx,
-			`DELETE FROM user_group_rate_multipliers WHERE user_id = $1 AND group_id = ANY($2) AND rate_multiplier IS NULL AND rpm_override IS NULL`,
+			`DELETE FROM user_group_rate_multipliers WHERE user_id = $1 AND group_id = ANY($2) AND rate_multiplier IS NULL AND rpm_override IS NULL AND max_reasoning_effort IS NULL`,
 			userID, pq.Array(clearGroupIDs)); err != nil {
 			return err
 		}
@@ -324,7 +364,7 @@ func (r *userGroupRateRepository) SyncGroupRateMultipliers(ctx context.Context, 
 	// 清空后若整行 NULL 则删除。
 	if _, err := tx.ExecContext(ctx, `
 		DELETE FROM user_group_rate_multipliers
-		WHERE group_id = $1 AND rate_multiplier IS NULL AND rpm_override IS NULL
+		WHERE group_id = $1 AND rate_multiplier IS NULL AND rpm_override IS NULL AND max_reasoning_effort IS NULL
 	`, groupID); err != nil {
 		return err
 	}
@@ -411,7 +451,7 @@ func (r *userGroupRateRepository) SyncGroupRPMOverrides(ctx context.Context, gro
 	// 清空后若整行 NULL 则删除。
 	if _, err := tx.ExecContext(ctx, `
 		DELETE FROM user_group_rate_multipliers
-		WHERE group_id = $1 AND rate_multiplier IS NULL AND rpm_override IS NULL
+		WHERE group_id = $1 AND rate_multiplier IS NULL AND rpm_override IS NULL AND max_reasoning_effort IS NULL
 	`, groupID); err != nil {
 		return err
 	}
@@ -443,7 +483,104 @@ func (r *userGroupRateRepository) ClearGroupRPMOverrides(ctx context.Context, gr
 	}
 	_, err := r.sql.ExecContext(ctx, `
 		DELETE FROM user_group_rate_multipliers
-		WHERE group_id = $1 AND rate_multiplier IS NULL AND rpm_override IS NULL
+		WHERE group_id = $1 AND rate_multiplier IS NULL AND rpm_override IS NULL AND max_reasoning_effort IS NULL
+	`, groupID)
+	return err
+}
+
+// SyncGroupReasoningEffortOverrides 同步分组的 max_reasoning_effort 部分（不触动 rate_multiplier 与 rpm_override）。
+// 语义与 SyncGroupRPMOverrides 相同：
+//   - 未出现的用户行：max_reasoning_effort 归 NULL；三列都为 NULL 则整行删除。
+//   - 出现的用户行：MaxReasoningEffort 为 nil 则清空；非 nil 则 upsert。
+func (r *userGroupRateRepository) SyncGroupReasoningEffortOverrides(ctx context.Context, groupID int64, entries []service.GroupReasoningEffortOverrideInput) error {
+	entries = dedupeGroupReasoningEffortOverrideEntries(entries)
+
+	keepUserIDs := make([]int64, 0, len(entries))
+	var clearUserIDs []int64
+	upsertUserIDs := make([]int64, 0, len(entries))
+	upsertValues := make([]string, 0, len(entries))
+	for _, e := range entries {
+		keepUserIDs = append(keepUserIDs, e.UserID)
+		if e.MaxReasoningEffort == nil {
+			clearUserIDs = append(clearUserIDs, e.UserID)
+		} else {
+			upsertUserIDs = append(upsertUserIDs, e.UserID)
+			upsertValues = append(upsertValues, *e.MaxReasoningEffort)
+		}
+	}
+
+	tx, err := r.beginTx(ctx)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = tx.Rollback() }()
+
+	// 未在 entries 列表中的行：清空 max_reasoning_effort。
+	if len(keepUserIDs) == 0 {
+		if _, err := tx.ExecContext(ctx, `
+			UPDATE user_group_rate_multipliers
+			SET max_reasoning_effort = NULL, updated_at = NOW()
+			WHERE group_id = $1
+		`, groupID); err != nil {
+			return err
+		}
+	} else {
+		if _, err := tx.ExecContext(ctx, `
+			UPDATE user_group_rate_multipliers
+			SET max_reasoning_effort = NULL, updated_at = NOW()
+			WHERE group_id = $1 AND user_id <> ALL($2)
+		`, groupID, pq.Array(keepUserIDs)); err != nil {
+			return err
+		}
+	}
+
+	// 显式 clear 的行。
+	if len(clearUserIDs) > 0 {
+		if _, err := tx.ExecContext(ctx, `
+			UPDATE user_group_rate_multipliers
+			SET max_reasoning_effort = NULL, updated_at = NOW()
+			WHERE group_id = $1 AND user_id = ANY($2)
+		`, groupID, pq.Array(clearUserIDs)); err != nil {
+			return err
+		}
+	}
+
+	// 清空后若整行 NULL 则删除。
+	if _, err := tx.ExecContext(ctx, `
+		DELETE FROM user_group_rate_multipliers
+		WHERE group_id = $1 AND rate_multiplier IS NULL AND rpm_override IS NULL AND max_reasoning_effort IS NULL
+	`, groupID); err != nil {
+		return err
+	}
+
+	if len(upsertUserIDs) > 0 {
+		now := time.Now()
+		if _, err := tx.ExecContext(ctx, `
+			INSERT INTO user_group_rate_multipliers (user_id, group_id, max_reasoning_effort, created_at, updated_at)
+			SELECT data.user_id, $1::bigint, data.max_reasoning_effort, $2::timestamptz, $2::timestamptz
+			FROM unnest($3::bigint[], $4::varchar[]) AS data(user_id, max_reasoning_effort)
+			ON CONFLICT (user_id, group_id)
+			DO UPDATE SET max_reasoning_effort = EXCLUDED.max_reasoning_effort, updated_at = EXCLUDED.updated_at
+		`, groupID, now, pq.Array(upsertUserIDs), pq.Array(upsertValues)); err != nil {
+			return err
+		}
+	}
+
+	return tx.Commit()
+}
+
+// ClearGroupReasoningEffortOverrides 清空指定分组所有行的 max_reasoning_effort。
+func (r *userGroupRateRepository) ClearGroupReasoningEffortOverrides(ctx context.Context, groupID int64) error {
+	if _, err := r.sql.ExecContext(ctx, `
+		UPDATE user_group_rate_multipliers
+		SET max_reasoning_effort = NULL, updated_at = NOW()
+		WHERE group_id = $1
+	`, groupID); err != nil {
+		return err
+	}
+	_, err := r.sql.ExecContext(ctx, `
+		DELETE FROM user_group_rate_multipliers
+		WHERE group_id = $1 AND rate_multiplier IS NULL AND rpm_override IS NULL AND max_reasoning_effort IS NULL
 	`, groupID)
 	return err
 }

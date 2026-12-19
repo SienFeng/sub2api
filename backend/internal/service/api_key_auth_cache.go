@@ -58,6 +58,11 @@ type APIKeyAuthUserSnapshot struct {
 	// UserGroupRPMOverrideGroupID 是成功查询 override 的分组（0 = 未查询或查询失败），
 	// 让 checkRPM 区分"该分组确认无 override"与"需要回源"。
 	UserGroupRPMOverrideGroupID int64 `json:"user_group_rpm_override_group_id,omitempty"`
+
+	// UserGroupMaxReasoningEffort 该 API Key 对应的 (user, group) 专属推理上限（空 = 没有专属上限）。
+	UserGroupMaxReasoningEffort string `json:"user_group_max_reasoning_effort,omitempty"`
+	// UserGroupMaxReasoningEffortGroupID 是成功查询专属推理上限的分组（0 = 未查询或查询失败，鉴权时回源 DB）。
+	UserGroupMaxReasoningEffortGroupID int64 `json:"user_group_max_reasoning_effort_group_id,omitempty"`
 }
 
 // APIKeyAuthGroupSnapshot 分组快照
@@ -131,6 +136,11 @@ type APIKeyAuthGroupSnapshot struct {
 	CodexFilterPersistent       bool   `json:"codex_filter_persistent,omitempty"`
 	CodexFilterUltraEffort      string `json:"codex_filter_ultra_effort,omitempty"`
 	CodexFilterPersistentEffort string `json:"codex_filter_persistent_effort,omitempty"`
+	// 过滤 Codex Goal 与无人值守管控开关；转发路径从缓存里的分组读取，必须随快照缓存。
+	CodexFilterGoal       bool   `json:"codex_filter_goal,omitempty"`
+	CodexFilterGoalEffort string `json:"codex_filter_goal_effort,omitempty"`
+	CodexExecSerial       bool   `json:"codex_exec_serial,omitempty"`
+	CodexSubagentSerial   bool   `json:"codex_subagent_serial,omitempty"`
 	// ReasoningEffortMappings rewrites explicit effort values before the ceiling.
 	ReasoningEffortMappings []ReasoningEffortMapping `json:"reasoning_effort_mappings"`
 

@@ -839,3 +839,231 @@ func TestOpenAIWSReasoningEffortPolicy_PrewarmPinsUserEffortBeforeUltraTurn(t *t
 	require.Equal(t, "xhigh", gjson.GetBytes(back, "reasoning.effort").Str)
 	require.Equal(t, []string{"xhigh"}, codexFilterUpdates(back), "切回 xhigh 时补一条，恢复用户的档位")
 }
+
+// 以下用例对应 codex-rs 0.179 的目标续跑（ext/goal）：续跑说明是 kind 为 goal.internal_context 的 user 消息，
+// 用户设定目标是 kind 为 user.goal 的 user 消息（core/src/context/internal_model_context.rs、user_goal.rs）。
+// 每轮续跑说明里的预算数字不同。
+
+func codexFilterGoalContinuation(tokensUsed string) string {
+	text := "<codex_internal_context source=\"goal\">\nContinue working toward the active thread goal.\n\n" +
+		"Use the current goal_objective context as the task to pursue. If the objective is missing or truncated, retrieve the full objective with get_goal.\n\n" +
+		"Continuation behavior:\n- This goal persists across turns. Ending this turn does not require shrinking the objective to what fits now.\n\n" +
+		"Budget:\n- Tokens used: " + tokensUsed + "\n- Token budget: none\n- Tokens remaining: unbounded\n\n</codex_internal_context>"
+	return codexFilterMessage("user", codexFilterPart("goal.internal_context", text))
+}
+
+var (
+	codexFilterGoalSet       = codexFilterMessage("user", codexFilterPart("user.goal", "<codex_internal_context source=\"user_goal\">\nUser set the goal: \"fix the login page\"\n</codex_internal_context>"))
+	codexFilterGoalObjective = codexFilterMessage("user", codexFilterPart("additional_content.goal_objective", "<external_goal_objective>fix the login page</external_goal_objective>"))
+)
+
+// codexFilterTurnBody 和 codexFilterBody 一样，回合信息里另带 turn_trigger。
+func codexFilterTurnBody(model, top, selected, trigger string, items ...string) []byte {
+	turnMetadata := `{"session_id":"s1","turn_id":"t1","turn_trigger":"` + trigger + `","reasoning_effort":"` + selected + `"}`
+	return []byte(`{"model":"` + model + `","stream":true,"input":[` + strings.Join(items, ",") +
+		`],"reasoning":{"effort":"` + top + `","context":"all_turns"},"client_metadata":{"x-codex-turn-metadata":` +
+		string(appendCodexJSONString(nil, turnMetadata)) + `,"thread_id":"th1"}}`)
+}
+
+func codexFilterGoal(effort, ceiling string) CodexModeFilter {
+	return CodexModeFilterForGroup(&Group{Platform: PlatformOpenAI, CodexFilterGoal: true, CodexFilterGoalEffort: effort, MaxReasoningEffort: ceiling})
+}
+
+func codexFilterTurnEffort(body []byte) string {
+	return gjson.Get(gjson.GetBytes(body, "client_metadata.x-codex-turn-metadata").Str, "reasoning_effort").Str
+}
+
+func TestApplyCodexModeFilter_GoalContinuationBecomesOrdinaryRequest(t *testing.T) {
+	filter := codexFilterGoal("", "")
+	require.Equal(t, "medium", filter.GoalEffort, "没选时默认 medium")
+	round1 := []string{codexFilterBase, codexFilterExplicit, codexFilterGoalSet, codexFilterGoalContinuation("0"), codexFilterGoalObjective}
+
+	out, changed := ApplyCodexModeFilter(codexFilterTurnBody("gpt-6.3-astra", "high", "high", "goal", round1...), filter)
+
+	require.True(t, changed)
+	continuation := gjson.GetBytes(out, "input.3.content.0.text").Str
+	require.Equal(t, "<codex_internal_context source=\"goal\">\n"+codexGoalConvertedBody+"\n</codex_internal_context>", continuation)
+	require.NotContains(t, string(out), "This goal persists across turns")
+	require.Equal(t, "goal.internal_context", gjson.GetBytes(out, "input.3.internal_chat_message_metadata_passthrough.content_item_kinds.0").Str)
+	require.Contains(t, string(out), "fix the login page", "目标内容原样保留")
+	// 支持换档记录的模型：顶层停在启动时那一档不动，在续跑末尾补一条转发档位的换档记录。
+	require.Equal(t, "high", gjson.GetBytes(out, "reasoning.effort").Str)
+	require.Equal(t, []string{"medium"}, codexFilterUpdates(out))
+	require.Equal(t, "medium", *extractOpenAIReasoningEffortFromBody(out, "gpt-6.3-astra"))
+	require.Equal(t, "medium", codexFilterTurnEffort(out), "回合信息和实际发送的档位一致")
+	again, changedAgain := ApplyCodexModeFilter(out, filter)
+	require.False(t, changedAgain, "重复执行结果不变")
+	require.Equal(t, string(out), string(again))
+
+	// 同一轮调用工具后的下一次请求：前面转发过的条目原样不变，补的换档记录留在原位。
+	mid := append(append([]string(nil), round1...), codexFilterToolCall, codexFilterToolOutput)
+	midOut, _ := ApplyCodexModeFilter(codexFilterTurnBody("gpt-6.3-astra", "high", "high", "goal", mid...), filter)
+	requireCodexFilterPrefix(t, out, midOut)
+	require.Equal(t, []string{"medium"}, codexFilterUpdates(midOut))
+	require.Equal(t, "medium", *extractOpenAIReasoningEffortFromBody(midOut, "gpt-6.3-astra"))
+
+	// 第二轮续跑：预算数字不同，改写后的说明相同；上游已经是转发档位，不再补。
+	round2 := append(append([]string(nil), mid...), codexFilterAnswer, codexFilterGoalContinuation("5300"))
+	round2Out, _ := ApplyCodexModeFilter(codexFilterTurnBody("gpt-6.3-astra", "high", "high", "goal", round2...), filter)
+	requireCodexFilterPrefix(t, midOut, round2Out)
+	require.Equal(t, continuation, gjson.GetBytes(round2Out, "input.#(content.0.text%\"*goal_objective context*\")#.content.0.text|@reverse|0").Str)
+	require.Equal(t, []string{"medium"}, codexFilterUpdates(round2Out))
+
+	// 用户接着发话：回到用户所选的 high，补一条 high 换回来；之前转发过的条目不变。
+	human := append(append([]string(nil), round2...), codexFilterAnswer, codexFilterUser)
+	humanOut, _ := ApplyCodexModeFilter(codexFilterTurnBody("gpt-6.3-astra", "high", "high", "user", human...), filter)
+	requireCodexFilterPrefix(t, round2Out, humanOut)
+	require.Equal(t, []string{"medium", "high"}, codexFilterUpdates(humanOut))
+	require.Equal(t, "high", *extractOpenAIReasoningEffortFromBody(humanOut, "gpt-6.3-astra"))
+	require.Equal(t, "high", codexFilterTurnEffort(humanOut))
+}
+
+func TestApplyCodexModeFilter_GoalNeverRaisesEffort(t *testing.T) {
+	items := []string{codexFilterBase, codexFilterGoalSet, codexFilterGoalContinuation("0")}
+	out, changed := ApplyCodexModeFilter(codexFilterTurnBody("gpt-6.3-astra", "low", "low", "goal", items...), codexFilterGoal("", ""))
+	require.True(t, changed, "续跑说明照样改写")
+	require.Empty(t, codexFilterUpdates(out), "用户选的 low 低于转发档位，不调高")
+	require.Equal(t, "low", *extractOpenAIReasoningEffortFromBody(out, "gpt-6.3-astra"))
+	require.Equal(t, "low", codexFilterTurnEffort(out))
+}
+
+func TestApplyCodexModeFilter_GoalOnModelWithoutUpdates(t *testing.T) {
+	// gpt-6-sol 等模型不发换档记录，顶层就是本轮档位：续跑时改顶层，用户回合不动。
+	filter := codexFilterGoal("", "")
+	goalItems := []string{codexFilterBase, codexFilterGoalSet, codexFilterGoalContinuation("0")}
+	out, _ := ApplyCodexModeFilter(codexFilterTurnBody("gpt-6-sol", "max", "max", "goal", goalItems...), filter)
+	require.Equal(t, "medium", gjson.GetBytes(out, "reasoning.effort").Str)
+	require.Empty(t, codexFilterUpdates(out))
+
+	human := append(append([]string(nil), goalItems...), codexFilterAnswer, codexFilterUser)
+	humanOut, _ := ApplyCodexModeFilter(codexFilterTurnBody("gpt-6-sol", "max", "max", "user", human...), filter)
+	require.Equal(t, "max", gjson.GetBytes(humanOut, "reasoning.effort").Str, "用户自己发起的回合不动")
+	require.Empty(t, codexFilterUpdates(humanOut))
+}
+
+func TestApplyCodexModeFilter_GoalEffortConfiguredAndCeiling(t *testing.T) {
+	items := []string{codexFilterBase, codexFilterGoalSet, codexFilterGoalContinuation("0")}
+	low, _ := ApplyCodexModeFilter(codexFilterTurnBody("gpt-6-sol", "xhigh", "xhigh", "goal", items...), codexFilterGoal("low", ""))
+	require.Equal(t, "low", gjson.GetBytes(low, "reasoning.effort").Str)
+	// 分组推理上限低于转发档位时用上限，免得被「超过上限时拒绝」挡掉。
+	capped := codexFilterGoal("high", "medium")
+	require.Equal(t, "medium", capped.GoalEffort)
+	out, _ := ApplyCodexModeFilter(codexFilterTurnBody("gpt-6-sol", "xhigh", "xhigh", "goal", items...), capped)
+	require.Equal(t, "medium", gjson.GetBytes(out, "reasoning.effort").Str)
+}
+
+func TestApplyCodexModeFilter_GoalWithUltraAndPersistent(t *testing.T) {
+	filter := CodexModeFilterForGroup(&Group{Platform: PlatformOpenAI, CodexFilterUltra: true, CodexFilterPersistent: true, CodexFilterGoal: true})
+	// Ultra 同时开着目标：Ultra 的转发档位 xhigh 再降到 Goal 的 medium，主动派子代理的说明照样换掉。
+	ultra := []string{codexFilterBase, codexFilterProactive, codexFilterGoalSet, codexFilterGoalContinuation("0")}
+	out, _ := ApplyCodexModeFilter(codexFilterTurnBody("gpt-6.3-astra", "xhigh", "ultra", "goal", ultra...), filter)
+	require.NotContains(t, string(out), codexProactiveMultiAgentModeMarker)
+	require.Equal(t, "medium", *extractOpenAIReasoningEffortFromBody(out, "gpt-6.3-astra"))
+	require.Equal(t, "medium", codexFilterTurnEffort(out))
+
+	// 只开 Goal 时，续跑里的 Persistent（disabled）也按 Goal 的转发档位发送。
+	persistent := []string{codexFilterBase, codexFilterMessage("developer", codexFilterPersistent), codexFilterGoalSet, codexFilterGoalContinuation("0")}
+	goalOnly, _ := ApplyCodexModeFilter(codexFilterTurnBody("gpt-6-sol", "disabled", "persistent", "goal", persistent...), codexFilterGoal("", ""))
+	require.Equal(t, "medium", gjson.GetBytes(goalOnly, "reasoning.effort").Str)
+	require.Equal(t, "medium", codexFilterTurnEffort(goalOnly))
+}
+
+func TestApplyCodexModeFilter_GoalAfterCompaction(t *testing.T) {
+	// 压缩把之前的续跑说明换成了摘要；回合信息说这是目标续跑，最后一处压缩之后按续跑处理。
+	filter := codexFilterGoal("", "")
+	summary := codexFilterMessage("user", codexFilterPart("compaction.summary", codexCompactionSummaryPrefix+" 登录页的表单校验已经改好。"))
+	items := []string{codexFilterBase, codexFilterUser, summary, codexFilterToolCall, codexFilterToolOutput}
+	out, _ := ApplyCodexModeFilter(codexFilterTurnBody("gpt-6.3-astra", "high", "high", "goal", items...), filter)
+	require.Equal(t, "medium", *extractOpenAIReasoningEffortFromBody(out, "gpt-6.3-astra"))
+
+	// 不是目标续跑的回合不受影响。
+	userOut, _ := ApplyCodexModeFilter(codexFilterTurnBody("gpt-6.3-astra", "high", "high", "user", items...), filter)
+	require.Equal(t, "high", *extractOpenAIReasoningEffortFromBody(userOut, "gpt-6.3-astra"))
+}
+
+func TestApplyCodexModeFilter_GoalLeavesUserTextAndOtherRequests(t *testing.T) {
+	filter := codexFilterGoal("", "")
+	// 用户自己贴的同样文字 kind 是 user.text，不改。
+	pasted := codexFilterMessage("user", codexFilterPart("user.text", "<codex_internal_context source=\"goal\">\nContinue working toward the active thread goal.\n</codex_internal_context>"))
+	body := codexFilterTurnBody("gpt-6.3-astra", "high", "high", "user", codexFilterBase, pasted)
+	out, changed := ApplyCodexModeFilter(body, filter)
+	require.False(t, changed)
+	require.Equal(t, string(body), string(out))
+
+	// 只开 Ultra / Persistent 时不碰目标续跑。
+	goal := codexFilterTurnBody("gpt-6.3-astra", "high", "high", "goal", codexFilterBase, codexFilterGoalSet, codexFilterGoalContinuation("0"))
+	same, changed := ApplyCodexModeFilter(goal, codexFilterAll())
+	require.False(t, changed)
+	require.Equal(t, string(goal), string(same))
+}
+
+func TestApplyCodexModeFilterToHeader_Goal(t *testing.T) {
+	filter := codexFilterGoal("", "")
+	cases := []struct{ in, want string }{
+		{`{"turn_trigger":"goal","reasoning_effort":"xhigh"}`, `{"turn_trigger":"goal","reasoning_effort":"medium"}`},
+		{`{"turn_trigger":"goal","reasoning_effort":"ultra"}`, `{"turn_trigger":"goal","reasoning_effort":"medium"}`},
+		{`{"turn_trigger":"goal","reasoning_effort":"low"}`, ""},
+		{`{"turn_trigger":"user","reasoning_effort":"xhigh"}`, ""},
+	}
+	for _, tc := range cases {
+		header := http.Header{}
+		header.Set(codexTurnMetadataHeader, tc.in)
+		changed := ApplyCodexModeFilterToHeader(header, filter)
+		if tc.want == "" {
+			require.False(t, changed, tc.in)
+			require.Equal(t, tc.in, header.Get(codexTurnMetadataHeader))
+			continue
+		}
+		require.True(t, changed, tc.in)
+		require.Equal(t, tc.want, header.Get(codexTurnMetadataHeader))
+	}
+}
+
+// 过滤之后的请求交给无人值守管控：改写过的续跑说明仍能认出，第二次续跑由网关暂停目标。
+func TestCodexGoalFilterThenGuardPausesSecondRound(t *testing.T) {
+	filter := codexFilterGoal("", "")
+	guard := CodexAutomationGuardForGroup(&Group{Platform: PlatformOpenAI, CodexFilterGoal: true})
+	header := http.Header{}
+	header.Set("originator", "codex_cli_rs")
+	header.Set("User-Agent", "codex_cli_rs/0.179.0 (Mac OS 15.6.0; arm64) iTerm.app/3.6.6 (codex-tui; 0.179.0)")
+
+	round1 := []string{codexFilterBase, codexFilterGoalSet, codexFilterGoalContinuation("0"), codexFilterGoalObjective}
+	first, _ := ApplyCodexModeFilter(codexFilterTurnBody("gpt-6.3-astra", "high", "high", "goal", round1...), filter)
+	require.Equal(t, CodexGuardForward, DecideCodexAutomationGuard(guard, CodexGuardRequest{Body: first, Header: header, APIKeyID: 7}).Action)
+
+	round2 := append(append([]string(nil), round1...), codexFilterAnswer, codexFilterGoalContinuation("5300"), codexFilterGoalObjective)
+	second, _ := ApplyCodexModeFilter(codexFilterTurnBody("gpt-6.3-astra", "high", "high", "goal", round2...), filter)
+	decision := DecideCodexAutomationGuard(guard, CodexGuardRequest{Body: second, Header: header, APIKeyID: 7})
+	require.Equal(t, CodexGuardReplyGoalPause, decision.Action)
+	require.Equal(t, 2, decision.GoalRounds)
+}
+
+// 实测（codex-rs 0.179 app-server）：用户选 xhigh，Goal 按 medium 转发。目标暂停后用户发的话，过滤在用户消息后面
+// 补一条换档记录回到 xhigh；无人值守管控要把它当成新的一轮照常转发，不能当成暂停调用的回执回空响应。
+func TestCodexGoalFilterThenGuardForwardsHumanMessageAfterPause(t *testing.T) {
+	filter := codexFilterGoal("", "")
+	guard := CodexAutomationGuardForGroup(&Group{Platform: PlatformOpenAI, CodexFilterGoal: true})
+	header := http.Header{}
+	header.Set("originator", "codex_cli_rs")
+	header.Set("User-Agent", "codex_cli_rs/0.179.0 (Mac OS 15.6.0; arm64) iTerm.app/3.6.6 (codex-tui; 0.179.0)")
+	pauseID := codexGuardCallIDPrefix + codexGoalPauseCallTag + "abc"
+	human := codexFilterMessage("user", codexFilterPart("user.text", "暂停之后我接着说"))
+
+	// 暂停调用的执行结果：客户端还在目标续跑那一轮里，照常回空响应结束。
+	paused := []string{codexFilterBase, codexFilterGoalSet, codexFilterGoalContinuation("0"), codexFilterGoalObjective,
+		codexFilterAnswer, codexFilterGoalContinuation("5300"), codexFilterGoalObjective,
+		guardPauseCall(pauseID), guardPauseOutput(pauseID, guardPausedGoalJSON)}
+	ack, _ := ApplyCodexModeFilter(codexFilterTurnBody("gpt-6.3-astra", "xhigh", "xhigh", "goal", paused...), filter)
+	require.Equal(t, CodexGuardReplyEnd, DecideCodexAutomationGuard(guard, CodexGuardRequest{Body: ack, Header: header, APIKeyID: 7}).Action)
+
+	// 用户接着发话：过滤补了换档记录（最后一条不再是 user 消息），仍要照常转发。
+	followUp, changed := ApplyCodexModeFilter(codexFilterTurnBody("gpt-6.3-astra", "xhigh", "xhigh", "", append(paused, human)...), filter)
+	require.True(t, changed)
+	input := gjson.GetBytes(followUp, "input").Array()
+	require.Equal(t, "configuration_update", input[len(input)-1].Get("type").Str)
+	require.Equal(t, "xhigh", input[len(input)-1].Get("reasoning.effort").Str)
+	decision := DecideCodexAutomationGuard(guard, CodexGuardRequest{Body: followUp, Header: header, APIKeyID: 7})
+	require.Equal(t, CodexGuardForward, decision.Action)
+	require.NotContains(t, string(decision.Body), pauseID)
+	require.Contains(t, string(decision.Body), "暂停之后我接着说")
+}

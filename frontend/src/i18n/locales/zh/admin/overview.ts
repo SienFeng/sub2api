@@ -869,6 +869,7 @@ export default {
         rateMultiplier: '费率倍数',
         rpmOverride: 'RPM 覆盖',
         rpmOverrideHint: '该用户在此分组的 RPM 上限；留空 = 使用分组默认；0 = 不限制',
+        maxReasoningEffort: '推理上限',
         rateDefault: '默认',
         rpmDefault: '默认',
         exclusive: '独占',
@@ -1040,6 +1041,16 @@ export default {
       noRpmOverrides: '暂无用户设置了专属 RPM',
       rpmSaved: '专属 RPM 已保存',
       groupRpmDefault: '分组默认 RPM',
+      reasoningEffortOverrides: '专属推理',
+      reasoningEffortOverridesTitle: '分组用户专属推理上限',
+      addUserReasoningEffort: '添加用户专属推理上限',
+      noReasoningEffortOverrides: '暂无用户设置了专属推理上限',
+      reasoningEffortSaved: '专属推理上限已保存',
+      groupReasoningEffortDefault: '分组推理上限',
+      groupReasoningEffortUnlimited: '不限',
+      reasoningEffortOverridesHint: '给个别用户设更低的推理强度上限。该用户请求的强度高于上限时，网关改成上限后转发，不拒绝请求（分组设成超限拒绝时，对这些用户也改为降档）。用户自己的使用记录里仍显示他选的强度，管理员的使用记录可以看到实际转发的强度；按强度计费时按实际转发的强度计。保存后对新请求立即生效，已建立的 WebSocket 会话需重连。',
+      reasoningEffortAboveGroup: '有 {count} 个用户的专属上限高于分组推理上限 {max}，不会生效（{users}）。请改低或删除后再保存。',
+      reasoningEffortRowAboveGroup: '高于分组上限',
       searchUserPlaceholder: '搜索用户邮箱...',
       noRateMultipliers: '暂无用户设置了专属倍率',
       rateUpdated: '专属倍率已更新',
@@ -1283,14 +1294,25 @@ export default {
         freeHint: '该分组的 Fast 请求仍使用 priority 档位，但客户实际费用按同一请求的 Standard 价格计算。'
       },
       codexModeFilter: {
-        title: 'Codex Ultra / Persistent 过滤',
+        title: 'Codex Ultra / Persistent / Goal 过滤',
         ultra: '过滤 Ultra',
         ultraHint: '客户端照常可以选 Ultra，请求不会被拒绝。网关去掉“主动派子代理并行处理”的说明，按下面选的推理强度转发（默认 XHigh）；推理上限更低时按上限转发。使用记录里仍显示 Ultra。',
         ultraEffort: 'Ultra 转发强度',
         persistent: '过滤 Persistent',
         persistentHint: '客户端照常可以打开持续模式，请求不会被拒绝。网关去掉持续工作的说明、截止时间和时间提醒，按下面选的推理强度转发（默认 Medium）；推理上限更低时按上限转发。使用记录里仍显示 Persistent。开关和转发强度保存后对新请求立即生效，已建立的 WebSocket 会话需重连。',
         persistentEffort: 'Persistent 转发强度',
-        forwardEffort: '转发强度'
+        forwardEffort: '转发强度',
+        goal: '过滤 Goal',
+        goalHint: '客户端照常可以用 /goal，请求不会被拒绝。目标自动续跑的回合由网关改成普通请求，按下面选的推理强度转发（默认 Medium；推理上限更低时按上限），使用记录里仍显示用户自己选的强度。用户每次发消息、设定或恢复目标后只自动推进一轮；之后网关替客户端把目标设为“已暂停”（不插入任何文字），用户继续对话或恢复目标即可接着做。开启后该分组的 Codex 客户端自动改用 HTTP 连接。',
+        goalEffort: 'Goal 转发强度'
+      },
+      codexAutomationGuard: {
+        title: 'Codex 请求排队',
+        intro: '只排队，不拒绝请求，也不回任何固定内容：同类请求逐个转发给上游，排队超过 150 秒时直接转发。开启任意一项后，该分组的 Codex 客户端会自动改用 HTTP 连接。保存后对新请求立即生效，已建立的 WebSocket 会话需重连。',
+        execSerial: '脚本调用（codex exec）逐个转发',
+        execSerialHint: '同一个 API Key 的多个 codex exec 请求依次转发、不并发。脚本反复调用 exec 仍会产生多次运行，总量由额度和 RPM 限制控制。',
+        subagentSerial: '子代理逐个转发',
+        subagentSerialHint: '同一对话里的多个子代理不再同时请求，网关让它们依次转发；用户要求开的子代理照常运行。只限制同时运行的数量，不会减少总用量。'
       },
       invalidRequestFallback: {
         title: '无效请求兜底分组',

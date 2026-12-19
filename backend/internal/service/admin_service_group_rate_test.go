@@ -22,11 +22,19 @@ type userGroupRateRepoStubForGroupRate struct {
 
 	syncedGroupID int64
 	syncedEntries []GroupRateMultiplierInput
+	syncCalls     int
 	syncGroupErr  error
 
-	rpmSyncedGroupID int64
-	rpmSyncedEntries []GroupRPMOverrideInput
-	rpmSyncErr       error
+	rpmSyncedGroupID   int64
+	rpmSyncedEntries   []GroupRPMOverrideInput
+	rpmSyncErr         error
+	rpmClearedGroupIDs []int64
+	rpmClearErr        error
+
+	effortSyncedGroupID  int64
+	effortSyncedEntries  []GroupReasoningEffortOverrideInput
+	effortSyncCalls      int
+	effortClearedGroupID int64
 }
 
 func (s *userGroupRateRepoStubForGroupRate) GetByUserID(_ context.Context, _ int64) (map[int64]float64, error) {
@@ -53,6 +61,7 @@ func (s *userGroupRateRepoStubForGroupRate) SyncUserGroupRates(_ context.Context
 }
 
 func (s *userGroupRateRepoStubForGroupRate) SyncGroupRateMultipliers(_ context.Context, groupID int64, entries []GroupRateMultiplierInput) error {
+	s.syncCalls++
 	s.syncedGroupID = groupID
 	s.syncedEntries = entries
 	return s.syncGroupErr
@@ -64,8 +73,25 @@ func (s *userGroupRateRepoStubForGroupRate) SyncGroupRPMOverrides(_ context.Cont
 	return s.rpmSyncErr
 }
 
-func (s *userGroupRateRepoStubForGroupRate) ClearGroupRPMOverrides(_ context.Context, _ int64) error {
-	panic("unexpected ClearGroupRPMOverrides call")
+func (s *userGroupRateRepoStubForGroupRate) ClearGroupRPMOverrides(_ context.Context, groupID int64) error {
+	s.rpmClearedGroupIDs = append(s.rpmClearedGroupIDs, groupID)
+	return s.rpmClearErr
+}
+
+func (s *userGroupRateRepoStubForGroupRate) GetMaxReasoningEffortByUserAndGroup(_ context.Context, _, _ int64) (*string, error) {
+	panic("unexpected GetMaxReasoningEffortByUserAndGroup call")
+}
+
+func (s *userGroupRateRepoStubForGroupRate) SyncGroupReasoningEffortOverrides(_ context.Context, groupID int64, entries []GroupReasoningEffortOverrideInput) error {
+	s.effortSyncCalls++
+	s.effortSyncedGroupID = groupID
+	s.effortSyncedEntries = entries
+	return nil
+}
+
+func (s *userGroupRateRepoStubForGroupRate) ClearGroupReasoningEffortOverrides(_ context.Context, groupID int64) error {
+	s.effortClearedGroupID = groupID
+	return nil
 }
 
 func (s *userGroupRateRepoStubForGroupRate) DeleteByGroupID(_ context.Context, groupID int64) error {
@@ -133,13 +159,22 @@ func TestAdminService_GetGroupRateMultipliers(t *testing.T) {
 }
 
 func TestAdminService_ClearGroupRateMultipliers(t *testing.T) {
-	t.Run("deletes by group ID", func(t *testing.T) {
+	// 专属推理上限和倍率、RPM 存在同一行：清空倍率只清倍率和 RPM 两列（清空范围与原来整行删除时相同），
+	// 不能整行删掉把上限一起带走。
+	t.Run("clears rates and RPM overrides but keeps effort caps", func(t *testing.T) {
 		repo := &userGroupRateRepoStubForGroupRate{}
-		svc := &adminServiceImpl{userGroupRateRepo: repo}
+		cache := &authCacheInvalidatorStub{}
+		svc := &adminServiceImpl{userGroupRateRepo: repo, authCacheInvalidator: cache}
 
 		err := svc.ClearGroupRateMultipliers(context.Background(), 42)
 		require.NoError(t, err)
-		require.Equal(t, []int64{42}, repo.deletedGroupIDs)
+		require.Equal(t, []int64{42}, repo.rpmClearedGroupIDs)
+		require.Equal(t, 1, repo.syncCalls)
+		require.Equal(t, int64(42), repo.syncedGroupID)
+		require.Empty(t, repo.syncedEntries)
+		require.Empty(t, repo.deletedGroupIDs, "whole rows must not be deleted: they may hold effort caps")
+		require.Zero(t, repo.effortClearedGroupID)
+		require.Equal(t, []int64{42}, cache.groupIDs)
 	})
 
 	t.Run("returns nil when repo is nil", func(t *testing.T) {
@@ -149,15 +184,29 @@ func TestAdminService_ClearGroupRateMultipliers(t *testing.T) {
 		require.NoError(t, err)
 	})
 
-	t.Run("propagates repo error", func(t *testing.T) {
+	t.Run("propagates RPM clear error", func(t *testing.T) {
 		repo := &userGroupRateRepoStubForGroupRate{
-			deleteByGroupErr: errors.New("delete failed"),
+			rpmClearErr: errors.New("rpm clear failed"),
 		}
-		svc := &adminServiceImpl{userGroupRateRepo: repo}
+		cache := &authCacheInvalidatorStub{}
+		svc := &adminServiceImpl{userGroupRateRepo: repo, authCacheInvalidator: cache}
 
 		err := svc.ClearGroupRateMultipliers(context.Background(), 42)
-		require.Error(t, err)
-		require.Contains(t, err.Error(), "delete failed")
+		require.ErrorContains(t, err, "rpm clear failed")
+		require.Zero(t, repo.syncCalls)
+		require.Empty(t, cache.groupIDs)
+	})
+
+	t.Run("propagates rate clear error", func(t *testing.T) {
+		repo := &userGroupRateRepoStubForGroupRate{
+			syncGroupErr: errors.New("rate clear failed"),
+		}
+		cache := &authCacheInvalidatorStub{}
+		svc := &adminServiceImpl{userGroupRateRepo: repo, authCacheInvalidator: cache}
+
+		err := svc.ClearGroupRateMultipliers(context.Background(), 42)
+		require.ErrorContains(t, err, "rate clear failed")
+		require.Empty(t, cache.groupIDs)
 	})
 }
 

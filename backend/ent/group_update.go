@@ -1240,6 +1240,62 @@ func (_u *GroupUpdate) SetNillableCodexFilterPersistentEffort(v *string) *GroupU
 	return _u
 }
 
+// SetCodexFilterGoal sets the "codex_filter_goal" field.
+func (_u *GroupUpdate) SetCodexFilterGoal(v bool) *GroupUpdate {
+	_u.mutation.SetCodexFilterGoal(v)
+	return _u
+}
+
+// SetNillableCodexFilterGoal sets the "codex_filter_goal" field if the given value is not nil.
+func (_u *GroupUpdate) SetNillableCodexFilterGoal(v *bool) *GroupUpdate {
+	if v != nil {
+		_u.SetCodexFilterGoal(*v)
+	}
+	return _u
+}
+
+// SetCodexFilterGoalEffort sets the "codex_filter_goal_effort" field.
+func (_u *GroupUpdate) SetCodexFilterGoalEffort(v string) *GroupUpdate {
+	_u.mutation.SetCodexFilterGoalEffort(v)
+	return _u
+}
+
+// SetNillableCodexFilterGoalEffort sets the "codex_filter_goal_effort" field if the given value is not nil.
+func (_u *GroupUpdate) SetNillableCodexFilterGoalEffort(v *string) *GroupUpdate {
+	if v != nil {
+		_u.SetCodexFilterGoalEffort(*v)
+	}
+	return _u
+}
+
+// SetCodexExecSerial sets the "codex_exec_serial" field.
+func (_u *GroupUpdate) SetCodexExecSerial(v bool) *GroupUpdate {
+	_u.mutation.SetCodexExecSerial(v)
+	return _u
+}
+
+// SetNillableCodexExecSerial sets the "codex_exec_serial" field if the given value is not nil.
+func (_u *GroupUpdate) SetNillableCodexExecSerial(v *bool) *GroupUpdate {
+	if v != nil {
+		_u.SetCodexExecSerial(*v)
+	}
+	return _u
+}
+
+// SetCodexSubagentSerial sets the "codex_subagent_serial" field.
+func (_u *GroupUpdate) SetCodexSubagentSerial(v bool) *GroupUpdate {
+	_u.mutation.SetCodexSubagentSerial(v)
+	return _u
+}
+
+// SetNillableCodexSubagentSerial sets the "codex_subagent_serial" field if the given value is not nil.
+func (_u *GroupUpdate) SetNillableCodexSubagentSerial(v *bool) *GroupUpdate {
+	if v != nil {
+		_u.SetCodexSubagentSerial(*v)
+	}
+	return _u
+}
+
 // SetReasoningEffortMappings sets the "reasoning_effort_mappings" field.
 func (_u *GroupUpdate) SetReasoningEffortMappings(v []domain.ReasoningEffortMapping) *GroupUpdate {
 	_u.mutation.SetReasoningEffortMappings(v)
@@ -1648,6 +1704,11 @@ func (_u *GroupUpdate) check() error {
 			return &ValidationError{Name: "codex_filter_persistent_effort", err: fmt.Errorf(`ent: validator failed for field "Group.codex_filter_persistent_effort": %w`, err)}
 		}
 	}
+	if v, ok := _u.mutation.CodexFilterGoalEffort(); ok {
+		if err := group.CodexFilterGoalEffortValidator(v); err != nil {
+			return &ValidationError{Name: "codex_filter_goal_effort", err: fmt.Errorf(`ent: validator failed for field "Group.codex_filter_goal_effort": %w`, err)}
+		}
+	}
 	return nil
 }
 
@@ -2014,6 +2075,18 @@ func (_u *GroupUpdate) sqlSave(ctx context.Context) (_node int, err error) {
 	}
 	if value, ok := _u.mutation.CodexFilterPersistentEffort(); ok {
 		_spec.SetField(group.FieldCodexFilterPersistentEffort, field.TypeString, value)
+	}
+	if value, ok := _u.mutation.CodexFilterGoal(); ok {
+		_spec.SetField(group.FieldCodexFilterGoal, field.TypeBool, value)
+	}
+	if value, ok := _u.mutation.CodexFilterGoalEffort(); ok {
+		_spec.SetField(group.FieldCodexFilterGoalEffort, field.TypeString, value)
+	}
+	if value, ok := _u.mutation.CodexExecSerial(); ok {
+		_spec.SetField(group.FieldCodexExecSerial, field.TypeBool, value)
+	}
+	if value, ok := _u.mutation.CodexSubagentSerial(); ok {
+		_spec.SetField(group.FieldCodexSubagentSerial, field.TypeBool, value)
 	}
 	if value, ok := _u.mutation.ReasoningEffortMappings(); ok {
 		_spec.SetField(group.FieldReasoningEffortMappings, field.TypeJSON, value)
@@ -3555,6 +3628,62 @@ func (_u *GroupUpdateOne) SetNillableCodexFilterPersistentEffort(v *string) *Gro
 	return _u
 }
 
+// SetCodexFilterGoal sets the "codex_filter_goal" field.
+func (_u *GroupUpdateOne) SetCodexFilterGoal(v bool) *GroupUpdateOne {
+	_u.mutation.SetCodexFilterGoal(v)
+	return _u
+}
+
+// SetNillableCodexFilterGoal sets the "codex_filter_goal" field if the given value is not nil.
+func (_u *GroupUpdateOne) SetNillableCodexFilterGoal(v *bool) *GroupUpdateOne {
+	if v != nil {
+		_u.SetCodexFilterGoal(*v)
+	}
+	return _u
+}
+
+// SetCodexFilterGoalEffort sets the "codex_filter_goal_effort" field.
+func (_u *GroupUpdateOne) SetCodexFilterGoalEffort(v string) *GroupUpdateOne {
+	_u.mutation.SetCodexFilterGoalEffort(v)
+	return _u
+}
+
+// SetNillableCodexFilterGoalEffort sets the "codex_filter_goal_effort" field if the given value is not nil.
+func (_u *GroupUpdateOne) SetNillableCodexFilterGoalEffort(v *string) *GroupUpdateOne {
+	if v != nil {
+		_u.SetCodexFilterGoalEffort(*v)
+	}
+	return _u
+}
+
+// SetCodexExecSerial sets the "codex_exec_serial" field.
+func (_u *GroupUpdateOne) SetCodexExecSerial(v bool) *GroupUpdateOne {
+	_u.mutation.SetCodexExecSerial(v)
+	return _u
+}
+
+// SetNillableCodexExecSerial sets the "codex_exec_serial" field if the given value is not nil.
+func (_u *GroupUpdateOne) SetNillableCodexExecSerial(v *bool) *GroupUpdateOne {
+	if v != nil {
+		_u.SetCodexExecSerial(*v)
+	}
+	return _u
+}
+
+// SetCodexSubagentSerial sets the "codex_subagent_serial" field.
+func (_u *GroupUpdateOne) SetCodexSubagentSerial(v bool) *GroupUpdateOne {
+	_u.mutation.SetCodexSubagentSerial(v)
+	return _u
+}
+
+// SetNillableCodexSubagentSerial sets the "codex_subagent_serial" field if the given value is not nil.
+func (_u *GroupUpdateOne) SetNillableCodexSubagentSerial(v *bool) *GroupUpdateOne {
+	if v != nil {
+		_u.SetCodexSubagentSerial(*v)
+	}
+	return _u
+}
+
 // SetReasoningEffortMappings sets the "reasoning_effort_mappings" field.
 func (_u *GroupUpdateOne) SetReasoningEffortMappings(v []domain.ReasoningEffortMapping) *GroupUpdateOne {
 	_u.mutation.SetReasoningEffortMappings(v)
@@ -3976,6 +4105,11 @@ func (_u *GroupUpdateOne) check() error {
 			return &ValidationError{Name: "codex_filter_persistent_effort", err: fmt.Errorf(`ent: validator failed for field "Group.codex_filter_persistent_effort": %w`, err)}
 		}
 	}
+	if v, ok := _u.mutation.CodexFilterGoalEffort(); ok {
+		if err := group.CodexFilterGoalEffortValidator(v); err != nil {
+			return &ValidationError{Name: "codex_filter_goal_effort", err: fmt.Errorf(`ent: validator failed for field "Group.codex_filter_goal_effort": %w`, err)}
+		}
+	}
 	return nil
 }
 
@@ -4359,6 +4493,18 @@ func (_u *GroupUpdateOne) sqlSave(ctx context.Context) (_node *Group, err error)
 	}
 	if value, ok := _u.mutation.CodexFilterPersistentEffort(); ok {
 		_spec.SetField(group.FieldCodexFilterPersistentEffort, field.TypeString, value)
+	}
+	if value, ok := _u.mutation.CodexFilterGoal(); ok {
+		_spec.SetField(group.FieldCodexFilterGoal, field.TypeBool, value)
+	}
+	if value, ok := _u.mutation.CodexFilterGoalEffort(); ok {
+		_spec.SetField(group.FieldCodexFilterGoalEffort, field.TypeString, value)
+	}
+	if value, ok := _u.mutation.CodexExecSerial(); ok {
+		_spec.SetField(group.FieldCodexExecSerial, field.TypeBool, value)
+	}
+	if value, ok := _u.mutation.CodexSubagentSerial(); ok {
+		_spec.SetField(group.FieldCodexSubagentSerial, field.TypeBool, value)
 	}
 	if value, ok := _u.mutation.ReasoningEffortMappings(); ok {
 		_spec.SetField(group.FieldReasoningEffortMappings, field.TypeJSON, value)

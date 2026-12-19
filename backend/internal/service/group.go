@@ -132,6 +132,16 @@ type Group struct {
 	// 空串表示默认：Ultra 按 xhigh、Persistent 按 medium。
 	CodexFilterUltraEffort      string
 	CodexFilterPersistentEffort string
+	// CodexFilterGoal 过滤 Codex Goal：续跑说明改成「当作普通请求处理」，按 CodexFilterGoalEffort 转发
+	// （空串为 medium，不高于用户所选，分组推理上限更低时取上限）；从最近一次用户操作算起第二次自动续跑时，
+	// 网关让客户端暂停目标（见 DecideCodexAutomationGuard）。
+	CodexFilterGoal       bool
+	CodexFilterGoalEffort string
+	// Codex 无人值守管控（见 DecideCodexAutomationGuard）：只排队，不拒绝、不回复。
+	// CodexExecSerial：同一 API Key 的 codex exec 请求依次转发。
+	CodexExecSerial bool
+	// CodexSubagentSerial：同一主对话下的子代理请求依次转发。
+	CodexSubagentSerial bool
 	// ReasoningEffortMappings rewrites explicit request values before applying the ceiling.
 	ReasoningEffortMappings []ReasoningEffortMapping
 
