@@ -185,3 +185,11 @@ func rejectCodexWebSocketForAutomationGuard(c *gin.Context, apiKey *service.APIK
 	}
 	return service.IsCodexGuardClientRequest(c.Request.Header)
 }
+
+// respondCodexWebSocketHTTPFallback 回上面说的 426。它是预期内的传输协商，不是失败的请求：客户端不提示用户，
+// 接着改走 HTTP（Codex App 每开一个会话会同时试连几条 WebSocket，各收到一次）。所以不计入运维错误记录，
+// 免得错误列表和错误率被它刷满；排查时看 openai.codex_automation_guard_ws_fallback 日志。
+func (h *OpenAIGatewayHandler) respondCodexWebSocketHTTPFallback(c *gin.Context) {
+	c.Set(service.OpsSkipPassthroughKey, true)
+	h.errorResponse(c, http.StatusUpgradeRequired, "invalid_request_error", "WebSocket is not used for this group; use HTTP")
+}

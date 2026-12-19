@@ -42,7 +42,8 @@ const (
 	OpsOpenAIWSConnIDKey      = "ops_openai_ws_conn_id"
 
 	// OpsSkipPassthroughKey 由 applyErrorPassthroughRule 在命中 skip_monitoring=true 的规则时设置。
-	// ops_error_logger 中间件检查此 key，为 true 时跳过错误记录。
+	// ops_error_logger 中间件检查此 key，为 true 时跳过错误记录。网关自己回的预期内协商响应也设置它
+	// （Codex 管控分组让客户端改走 HTTP 的 426，见 handler.respondCodexWebSocketHTTPFallback）。
 	OpsSkipPassthroughKey = "ops_skip_passthrough"
 
 	// OpsStreamErrorKey 保存 handleStreamingAwareError 在「响应已固化为 HTTP 200 的 SSE 流」

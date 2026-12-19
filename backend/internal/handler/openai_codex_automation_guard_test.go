@@ -202,3 +202,28 @@ func TestRejectCodexWebSocketForAutomationGuard(t *testing.T) {
 	c, _ = codexGuardTestContext(nil, other)
 	require.False(t, rejectCodexWebSocketForAutomationGuard(c, enabled), "only Codex clients are moved to HTTP")
 }
+
+// 让 Codex 改走 HTTP 的 426 是预期内的协商，不进运维错误记录；同一中间件下别的 426 照常记录。
+func TestCodexWebSocketHTTPFallbackIsNotRecordedAsOpsError(t *testing.T) {
+	setupOpsErrorLogTestQueue(t, 4)
+	gin.SetMode(gin.TestMode)
+	ops := service.NewOpsService(nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil)
+	h := &OpenAIGatewayHandler{opsService: ops}
+	router := gin.New()
+	router.Use(OpsErrorLoggerMiddleware(ops))
+	router.GET("/v1/responses", h.respondCodexWebSocketHTTPFallback)
+	router.GET("/openai/v1/responses", func(c *gin.Context) {
+		h.errorResponse(c, http.StatusUpgradeRequired, "invalid_request_error", "WebSocket upgrade required (Upgrade: websocket)")
+	})
+
+	rec := httptest.NewRecorder()
+	router.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/v1/responses", nil))
+	require.Equal(t, http.StatusUpgradeRequired, rec.Code)
+	require.Equal(t, "WebSocket is not used for this group; use HTTP", gjson.Get(rec.Body.String(), "error.message").String())
+	require.Zero(t, OpsErrorLogEnqueuedTotal(), "the HTTP fallback is not a failed request")
+
+	rec = httptest.NewRecorder()
+	router.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/openai/v1/responses", nil))
+	require.Equal(t, http.StatusUpgradeRequired, rec.Code)
+	require.Equal(t, int64(1), OpsErrorLogEnqueuedTotal(), "other 426 responses are still recorded")
+}

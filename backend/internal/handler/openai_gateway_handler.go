@@ -2966,7 +2966,7 @@ func (h *OpenAIGatewayHandler) ResponsesWebSocket(c *gin.Context) {
 	}
 	if rejectCodexWebSocketForAutomationGuard(c, apiKey) {
 		reqLog.Info("openai.codex_automation_guard_ws_fallback")
-		h.errorResponse(c, http.StatusUpgradeRequired, "invalid_request_error", "WebSocket is not used for this group; use HTTP")
+		h.respondCodexWebSocketHTTPFallback(c)
 		return
 	}
 	reqLog.Info("openai.websocket_ingress_started")
