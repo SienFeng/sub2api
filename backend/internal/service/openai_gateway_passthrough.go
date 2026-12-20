@@ -267,13 +267,15 @@ func (s *OpenAIGatewayService) forwardOpenAIPassthrough(
 	if policyModel == "" {
 		policyModel = reqModel
 	}
-	if cappedBody, changed, ceilingErr := enforceOpenAIGPT63PersistentCeilingFromContext(ctx, account, policyModel, body); ceilingErr != nil {
+	ceilingTurnEffort := ""
+	if cappedBody, changed, turnEffort, ceilingErr := enforceOpenAIGPT63PersistentCeilingForTurn(ctx, account, policyModel, body); ceilingErr != nil {
 		if IsReasoningEffortPolicyDenied(ceilingErr) {
 			writeOpenAIReasoningEffortPolicyDeniedResponse(c, ceilingErr)
 		}
 		return nil, ceilingErr
 	} else if changed {
 		body = cappedBody
+		ceilingTurnEffort = turnEffort
 		reasoningEffort = extractOpenAIReasoningEffortFromBody(body, policyModel, reqModel)
 	}
 	updatedBody, policyErr := s.applyOpenAIFastPolicyToBody(ctx, account, policyModel, body)
@@ -393,6 +395,9 @@ func (s *OpenAIGatewayService) forwardOpenAIPassthrough(
 		if buildErr != nil {
 			return nil, buildErr
 		}
+		// 映射成 GPT-6.3 后按上限换掉了 Persistent：出站请求头里的回合信息跟正文那份一起改。这一步取决于本次
+		// 选中的账号，所以只改出站副本，入站请求头留给换号后的下一次尝试。
+		syncCodexTurnMetadataHeaderEffort(upstreamReq.Header, ceilingTurnEffort)
 
 		upstreamStart := time.Now()
 		resp, err = s.doOpenAIUpstream(upstreamReq, proxyURL, account)

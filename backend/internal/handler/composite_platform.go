@@ -216,6 +216,14 @@ func applyCodexModeFilter(c *gin.Context, filter service.CodexModeFilter, body [
 	return service.ApplyCodexModeFilter(body, filter)
 }
 
+// inboundRequestHeader 返回入站请求头：推理强度策略改了本轮档位时，其中的回合信息要跟正文一起改。
+func inboundRequestHeader(c *gin.Context) http.Header {
+	if c == nil || c.Request == nil {
+		return nil
+	}
+	return c.Request.Header
+}
+
 func applyOpenAIReasoningEffortPolicyForRequest(c *gin.Context, apiKey *service.APIKey, body []byte) ([]byte, bool, error) {
 	bindRequestedReasoningEffort(c, body, strings.TrimSpace(gjson.GetBytes(body, "model").String()))
 	body, filtered := applyCodexModeFilter(c, codexModeFilterForRequest(c, apiKey), body)
@@ -223,7 +231,7 @@ func applyOpenAIReasoningEffortPolicyForRequest(c *gin.Context, apiKey *service.
 	if !ok {
 		return body, filtered, nil
 	}
-	capped, changed, err := service.ApplyOpenAIReasoningEffortPolicy(body, maxEffort, mappings, overLimit)
+	capped, changed, err := service.ApplyOpenAIReasoningEffortPolicyToRequest(inboundRequestHeader(c), body, maxEffort, mappings, overLimit)
 	return capped, changed || filtered, err
 }
 
@@ -239,7 +247,7 @@ func applyOpenAIReasoningEffortPolicyForRequestWithFields(
 	if !ok {
 		return body, filtered, nil
 	}
-	capped, changed, err := service.ApplyOpenAIReasoningEffortPolicy(body, maxEffort, mappings, overLimit)
+	capped, changed, err := service.ApplyOpenAIReasoningEffortPolicyToRequest(inboundRequestHeader(c), body, maxEffort, mappings, overLimit)
 	return capped, changed || filtered, err
 }
 
@@ -342,14 +350,16 @@ func applyCompositePoolReasoningEffortPolicyForSelectedAccount(c *gin.Context, a
 		return body, false, nil
 	}
 	filtered := false
+	var header http.Header // 只有发往 OpenAI 的请求带 Codex 回合信息
 	if account.Platform == service.PlatformOpenAI {
 		body, filtered = applyCodexModeFilter(c, service.CodexModeFilterForGroup(apiKey.Group), body)
+		header = c.Request.Header
 	}
 	maxEffort, mappings := apiKey.Group.MaxReasoningEffort, apiKey.Group.ReasoningEffortMappings
 	if account.Platform == service.PlatformAnthropic {
 		maxEffort, mappings = anthropicCompatibleReasoningEffortPolicy(maxEffort, mappings)
 	}
-	capped, changed, err := service.ApplyOpenAIReasoningEffortPolicy(body, maxEffort, mappings, apiKey.Group.MaxReasoningEffortOverLimit)
+	capped, changed, err := service.ApplyOpenAIReasoningEffortPolicyToRequest(header, body, maxEffort, mappings, apiKey.Group.MaxReasoningEffortOverLimit)
 	return capped, changed || filtered, err
 }
 

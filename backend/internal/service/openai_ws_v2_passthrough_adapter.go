@@ -764,6 +764,10 @@ func (s *OpenAIGatewayService) proxyResponsesWebSocketV2Passthrough(
 	} else {
 		firstClientMessage = next
 	}
+	if c != nil && c.Request != nil {
+		// 上游握手在第一帧之后才建：握手请求头按第一帧的上游模型套同样的 GPT-6.3 Persistent 上限。
+		syncCodexWebSocketHandshakeGPT63PersistentCeiling(c.Request.Header, firstNonEmpty(capturedSessionModel, initialRequestModel), hooks)
+	}
 	firstClientMessage = fixCodexTimezone(firstClientMessage, codexAccountIdentitySource(c, account))
 	firstClientMessage = s.alignCodexBodyOriginator(c, account, firstClientMessage)
 	firstMessageResponsesLite := isOpenAIResponsesLiteWebSocketPayload(firstClientMessage)
@@ -837,6 +841,10 @@ func (s *OpenAIGatewayService) proxyResponsesWebSocketV2Passthrough(
 	// goroutine）之间同步当前 turn 的 usage metadata。
 	usageMeta.initFromFirstFrame(firstClientMessage, capturedSessionModel)
 	usageMeta.captureRequestedReasoningEffort(originalFirstClientMessage, capturedSessionModel)
+	if replayed := hooks.replayedTurnRequestedReasoningEffort(); replayed != nil {
+		// 第一帧是网关换号重放的当前回合，载荷已套过推理强度策略：沿用原来那一轮的「用户所选」。
+		usageMeta.requestedReasoningEffort.Store(replayed)
+	}
 	_, initialUpstreamModel := usageMeta.turnModels(initialRequestModel)
 	SetOpsUpstreamModel(c, initialUpstreamModel)
 	wsURL, err := s.buildOpenAIResponsesWSURL(account)

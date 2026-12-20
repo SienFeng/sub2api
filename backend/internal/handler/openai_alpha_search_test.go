@@ -105,3 +105,82 @@ func TestAlphaSearchBadRequestFailover(t *testing.T) {
 		})
 	}
 }
+
+// alphaSearchHeaderUpstream 记下发给上游的回合信息请求头。
+type alphaSearchHeaderUpstream struct {
+	service.HTTPUpstream
+	turnMetadata []string
+}
+
+func (u *alphaSearchHeaderUpstream) Do(req *http.Request, _ string, _ int64, _ int) (*http.Response, error) {
+	u.turnMetadata = append(u.turnMetadata, req.Header.Get("X-Codex-Turn-Metadata"))
+	return &http.Response{
+		StatusCode: http.StatusOK,
+		Header:     http.Header{"Content-Type": {"application/json"}},
+		Body:       io.NopCloser(strings.NewReader(alphaSearchSuccess)),
+	}, nil
+}
+
+// 搜索请求带着对话的回合信息头：分组推理强度上限把对话压到 medium 时，搜索请求里那份回合信息与对话请求一样
+// 写 medium；没超上限时不改。
+func TestAlphaSearchTurnMetadataFollowsReasoningCeiling(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	for _, tc := range []struct{ name, selected, want string }{
+		{"ceiling_lowers_selected", "max", "medium"},
+		{"within_ceiling", "low", "low"},
+		{"ultra_follows_ceiling", "ultra", "medium"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			// 同一个账号先不设上限发一次作基线：转发路径会按账号改写回合信息里的身份字段，设了上限后只能多改
+			// reasoning_effort 这一处，其余字段、顺序和编码与基线逐字节相同。
+			// 组合分组的账号池在 handler 里还没定下目标平台，同样按分组策略改。
+			for _, platform := range []string{service.PlatformOpenAI, service.PlatformComposite} {
+				base := runAlphaSearchTurnMetadataCaseOnPlatform(t, platform, tc.selected, "")
+				capped := runAlphaSearchTurnMetadataCaseOnPlatform(t, platform, tc.selected, "medium")
+				want := strings.Replace(base, `"reasoning_effort":"`+tc.selected+`"`, `"reasoning_effort":"`+tc.want+`"`, 1)
+				require.Contains(t, base, `"reasoning_effort":"`+tc.selected+`"`, platform)
+				require.Equal(t, want, capped, platform)
+			}
+		})
+	}
+}
+
+// runAlphaSearchTurnMetadataCaseOnPlatform 用 OAuth 账号在平台为 platform 的分组里转发一次带 Codex 回合信息（所选档位
+// selected）的搜索请求，分组推理上限为 ceiling（为空时不设），返回上游收到的回合信息请求头；组合分组按只含 OpenAI 的账号池处理。
+func runAlphaSearchTurnMetadataCaseOnPlatform(t *testing.T, platform, selected, ceiling string) string {
+	t.Helper()
+	account := newPinnedCodexAccount(1, service.StatusActive, true, false)
+	account.Concurrency = 0
+	account.Type = service.AccountTypeOAuth
+	account.Credentials = map[string]any{"access_token": "oauth-token", "chatgpt_account_id": "chatgpt-account"}
+	repo := &openAIWSFailoverHandlerAccountRepoStub{accounts: []service.Account{account}}
+	cfg := &config.Config{RunMode: config.RunModeSimple}
+	upstream := &alphaSearchHeaderUpstream{}
+	usage := &openAIWSUsageHandlerUsageLogRepoStub{created: make(chan *service.UsageLog, 4)}
+	billing := service.NewBillingCacheService(nil, nil, nil, nil, nil, nil, cfg, nil)
+	t.Cleanup(billing.Stop)
+	gateway := service.NewOpenAIGatewayService(repo, usage, nil, nil, nil, nil, nil, cfg,
+		nil, nil, service.NewBillingService(cfg, nil), service.NewRateLimitService(repo, nil, cfg, nil, nil), billing, upstream,
+		&service.DeferredService{}, nil, nil, nil, nil, nil, nil, nil)
+	h := NewOpenAIGatewayHandler(gateway, service.NewConcurrencyService(nil), billing, &service.APIKeyService{}, nil, nil, nil, nil, cfg)
+	rec := httptest.NewRecorder()
+	c, _ := gin.CreateTestContext(rec)
+	c.Request = httptest.NewRequest(http.MethodPost, "/v1/alpha/search", strings.NewReader(`{"model":"gpt-5.4","commands":{"search_query":[{"q":"news"}]}}`))
+	turnMetadata, _ := codexTestTurnMetadata(t, "gpt-5.4", selected)
+	c.Request.Header.Set("X-Codex-Turn-Metadata", turnMetadata)
+	if platform == service.PlatformComposite {
+		c.Request = c.Request.WithContext(service.WithCompositeCandidatePlatforms(c.Request.Context(), []string{service.PlatformOpenAI}))
+	}
+	group := &service.Group{ID: 42, Platform: platform, MaxReasoningEffort: ceiling}
+	if ceiling != "" {
+		group.MaxReasoningEffortOverLimit = service.ReasoningEffortOverLimitDowngrade
+	}
+	c.Set(string(middleware.ContextKeyAPIKey), &service.APIKey{ID: 1, GroupID: &group.ID, Group: group, User: &service.User{ID: 2}})
+	c.Set(string(middleware.ContextKeyUser), middleware.AuthSubject{UserID: 2})
+
+	h.AlphaSearch(c)
+
+	require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
+	require.Len(t, upstream.turnMetadata, 1)
+	return upstream.turnMetadata[0]
+}

@@ -1998,6 +1998,8 @@ type openAIResponsesWSUsageLogCase struct {
 	secondTurnCloseExpected bool
 	// midFrameCloseExpected：midPayload 被拒（连接被 1008 关闭），帧不到达上游。
 	midFrameCloseExpected bool
+	// clientHeaders 加进客户端的握手请求头（如 Codex 的回合信息）。
+	clientHeaders map[string]string
 }
 
 type openAIResponsesWSUsageLogResult struct {
@@ -2006,6 +2008,8 @@ type openAIResponsesWSUsageLogResult struct {
 	upstreamFirstPayload []byte
 	upstreamPayloads     [][]byte
 	clientEvents         [][]byte
+	// upstreamHeaders 是上游收到的每个请求的请求头：WebSocket 是握手，转 HTTP 时每个回合一个。
+	upstreamHeaders []http.Header
 }
 
 type openAIWSUsageHandlerAccountRepoStub struct {
@@ -3015,8 +3019,16 @@ func runOpenAIResponsesWebSocketUsageLogCase(t *testing.T, tc openAIResponsesWSU
 	upstreamPayloadCh := make(chan []byte, turnCount)
 	upstreamErrCh := make(chan error, 1)
 	var channelSvc *service.ChannelService
+	var upstreamHeadersMu sync.Mutex
+	var upstreamHeaders []http.Header
+	var httpUpstream atomic.Bool
 	upstreamServer := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if tc.accountPlatform == service.PlatformGrok {
+		upstreamHeadersMu.Lock()
+		upstreamHeaders = append(upstreamHeaders, r.Header.Clone())
+		upstreamHeadersMu.Unlock()
+		// Grok 和转 HTTP 模式的上游是普通 HTTP 请求。
+		if tc.accountPlatform == service.PlatformGrok || !strings.EqualFold(r.Header.Get("Upgrade"), "websocket") {
+			httpUpstream.Store(true)
 			payload, err := io.ReadAll(r.Body)
 			if err != nil {
 				upstreamErrCh <- err
@@ -3215,6 +3227,9 @@ func runOpenAIResponsesWebSocketUsageLogCase(t *testing.T, tc openAIResponsesWSU
 	if tc.userAgent != nil {
 		headers.Set("User-Agent", *tc.userAgent)
 	}
+	for name, value := range tc.clientHeaders {
+		headers.Set(name, value)
+	}
 	dialCtx, cancelDial := context.WithTimeout(context.Background(), 3*time.Second)
 	clientConn, _, err := coderws.Dial(
 		dialCtx,
@@ -3341,8 +3356,11 @@ func runOpenAIResponsesWebSocketUsageLogCase(t *testing.T, tc openAIResponsesWSU
 		}
 	}
 
-	if tc.accountPlatform == service.PlatformGrok {
-		upstreamErrCh <- nil
+	if httpUpstream.Load() {
+		select {
+		case upstreamErrCh <- nil:
+		default: // HTTP 上游已经报过错，下面读到的就是它
+		}
 	}
 	select {
 	case upstreamErr := <-upstreamErrCh:
@@ -3357,6 +3375,7 @@ func runOpenAIResponsesWebSocketUsageLogCase(t *testing.T, tc openAIResponsesWSU
 		upstreamFirstPayload: upstreamPayloads[0],
 		upstreamPayloads:     upstreamPayloads,
 		clientEvents:         clientEvents,
+		upstreamHeaders:      upstreamHeaders,
 	}
 }
 
@@ -3461,4 +3480,27 @@ func TestOpenAIResponsesWebSocketSimpleModeRechecksKeyWindows(t *testing.T) {
 			})
 		})
 	}
+}
+
+// codexTestSession / codexTestTurn 是测试用 Codex 回合信息里的会话编号和回合编号（合成值）。
+const codexTestSession, codexTestTurn = "019b2000-0000-7000-8000-0000000000c1", "019b2000-0000-7000-8000-0000000000c2"
+
+// codexTestTurnMetadata 返回 Codex 0.179 写法的回合信息（字段与顺序取自 0.179 实抓），以及它作为字符串值写进正文时的样子。
+// 放在不带 build tag 的文件里：带 unit tag 和不带 tag 的测试都要用。
+func codexTestTurnMetadata(t *testing.T, model, selected string) (string, string) {
+	t.Helper()
+	const session, turn = codexTestSession, codexTestTurn
+	turnMetadata := `{"installation_id":"8c8c6a96-1111-4111-8111-111111111111","session_id":"` + session + `","thread_id":"` + session +
+		`","agent_name":"/root","turn_id":"` + turn + `","window_id":"` + session + `:0","window_number":0,` +
+		`"context_window_id":"019b2000-0000-7000-8000-0000000000c3","request_kind":"turn","history_initialization":"new",` +
+		`"root_turn_id":"` + turn + `","thread_source":"user","turn_trigger":"user","sandbox":"seatbelt","sandbox_mode":"workspace-write",` +
+		`"auto_review_enabled":false,"node_repl_auto_review_required":true,"node_repl_disabled":false,` +
+		`"workspaces":{"/Users/demo/R&D/\u9879\u76ee":{"latest_git_commit_hash":"abc","has_changes":false}},` +
+		`"turn_started_at_unix_ms":1797700000000,"analytics_enabled":true,"model":"` + model + `","reasoning_effort":"` + selected +
+		`","workspace_kind":"projectless"}`
+	var encoded strings.Builder
+	encoder := json.NewEncoder(&encoded)
+	encoder.SetEscapeHTML(false) // 与客户端（Rust serde_json）一样不转义 & < >
+	require.NoError(t, encoder.Encode(turnMetadata))
+	return turnMetadata, strings.TrimSpace(encoded.String())
 }

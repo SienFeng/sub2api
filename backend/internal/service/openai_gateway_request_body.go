@@ -2406,29 +2406,29 @@ const (
 	codexReasoningEffortPersistent = "persistent"
 )
 
-var (
-	codexUltraEffortProbe      = []byte(codexReasoningEffortUltra)
-	codexPersistentEffortProbe = []byte(codexReasoningEffortPersistent)
-)
+var codexTurnMetadataProbe = []byte(codexTurnMetadataHeader)
 
-// codexSelectedUIReasoningEffort 返回用户在 Codex 里选的 Ultra / Persistent，只用于使用记录里的「用户所选」；
-// 选的是其它档位或读不到时返回 ""，仍以请求体里的 effort 为准。先按字节查关键字，大请求不必解析。
+// codexSelectedUIReasoningEffort 返回 Codex 回合信息里用户这一轮在界面上选的档位，只用于使用记录里的「用户所选」：
+// Ultra / Persistent 原样返回；普通档位按映射来源的写法规范化（用换档记录的模型中途换档后，WebSocket 增量帧的顶层
+// 停在会话开始那一档，回合信息才是现在选的）。读不到或不是可识别的档位时返回 ""，仍以请求体里的 effort 为准。
+// 先按字节查关键字，不是 Codex 的请求不必解析。
 func codexSelectedUIReasoningEffort(body []byte) string {
 	if len(body) == 0 {
 		return ""
 	}
-	if !bytes.Contains(body, codexUltraEffortProbe) && !bytes.Contains(body, codexPersistentEffortProbe) && !JSONMayEscapePlainASCII(body) {
+	if !bytes.Contains(body, codexTurnMetadataProbe) && !JSONMayEscapePlainASCII(body) {
 		return ""
 	}
-	turnMetadata := gjson.GetBytes(body, "client_metadata.x-codex-turn-metadata")
+	turnMetadata := gjson.GetBytes(body, "client_metadata."+codexTurnMetadataHeader)
 	if turnMetadata.Type != gjson.String {
 		return ""
 	}
 	switch effort := strings.ToLower(strings.TrimSpace(gjson.Get(turnMetadata.Str, "reasoning_effort").String())); effort {
 	case codexReasoningEffortUltra, codexReasoningEffortPersistent:
 		return effort
+	default:
+		return normalizeReasoningEffortMappingSource(effort)
 	}
-	return ""
 }
 
 // CanonicalRequestedReasoningEffortWithFields 与 CanonicalRequestedReasoningEffort 语义一致，

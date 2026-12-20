@@ -157,12 +157,26 @@ func TestApplyCompositePoolReasoningEffortPolicyForSelectedAccount(t *testing.T)
 	require.True(t, changed)
 	require.Equal(t, "high", gjson.GetBytes(clamped, "reasoning.effort").String())
 
-	// 池 + grok 账号：维持 grok 独立分组不套用语义。
+	// 池 + openai 账号：Codex 回合信息的档位跟着压到上限，请求头里那份一起改。
+	codexTurn := []byte(`{"model":"gpt-5.6","reasoning":{"effort":"max"},"client_metadata":{"x-codex-turn-metadata":"{\"turn_id\":\"t1\",\"reasoning_effort\":\"max\"}"}}`)
 	c, apiKey = newCompositePoolTestContext(t, "/v1/responses", service.PlatformOpenAI, service.PlatformDeepseek)
+	apiKey.Group.MaxReasoningEffort = "medium"
+	c.Request.Header.Set("X-Codex-Turn-Metadata", `{"turn_id":"t1","reasoning_effort":"max"}`)
+	synced, changed, err := applyCompositePoolReasoningEffortPolicyForSelectedAccount(
+		c, apiKey, &service.Account{Platform: service.PlatformOpenAI}, codexTurn)
+	require.NoError(t, err)
+	require.True(t, changed)
+	require.Equal(t, `{"turn_id":"t1","reasoning_effort":"medium"}`, gjson.GetBytes(synced, "client_metadata.x-codex-turn-metadata").String())
+	require.Equal(t, `{"turn_id":"t1","reasoning_effort":"medium"}`, c.Request.Header.Get("X-Codex-Turn-Metadata"))
+
+	// 池 + grok 账号：维持 grok 独立分组不套用语义，请求头也不动。
+	c, apiKey = newCompositePoolTestContext(t, "/v1/responses", service.PlatformOpenAI, service.PlatformDeepseek)
+	c.Request.Header.Set("X-Codex-Turn-Metadata", `{"turn_id":"t1","reasoning_effort":"max"}`)
 	_, changed, err = applyCompositePoolReasoningEffortPolicyForSelectedAccount(
 		c, apiKey, &service.Account{Platform: service.PlatformGrok}, overCeiling)
 	require.NoError(t, err)
 	require.False(t, changed)
+	require.Equal(t, `{"turn_id":"t1","reasoning_effort":"max"}`, c.Request.Header.Get("X-Codex-Turn-Metadata"))
 
 	// 池 + CN 账号：同上。
 	c, apiKey = newCompositePoolTestContext(t, "/v1/responses", service.PlatformDeepseek)
@@ -227,4 +241,21 @@ func TestCompositePoolDetectionDefersToResolvedPin(t *testing.T) {
 
 	// pin 存在时按 pin 作为生效平台（single 语义）。
 	require.Equal(t, service.PlatformGemini, effectiveAPIKeyPlatform(c, apiKey))
+}
+
+// 组合分组的账号池请求没有单一目标平台，搜索请求照样按分组的推理强度策略改回合信息头：搜索只发往 OpenAI 账号。
+func TestAlphaSearchCodexTurnMetadataPolicyAppliesToCompositePool(t *testing.T) {
+	c, apiKey := newCompositePoolTestContext(t, "/alpha/search", service.PlatformOpenAI)
+	apiKey.Group.MaxReasoningEffort = "medium"
+	apiKey.Group.MaxReasoningEffortOverLimit = service.ReasoningEffortOverLimitDowngrade
+	require.True(t, compositeTargetPlatformAllowed(c, apiKey, "gpt-5.4", service.PlatformOpenAI))
+	_, resolved := service.ResolvedTargetPlatformFromContext(c.Request.Context())
+	require.False(t, resolved)
+	turnMetadata, _ := codexTestTurnMetadata(t, "gpt-5.4", "max")
+	c.Request.Header.Set("X-Codex-Turn-Metadata", turnMetadata)
+
+	applyAlphaSearchCodexTurnMetadataPolicy(c, apiKey, "gpt-5.4")
+
+	want, _ := codexTestTurnMetadata(t, "gpt-5.4", "medium")
+	require.Equal(t, want, c.Request.Header.Get("X-Codex-Turn-Metadata"))
 }

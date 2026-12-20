@@ -35,6 +35,7 @@ func (s *OpenAIGatewayService) forwardOpenAIWSV2(
 	attempt int,
 	lastFailureReason string,
 	agentTaskRecoveryTried *bool,
+	ceilingTurnEffort string, // 转发路径按 GPT-6.3 Persistent 上限换成的本轮档位，没换时为空
 ) (*OpenAIForwardResult, error) {
 	if s == nil || account == nil {
 		return nil, wrapOpenAIWSFallback("invalid_state", errors.New("service or account is nil"))
@@ -75,6 +76,10 @@ func (s *OpenAIGatewayService) forwardOpenAIWSV2(
 	if c != nil && c.Request != nil {
 		turnState = strings.TrimSpace(c.GetHeader(openAIWSTurnStateHeader))
 		turnMetadata = strings.TrimSpace(c.GetHeader(openAIWSTurnMetadataHeader))
+	}
+	// 入站请求头里的回合信息会写进握手头（正文没带回合信息时也写进帧），本轮档位被换掉时跟正文一起改。
+	if synced, ok := setCodexTurnMetadataEffort(turnMetadata, ceilingTurnEffort); ok {
+		turnMetadata = synced
 	}
 	setOpenAIWSAccountTurnMetadata(payload, turnMetadata, codexAccountIdentitySource(c, account), getAPIKeyIDFromContext(c))
 	applyStagedCodexFingerprintClientMetadata(c, account, payload)

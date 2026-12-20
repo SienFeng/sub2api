@@ -230,6 +230,22 @@ func TestOpenAIShapedReasoningEffortPolicyForAnthropicGroup(t *testing.T) {
 	require.Equal(t, "xhigh", gjson.GetBytes(got, "reasoning.effort").String())
 }
 
+// 推理强度策略改了 Codex 回合信息的档位时，入站请求头里那份一起改：转发白名单原样带出它。
+func TestOpenAIReasoningEffortPolicyForRequestSyncsCodexTurnMetadataHeader(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	c, _ := gin.CreateTestContext(httptest.NewRecorder())
+	c.Request = httptest.NewRequest("POST", "/v1/responses", nil)
+	c.Request.Header.Set("X-Codex-Turn-Metadata", `{"turn_id":"t1","reasoning_effort":"max"}`)
+	apiKey := &service.APIKey{Group: &service.Group{Platform: service.PlatformOpenAI, MaxReasoningEffort: "medium"}}
+
+	got, changed, err := applyOpenAIReasoningEffortPolicyForRequest(c, apiKey,
+		[]byte(`{"reasoning":{"effort":"max"},"client_metadata":{"x-codex-turn-metadata":"{\"turn_id\":\"t1\",\"reasoning_effort\":\"max\"}"}}`))
+	require.NoError(t, err)
+	require.True(t, changed)
+	require.Equal(t, `{"turn_id":"t1","reasoning_effort":"medium"}`, gjson.GetBytes(got, "client_metadata.x-codex-turn-metadata").String())
+	require.Equal(t, `{"turn_id":"t1","reasoning_effort":"medium"}`, c.Request.Header.Get("X-Codex-Turn-Metadata"))
+}
+
 func TestAnthropicReasoningEffortPolicyForConcreteAndCompositeTargets(t *testing.T) {
 	gin.SetMode(gin.TestMode)
 	body := []byte(`{"model":"claude-fable-5-1","output_config":{"effort":"max"}}`)

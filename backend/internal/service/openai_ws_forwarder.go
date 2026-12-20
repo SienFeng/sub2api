@@ -99,6 +99,8 @@ type openAIWSIngressTurnError struct {
 type openAIWSCurrentTurnFailoverError struct {
 	cause        error
 	retryPayload []byte
+	// requestedReasoningEffort 是这一轮从客户端原始请求读到的「用户所选」：重放载荷已套过推理强度策略，读不出原值。
+	requestedReasoningEffort *string
 }
 
 func (e *openAIWSCurrentTurnFailoverError) Error() string {
@@ -115,11 +117,24 @@ func (e *openAIWSCurrentTurnFailoverError) Unwrap() error {
 	return e.cause
 }
 
-func newOpenAIWSCurrentTurnFailoverError(cause error, retryPayload []byte) error {
+func newOpenAIWSCurrentTurnFailoverError(cause error, retryPayload []byte, requestedReasoningEffort *string) error {
 	return &openAIWSCurrentTurnFailoverError{
-		cause:        cause,
-		retryPayload: append([]byte(nil), retryPayload...),
+		cause:                    cause,
+		retryPayload:             append([]byte(nil), retryPayload...),
+		requestedReasoningEffort: requestedReasoningEffort,
 	}
+}
+
+// OpenAIWSCurrentTurnRetryRequestedReasoningEffort 返回要重放的当前回合原来的「用户所选」推理档位（使用记录用），
+// 没有时为 nil。调用方在下一次调用 ProxyResponsesWebSocketFromClient（换号或同号重试）前把它放进
+// OpenAIWSIngressHooks.ReplayedTurnRequestedReasoningEffort。
+func OpenAIWSCurrentTurnRetryRequestedReasoningEffort(err error) *string {
+	var retryErr *openAIWSCurrentTurnFailoverError
+	if !errors.As(err, &retryErr) || retryErr == nil || retryErr.requestedReasoningEffort == nil {
+		return nil
+	}
+	effort := *retryErr.requestedReasoningEffort
+	return &effort
 }
 
 // OpenAIWSCurrentTurnRetryPayload returns an isolated copy of the payload that
@@ -244,6 +259,10 @@ func (e *OpenAIWSClientCloseError) Reason() string {
 // OpenAIWSIngressHooks 定义入站 WS 每个 turn 的生命周期回调。
 type OpenAIWSIngressHooks struct {
 	BridgeHistory *ResponsesWSBridgeHistory
+	// ReplayedTurnRequestedReasoningEffort 不为 nil 时，这次调用的第一帧是网关按上游失败重放的当前回合（由
+	// OpenAIWSCurrentTurnRetryRequestedReasoningEffort 取得，换号和同号重试都会用到）：重放载荷已套过推理强度策略，
+	// 使用记录的「用户所选」用这个值，不从载荷重新读。同号重试复用同一个钩子，调用方须在每次调用前设置。
+	ReplayedTurnRequestedReasoningEffort *string
 	// ClientLifecycleContext is the request context before an ingress lease
 	// adds its independent cancellation signal. Downstream writes bind to it
 	// so shutdown and disconnect cancellation remain direct during lease loss.
@@ -263,6 +282,9 @@ type OpenAIWSIngressHooks struct {
 	CodexModeFilter CodexModeFilter
 	// codexModeFilterChain 记住这条连接上前一帧过滤完的档位状态，增量帧从这里接着算。
 	codexModeFilterChain *codexModeFilterChain
+	// codexEffortChain 记住这条连接上当前这条响应链里客户端发过的换档记录（见 codexEffortChain）。帧按顺序处理（透传
+	// 模式的第一帧由调用方处理完，之后才启动转发 goroutine），不需要加锁。
+	codexEffortChain codexEffortChain
 	// ReasoningEffortMappings rewrites explicit effort values for this WS session.
 	ReasoningEffortMappings []ReasoningEffortMapping
 	TurnStarted             func(turn int, startedAt time.Time)
@@ -443,4 +465,13 @@ func (s *OpenAIGatewayService) openAIWSAcquireTimeout() time.Duration {
 		dial = 10 * time.Second
 	}
 	return dial + 2*time.Second
+}
+
+// replayedTurnRequestedReasoningEffort 返回第一帧（网关重放的当前回合）应记的「用户所选」副本，不是重放时为 nil。
+func (h *OpenAIWSIngressHooks) replayedTurnRequestedReasoningEffort() *string {
+	if h == nil || h.ReplayedTurnRequestedReasoningEffort == nil {
+		return nil
+	}
+	effort := *h.ReplayedTurnRequestedReasoningEffort
+	return &effort
 }

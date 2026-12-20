@@ -934,3 +934,82 @@ func TestPassthroughLifecycle_CapacityShedSanitizesErrorCodeAndStripsRetryAfter(
 	require.False(t, gjson.GetBytes(failedFrame, "response.error.headers").Exists())
 	require.NotContains(t, string(failedFrame), "retry-after")
 }
+
+// 透传入口的第一帧是网关换号重放的当前回合（载荷里的回合信息已按上限从 ultra 改成 xhigh）：使用记录的「用户所选」
+// 沿用钩子带来的 ultra，不从载荷重新读。
+func TestOpenAIWSPassthroughReplayedTurnKeepsRequestedReasoningEffort(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	upstreamConn := &openAIWSCaptureConn{events: [][]byte{
+		[]byte(`{"type":"response.completed","response":{"id":"resp_replayed","model":"gpt-5.4","usage":{"input_tokens":1,"output_tokens":1}}}`),
+	}}
+	cfg := &config.Config{}
+	cfg.Security.URLAllowlist.Enabled = false
+	cfg.Security.URLAllowlist.AllowInsecureHTTP = true
+	cfg.Gateway.OpenAIWS.Enabled = true
+	cfg.Gateway.OpenAIWS.APIKeyEnabled = true
+	cfg.Gateway.OpenAIWS.ResponsesWebsocketsV2 = true
+	cfg.Gateway.OpenAIWS.ModeRouterV2Enabled = true
+	cfg.Gateway.OpenAIWS.DialTimeoutSeconds = 3
+	cfg.Gateway.OpenAIWS.ReadTimeoutSeconds = 3
+	cfg.Gateway.OpenAIWS.WriteTimeoutSeconds = 3
+	svc := &OpenAIGatewayService{
+		cfg:                       cfg,
+		httpUpstream:              &httpUpstreamRecorder{},
+		cache:                     &stubGatewayCache{},
+		openaiWSResolver:          NewOpenAIWSProtocolResolver(cfg),
+		toolCorrector:             NewCodexToolCorrector(),
+		openaiWSPassthroughDialer: &openAIWSSingleConnDialer{conn: upstreamConn},
+	}
+	account := &Account{
+		ID: 455, Name: "openai-ws-replayed-effort", Platform: PlatformOpenAI, Type: AccountTypeAPIKey,
+		Status: StatusActive, Schedulable: true, Concurrency: 1,
+		Credentials: map[string]any{"api_key": "sk-test"},
+		Extra:       map[string]any{"openai_apikey_responses_websockets_v2_mode": OpenAIWSIngressModePassthrough},
+	}
+	original := "ultra"
+	resultCh := make(chan *OpenAIForwardResult, 1)
+	hooks := &OpenAIWSIngressHooks{
+		MaxReasoningEffort: "xhigh", MaxReasoningEffortOverLimit: ReasoningEffortOverLimitDowngrade,
+		ReplayedTurnRequestedReasoningEffort: &original,
+		AfterTurn: func(_ int, result *OpenAIForwardResult, turnErr error) {
+			if turnErr == nil && result != nil {
+				resultCh <- result
+			}
+		},
+	}
+	wsServer := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		conn, err := coderws.Accept(w, r, nil)
+		if err != nil {
+			return
+		}
+		defer func() { _ = conn.CloseNow() }()
+		ginCtx, _ := gin.CreateTestContext(httptest.NewRecorder())
+		ginCtx.Request = r.Clone(r.Context())
+		readCtx, cancel := context.WithTimeout(r.Context(), 3*time.Second)
+		_, firstMessage, readErr := conn.Read(readCtx)
+		cancel()
+		if readErr != nil {
+			return
+		}
+		_ = svc.ProxyResponsesWebSocketFromClient(r.Context(), ginCtx, conn, account, "sk-test", firstMessage, hooks)
+	}))
+	defer wsServer.Close()
+
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	clientConn, _, err := coderws.Dial(ctx, "ws"+strings.TrimPrefix(wsServer.URL, "http"), nil)
+	require.NoError(t, err)
+	defer func() { _ = clientConn.CloseNow() }()
+	require.NoError(t, clientConn.Write(ctx, coderws.MessageText, []byte(
+		`{"type":"response.create","model":"gpt-5.4","reasoning":{"effort":"xhigh"},"input":"hi",`+
+			`"client_metadata":{"x-codex-turn-metadata":"{\"model\":\"gpt-5.4\",\"reasoning_effort\":\"xhigh\"}"}}`)))
+	select {
+	case result := <-resultCh:
+		require.NotNil(t, result.RequestedReasoningEffort)
+		require.Equal(t, "ultra", *result.RequestedReasoningEffort)
+	case <-ctx.Done():
+		t.Fatal("replayed turn result was not reported")
+	}
+	// 钩子上的值是调用方的，入口只读副本。
+	require.Equal(t, "ultra", original)
+}

@@ -832,7 +832,10 @@ func (s *OpenAIGatewayService) Forward(ctx context.Context, c *gin.Context, acco
 			requestView = newOpenAIRequestView(body)
 		}
 	}
-	if cappedBody, changed, policyErr := enforceOpenAIGPT63PersistentCeilingFromContext(ctx, account, upstreamModel, body); policyErr != nil {
+	// 映射成 GPT-6.3 后按上限换掉 Persistent 时，出站请求头和 WebSocket 握手里的回合信息要跟正文一起改。这一步取决于
+	// 本次选中的账号，所以只改出站副本，入站请求头留给换号后的下一次尝试。
+	ceilingTurnEffort := ""
+	if cappedBody, changed, turnEffort, policyErr := enforceOpenAIGPT63PersistentCeilingForTurn(ctx, account, upstreamModel, body); policyErr != nil {
 		if IsReasoningEffortPolicyDenied(policyErr) {
 			writeOpenAIReasoningEffortPolicyDeniedResponse(c, policyErr)
 		}
@@ -841,6 +844,7 @@ func (s *OpenAIGatewayService) Forward(ctx context.Context, c *gin.Context, acco
 		body = cappedBody
 		requestView = newOpenAIRequestView(body)
 		reqBody = nil
+		ceilingTurnEffort = turnEffort
 	}
 	// Run after orphan-output filtering and all request-map rebuilds so a
 	// compaction trigger cannot remain ahead of surviving history items.
@@ -1034,6 +1038,7 @@ func (s *OpenAIGatewayService) Forward(ctx context.Context, c *gin.Context, acco
 				attempt,
 				wsLastFailureReason,
 				&agentTaskRecoveryTried,
+				ceilingTurnEffort,
 			)
 			if wsErr == nil {
 				break
@@ -1194,6 +1199,7 @@ func (s *OpenAIGatewayService) Forward(ctx context.Context, c *gin.Context, acco
 			}
 			return nil, err
 		}
+		syncCodexTurnMetadataHeaderEffort(upstreamReq.Header, ceilingTurnEffort)
 
 		// Get proxy URL
 		proxyURL := ""

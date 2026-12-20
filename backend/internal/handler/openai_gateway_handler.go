@@ -3290,6 +3290,9 @@ func (h *OpenAIGatewayHandler) ResponsesWebSocket(c *gin.Context) {
 	var lastFailoverErr *service.UpstreamFailoverError
 	var oauth429FailoverState service.OpenAIOAuth429FailoverState
 	wsAttemptMessage := append([]byte(nil), firstMessage...)
+	// replayedTurnRequestedEffort：wsAttemptMessage 是网关重放的当前回合（换号或同号重试）时，这一轮原来的「用户所选」
+	// 推理档位；和 wsAttemptMessage 一起更新。
+	var replayedTurnRequestedEffort *string
 	waitForWSSameAccountRetry := func(account *service.Account, failoverErr *service.UpstreamFailoverError) bool {
 		if account == nil || !wsSameAccountRetryAllowed(account, failoverErr, sameAccountRetryCount[account.ID]) {
 			return false
@@ -3366,6 +3369,8 @@ func (h *OpenAIGatewayHandler) ResponsesWebSocket(c *gin.Context) {
 	ctx = wsPricingCtx
 	wsPoolDenials := newCompositePoolPlatformDenials()
 	wsSelectionCtx := ctx
+	// 客户端握手头里回合信息的原值，每次选号都从它改起（见 ApplyCodexWebSocketHandshakeTurnMetadataPolicy）。
+	inboundTurnMetadata := c.GetHeader("x-codex-turn-metadata")
 
 	for {
 		if ctx.Err() != nil {
@@ -3553,9 +3558,10 @@ func (h *OpenAIGatewayHandler) ResponsesWebSocket(c *gin.Context) {
 		)
 
 		maxReasoningEffort, reasoningEffortMappings, maxReasoningEffortOverLimit, _ := openAIWSReasoningEffortPolicyForAccount(c, apiKey, account)
-		// 每帧的过滤在钩子里做；握手请求头里的回合信息在连上游之前改。
+		// 每帧的过滤和推理强度策略在钩子里做；握手请求头里的回合信息在连上游之前按同样的顺序改。
 		codexModeFilter := openAIWSCodexModeFilterForAccount(c, apiKey, account)
-		service.ApplyCodexModeFilterToHeader(c.Request.Header, codexModeFilter)
+		service.ApplyCodexWebSocketHandshakeTurnMetadataPolicy(c.Request.Header, inboundTurnMetadata, firstMessage, codexModeFilter,
+			reqModel, maxReasoningEffort, reasoningEffortMappings, maxReasoningEffortOverLimit)
 		var requestPayloadHash string
 		var turnStartsMu sync.Mutex
 		turnStarts := make(map[int]time.Time, 4)
@@ -3845,6 +3851,8 @@ func (h *OpenAIGatewayHandler) ResponsesWebSocket(c *gin.Context) {
 		}
 
 		for {
+			// 必须在每次调用前设置、不能放在新建钩子处：同号重试会复用这个钩子，wsFirstMessage 可能已换成重放的回合。
+			hooks.ReplayedTurnRequestedReasoningEffort = replayedTurnRequestedEffort
 			err := h.gatewayService.ProxyResponsesWebSocketFromClient(wsAttemptCtx, c, wsConn, account, token, wsFirstMessage, hooks)
 			if err == nil {
 				reqLog.Info("openai.websocket_ingress_closed", zap.Int64("account_id", account.ID))
@@ -3865,6 +3873,7 @@ func (h *OpenAIGatewayHandler) ResponsesWebSocket(c *gin.Context) {
 				}
 				wsAttemptMessage = nextAttemptMessage
 				if retryCurrentTurn {
+					replayedTurnRequestedEffort = service.OpenAIWSCurrentTurnRetryRequestedReasoningEffort(err)
 					previousResponseID = ""
 					retryModPayload := retryPayload
 					if len(retryModPayload) == 0 {

@@ -449,6 +449,10 @@ func (s *OpenAIGatewayService) ProxyResponsesWebSocketFromClient(
 		} else {
 			normalized = next
 		}
+		if turn == 1 && c != nil && c.Request != nil {
+			// 上游握手在第一帧之后才建：握手请求头按第一帧的上游模型套同样的 GPT-6.3 Persistent 上限。
+			syncCodexWebSocketHandshakeGPT63PersistentCeiling(c.Request.Header, upstreamModel, hooks)
+		}
 		SetOpsUpstreamModel(c, upstreamModel)
 		if isCodexCLI && codexImageGenerationExplicitToolPolicy == codexImageGenerationExplicitToolPolicyStrip {
 			if stripped, changed, stripErr := stripOpenAIImageGenerationToolsFromRawPayload(normalized); stripErr != nil {
@@ -575,6 +579,9 @@ func (s *OpenAIGatewayService) ProxyResponsesWebSocketFromClient(
 	firstPayload, err := parseClientPayload(1, firstClientMessage)
 	if err != nil {
 		return err
+	}
+	if replayed := hooks.replayedTurnRequestedReasoningEffort(); replayed != nil {
+		firstPayload.requestedReasoningEffort = replayed
 	}
 
 	sizeBridge := !forceHTTPBridge && s.shouldBridgeOpenAIWSHTTP(account, firstPayload.payloadBytes, firstPayload.previousResponseID)
@@ -899,7 +906,7 @@ func (s *OpenAIGatewayService) ProxyResponsesWebSocketFromClient(
 					if retryPayload != nil {
 						hooks.holdCodexModeFilterChainForRetry()
 					}
-					return newOpenAIWSCurrentTurnFailoverError(bridgeErr, retryPayload)
+					return newOpenAIWSCurrentTurnFailoverError(bridgeErr, retryPayload, currentBridgePayload.requestedReasoningEffort)
 				}
 				return bridgeErr
 			}
@@ -1606,7 +1613,7 @@ func (s *OpenAIGatewayService) ProxyResponsesWebSocketFromClient(
 			// Native ingress does not retain a complete conversation for account
 			// migration. A nil current-turn payload makes the handler close the
 			// client connection instead of replaying its original first message.
-			returnErr = newOpenAIWSCurrentTurnFailoverError(returnErr, nil)
+			returnErr = newOpenAIWSCurrentTurnFailoverError(returnErr, nil, nil)
 		}
 	}()
 	rejectedFieldRetryState = newOpenAIResponsesRejectedFieldRetryState(currentPayload)

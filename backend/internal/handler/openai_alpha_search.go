@@ -81,6 +81,7 @@ func (h *OpenAIGatewayHandler) AlphaSearch(c *gin.Context) {
 		h.errorResponse(c, http.StatusNotFound, "not_found_error", "Codex alpha search only supports OpenAI models for Composite groups")
 		return
 	}
+	applyAlphaSearchCodexTurnMetadataPolicy(c, apiKey, requestedModel)
 	reqLog = reqLog.With(zap.String("model", requestedModel))
 	setOpsRequestContext(c, requestedModel, false)
 	setOpsEndpointContext(c, "", int16(service.RequestTypeSync))
@@ -333,4 +334,17 @@ func (h *OpenAIGatewayHandler) recordAlphaSearchUsage(
 			).Error("openai_alpha_search.record_usage_failed", zap.Error(err))
 		}
 	})
+}
+
+// applyAlphaSearchCodexTurnMetadataPolicy 按分组的推理强度上限和映射改搜索请求带着的回合信息头：对话请求的档位被改了，
+// 同一回合的搜索请求里这份也要一样改。搜索只发往 OpenAI 账号，组合分组（含账号池）也直接用分组的策略，与上面的
+// Ultra / Persistent 过滤一致；分组上已折入用户专属上限。每个请求只调一次。已知没覆盖的情况：对话模型是经渠道或
+// 账号映射才成为 GPT-6.3 的别名时，对话里 Persistent 被换成上限档，这里只看得到回合信息里记的别名，不会跟着换；
+// 选了 Ultra 时也看不到对话里的实发档位（见 codexTurnMetadataEffort）。
+func applyAlphaSearchCodexTurnMetadataPolicy(c *gin.Context, apiKey *service.APIKey, model string) {
+	if c == nil || c.Request == nil || apiKey == nil || apiKey.Group == nil {
+		return
+	}
+	group := apiKey.Group
+	service.ApplyReasoningEffortPolicyToCodexTurnMetadataHeader(c.Request.Header, model, group.MaxReasoningEffort, group.ReasoningEffortMappings, group.MaxReasoningEffortOverLimit)
 }

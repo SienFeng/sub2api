@@ -426,3 +426,97 @@ func TestOpenAIWSHTTPBridgeEndOfTurnResizeFailureDropsHistory(t *testing.T) {
 	require.Len(t, upstream.requests, 1)
 	require.Equal(t, processBytes, sharedResponsesWSBridgeHistory.bytes.Load())
 }
+
+// 转 HTTP 时当前回合换号重放：重放载荷取自已套过推理强度策略的请求（回合信息里的 ultra 已按上限改成 xhigh），新账号
+// 上的第一帧不能从它重新读「用户所选」，要沿用原来那一轮读到的 ultra。
+func TestOpenAIWSHTTPBridgeFailoverReplayKeepsRequestedReasoningEffort(t *testing.T) {
+	const turnMetadata = `"client_metadata":{"x-codex-turn-metadata":"{\"model\":\"grok\",\"reasoning_effort\":\"ultra\"}"}`
+	account := &Account{
+		ID: 74, Platform: PlatformGrok, Type: AccountTypeOAuth,
+		Credentials: map[string]any{"base_url": xai.DefaultCLIBaseURL},
+	}
+	// attempt 跑一次选号：客户端依次发 frames，返回网关的结果和每轮使用记录里的「用户所选」。
+	attempt := func(t *testing.T, upstream *httpUpstreamRecorder, retryRequested *string, frames ...string) (error, []string) {
+		t.Helper()
+		svc := &OpenAIGatewayService{cfg: &config.Config{}, httpUpstream: upstream}
+		var mu sync.Mutex
+		var requested []string
+		done := make(chan error, 1)
+		wsServer := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			conn, err := coderws.Accept(w, r, nil)
+			if err != nil {
+				done <- err
+				return
+			}
+			defer func() { _ = conn.CloseNow() }()
+			_, firstMessage, err := conn.Read(r.Context())
+			if err != nil {
+				done <- err
+				return
+			}
+			ginCtx, _ := gin.CreateTestContext(httptest.NewRecorder())
+			ginCtx.Request = r
+			hooks := &OpenAIWSIngressHooks{
+				BridgeHistory:      &ResponsesWSBridgeHistory{},
+				MaxReasoningEffort: "xhigh", MaxReasoningEffortOverLimit: ReasoningEffortOverLimitDowngrade,
+				ReplayedTurnRequestedReasoningEffort: retryRequested,
+				AfterTurn: func(_ int, result *OpenAIForwardResult, _ error) {
+					if result != nil && result.RequestedReasoningEffort != nil {
+						mu.Lock()
+						requested = append(requested, *result.RequestedReasoningEffort)
+						mu.Unlock()
+					}
+				},
+			}
+			done <- svc.ProxyResponsesWebSocketFromClient(r.Context(), ginCtx, conn, account, "access-token", firstMessage, hooks)
+		}))
+		defer wsServer.Close()
+		ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+		defer cancel()
+		client, _, err := coderws.Dial(ctx, "ws"+strings.TrimPrefix(wsServer.URL, "http"), nil)
+		require.NoError(t, err)
+		defer func() { _ = client.CloseNow() }()
+		for i, frame := range frames {
+			require.NoError(t, client.Write(ctx, coderws.MessageText, []byte(frame)))
+			if i < len(frames)-1 {
+				_, _, err := client.Read(ctx)
+				require.NoError(t, err)
+			}
+		}
+		if len(frames) == 1 {
+			_, _, _ = client.Read(ctx)
+			_ = client.Close(coderws.StatusNormalClosure, "")
+		}
+		select {
+		case runErr := <-done:
+			mu.Lock()
+			defer mu.Unlock()
+			return runErr, append([]string(nil), requested...)
+		case <-ctx.Done():
+			t.Fatal("timed out waiting for bridge to return")
+			return nil, nil
+		}
+	}
+
+	first, failed := attempt(t, &httpUpstreamRecorder{responses: []*http.Response{
+		bridgeHistoryTestResponse(http.StatusOK, bridgeHistoryTestCompleted("resp_first")),
+		bridgeHistoryTestResponse(http.StatusTooManyRequests, `{"error":{"message":"rate limited"}}`),
+	}}, nil,
+		`{"type":"response.create","model":"grok","reasoning":{"effort":"max"},"input":[{"type":"message","role":"user","content":"first"}],`+turnMetadata+`}`,
+		`{"type":"response.create","model":"grok","previous_response_id":"resp_first","reasoning":{"effort":"max"},"input":[{"type":"message","role":"user","content":"second"}],`+turnMetadata+`}`,
+	)
+	require.Equal(t, []string{"ultra"}, failed)
+	retryPayload, ok := OpenAIWSCurrentTurnRetryPayload(first)
+	require.True(t, ok)
+	require.NotEmpty(t, retryPayload)
+	require.Equal(t, "xhigh", gjson.Get(gjson.GetBytes(retryPayload, "client_metadata.x-codex-turn-metadata").String(), "reasoning_effort").String(),
+		"重放载荷取自已套过策略的请求")
+	retryRequested := OpenAIWSCurrentTurnRetryRequestedReasoningEffort(first)
+	require.NotNil(t, retryRequested)
+	require.Equal(t, "ultra", *retryRequested)
+
+	_, replayed := attempt(t, &httpUpstreamRecorder{responses: []*http.Response{
+		bridgeHistoryTestResponse(http.StatusOK, bridgeHistoryTestCompleted("resp_replayed")),
+	}}, retryRequested, string(retryPayload))
+	require.Equal(t, []string{"ultra"}, replayed, "重放那一轮的「用户所选」沿用原来读到的档位")
+}
