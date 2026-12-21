@@ -3,6 +3,8 @@ package service
 import (
 	"context"
 	"errors"
+	"net/http"
+	"net/http/httptest"
 	"strings"
 	"sync"
 	"testing"
@@ -11,15 +13,16 @@ import (
 
 	infraerrors "github.com/Wei-Shaw/sub2api/internal/pkg/errors"
 	"github.com/Wei-Shaw/sub2api/internal/pkg/pagination"
+	"github.com/gin-gonic/gin"
 	"github.com/stretchr/testify/require"
 )
 
-func TestExtractLatestUserPromptText(t *testing.T) {
+func TestExtractLatestUserPrompt(t *testing.T) {
 	tests := []struct{ name, body, want string }{
 		{"chat keeps formatting", `{"messages":[{"role":"user","content":"old"},{"role":"assistant","content":"ok"},{"role":"user","content":"line1\n  line2"}]}`, "line1\n  line2"},
 		{"adjacent user messages are merged", `{"messages":[{"role":"assistant","content":"ok"},{"role":"user","content":"part1"},{"role":"user","content":"part2"}]}`, "part1\n\npart2"},
 		{"anthropic tool loop walks back to the prompt", `{"messages":[{"role":"user","content":[{"type":"text","text":"do it"}]},{"role":"assistant","content":[{"type":"tool_use","name":"ls","input":{}}]},{"role":"user","content":[{"type":"tool_result","content":"file list"}]}]}`, "do it"},
-		{"reminder blocks are kept", `{"messages":[{"role":"user","content":[{"type":"text","text":"<system-reminder>hidden</system-reminder>"},{"type":"text","text":"hi"}]}]}`, "<system-reminder>hidden</system-reminder>\nhi"},
+		{"reminder blocks are split out", `{"messages":[{"role":"user","content":[{"type":"text","text":"<system-reminder>hidden</system-reminder>"},{"type":"text","text":"hi"}]}]}`, "hi"},
 		{"trailing assistant prefill does not hide the prompt", `{"messages":[{"role":"user","content":"bad"},{"role":"assistant","content":"{"}]}`, "bad"},
 		{"responses string", `{"input":"hello"}`, "hello"},
 		{"responses tool loop", `{"input":[{"type":"message","role":"user","content":[{"type":"input_text","text":"fix"},{"type":"input_image","image_url":"data:image/png;base64,AAAA"}]},{"type":"function_call","name":"sh","arguments":"{}"},{"type":"function_call_output","output":"done"}]}`, "fix\n[image]"},
@@ -29,13 +32,16 @@ func TestExtractLatestUserPromptText(t *testing.T) {
 		{"gemini", `{"contents":[{"role":"model","parts":[{"text":"x"}]},{"role":"user","parts":[{"text":"g1"},{"inlineData":{"data":"AAAA"}}]}]}`, "g1\n[file]"},
 		{"decoy field cannot hide the real one", `{"messages":[{"role":"user","content":"decoy"}],"input":"real"}`, "decoy\n\nreal"},
 		{"image prompt", `{"model":"gpt-image","prompt":"a cat"}`, "a cat"},
+		{"codex websocket prewarm has no user text", `{"type":"response.create","model":"gpt","instructions":"You are Codex","input":[],"generate":false,"tools":[{"name":"sh","description":"run"}],"client_metadata":{"a":"b"}}`, ""},
+		{"empty conversation cannot hide the prompt field", `{"messages":[],"prompt":"a cat"}`, "a cat"},
+		{"empty conversation next to a real one", `{"messages":[],"input":"real"}`, "real"},
 		{"unknown protocol keeps client text", `{"model":"m","questions":{"q":{"type":"text","text":"why"}},"data":"AAAA"}`, "why"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			got := ExtractLatestUserPromptText([]byte(tt.body))
-			require.Equal(t, tt.want, got.Text)
-			require.False(t, got.Truncated)
+			got := ExtractLatestUserPrompt([]byte(tt.body))
+			require.Equal(t, tt.want, got.Text.Text)
+			require.False(t, got.Text.Truncated)
 		})
 	}
 }
@@ -54,7 +60,7 @@ func TestExtractFullPromptTextKeepsWholeConversation(t *testing.T) {
 
 func TestPromptTextTruncationIsMarkedAndValidUTF8(t *testing.T) {
 	long := strings.Repeat("中", maxPromptTextBytes/3+100)
-	latest := ExtractLatestUserPromptText([]byte(`{"input":"` + long + `"}`))
+	latest := ExtractLatestUserPrompt([]byte(`{"input":"` + long + `"}`)).Text
 	require.True(t, latest.Truncated)
 	require.LessOrEqual(t, len(latest.Text), maxPromptTextBytes)
 	require.True(t, utf8.ValidString(latest.Text))
@@ -82,8 +88,16 @@ func (r *promptRecordTestRepo) UpsertPromptRecord(_ context.Context, record *Use
 	return r.upsertErr
 }
 
-func (r *promptRecordTestRepo) ListPromptRecords(context.Context, UserPromptRecordFilter) ([]UserPromptRecord, *pagination.PaginationResult, error) {
+func (r *promptRecordTestRepo) ListPromptUsers(context.Context, UserPromptUserFilter) ([]UserPromptUser, *pagination.PaginationResult, error) {
 	return nil, nil, nil
+}
+
+func (r *promptRecordTestRepo) ListPromptConversations(context.Context, UserPromptConversationFilter) ([]UserPromptConversation, *pagination.PaginationResult, error) {
+	return nil, nil, nil
+}
+
+func (r *promptRecordTestRepo) ListPromptMessages(context.Context, UserPromptMessageFilter) (*UserPromptMessagePage, error) {
+	return &UserPromptMessagePage{Items: append([]UserPromptRecord(nil), r.records...)}, nil
 }
 
 func (r *promptRecordTestRepo) GetPromptRecord(context.Context, int64) (*UserPromptRecord, error) {
@@ -114,6 +128,15 @@ func promptRecordInput(protocol, body string) ContentModerationCheckInput {
 	return ContentModerationCheckInput{UserID: 7, UserEmail: "u@example.com", Protocol: protocol, Body: []byte(body)}
 }
 
+func promptRecordContext(headers map[string]string) *gin.Context {
+	c, _ := gin.CreateTestContext(httptest.NewRecorder())
+	c.Request = httptest.NewRequest(http.MethodPost, "/v1/responses", nil)
+	for name, value := range headers {
+		c.Request.Header.Set(name, value)
+	}
+	return c
+}
+
 func TestRecordUserPromptScope(t *testing.T) {
 	tests := []struct {
 		name, risk, config, protocol string
@@ -131,7 +154,7 @@ func TestRecordUserPromptScope(t *testing.T) {
 			svc := NewContentModerationService(&contentModerationTestSettingRepo{values: map[string]string{
 				SettingKeyRiskControlEnabled: tt.risk, SettingKeyContentModerationConfig: tt.config,
 			}}, repo, nil, nil, nil, nil, nil, nil)
-			svc.RecordUserPrompt(context.Background(), promptRecordInput(tt.protocol, `{"input":"hello\nworld"}`))
+			svc.RecordUserPrompt(promptRecordContext(nil), promptRecordInput(tt.protocol, `{"input":"hello\nworld"}`))
 			svc.Stop() // Stop 必须写完已入队的记录
 			require.Len(t, repo.records, tt.want)
 			if tt.want > 0 {

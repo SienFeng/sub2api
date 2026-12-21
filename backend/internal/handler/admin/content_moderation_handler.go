@@ -236,33 +236,111 @@ func (h *ContentModerationHandler) GetLogPrompt(c *gin.Context) {
 	response.Success(c, result)
 }
 
-// ListPromptRecords 分页查询用户输入记录；日期为服务器时区的 YYYY-MM-DD，含首尾两天。
-func (h *ContentModerationHandler) ListPromptRecords(c *gin.Context) {
-	page, pageSize := response.ParsePagination(c)
-	filter := service.UserPromptRecordFilter{
-		Pagination: pagination.PaginationParams{Page: page, PageSize: pageSize},
-		Search:     strings.TrimSpace(c.Query("search")),
-	}
+// parsePromptDateRange 读取 date_from / date_to；日期为服务器时区的 YYYY-MM-DD，含首尾两天。
+func parsePromptDateRange(c *gin.Context) (service.UserPromptDateRange, bool) {
+	var dates service.UserPromptDateRange
 	for _, item := range []struct {
 		name   string
 		target *string
-	}{{"date_from", &filter.DateFrom}, {"date_to", &filter.DateTo}} {
+	}{{"date_from", &dates.DateFrom}, {"date_to", &dates.DateTo}} {
 		raw := strings.TrimSpace(c.Query(item.name))
 		if raw == "" {
 			continue
 		}
 		if _, err := time.Parse(time.DateOnly, raw); err != nil {
 			response.BadRequest(c, "Invalid "+item.name)
-			return
+			return dates, false
 		}
 		*item.target = raw
 	}
-	items, pageResult, err := h.service.ListPromptRecords(c.Request.Context(), filter)
+	return dates, true
+}
+
+func parsePromptUserID(c *gin.Context) (int64, bool) {
+	userID, err := strconv.ParseInt(strings.TrimSpace(c.Query("user_id")), 10, 64)
+	if err != nil || userID <= 0 {
+		response.BadRequest(c, "Invalid user_id")
+		return 0, false
+	}
+	return userID, true
+}
+
+// ListPromptUsers 分页列出全部用户，有输入记录的按最近时间在前。
+func (h *ContentModerationHandler) ListPromptUsers(c *gin.Context) {
+	dates, ok := parsePromptDateRange(c)
+	if !ok {
+		return
+	}
+	page, pageSize := response.ParsePagination(c)
+	items, result, err := h.service.ListPromptUsers(c.Request.Context(), service.UserPromptUserFilter{
+		UserPromptDateRange: dates,
+		Pagination:          pagination.PaginationParams{Page: page, PageSize: pageSize},
+		Search:              strings.TrimSpace(c.Query("search")),
+	})
 	if err != nil {
 		response.ErrorFrom(c, err)
 		return
 	}
-	response.Paginated(c, items, pageResult.Total, pageResult.Page, pageResult.PageSize)
+	response.Paginated(c, items, result.Total, result.Page, result.PageSize)
+}
+
+// ListPromptConversations 分页列出某个用户的对话。
+func (h *ContentModerationHandler) ListPromptConversations(c *gin.Context) {
+	userID, ok := parsePromptUserID(c)
+	if !ok {
+		return
+	}
+	dates, ok := parsePromptDateRange(c)
+	if !ok {
+		return
+	}
+	page, pageSize := response.ParsePagination(c)
+	items, result, err := h.service.ListPromptConversations(c.Request.Context(), service.UserPromptConversationFilter{
+		UserPromptDateRange: dates,
+		Pagination:          pagination.PaginationParams{Page: page, PageSize: pageSize},
+		UserID:              userID,
+		IncludeAuxiliary:    c.Query("include_auxiliary") == "true",
+	})
+	if err != nil {
+		response.ErrorFrom(c, err)
+		return
+	}
+	response.Paginated(c, items, result.Total, result.Page, result.PageSize)
+}
+
+// ListPromptMessages 返回某个用户某个对话的聊天记录；session_id 为空表示未区分对话。
+// before_at 与 before_id 须同时给出，取自已加载的最早一条。
+func (h *ContentModerationHandler) ListPromptMessages(c *gin.Context) {
+	userID, ok := parsePromptUserID(c)
+	if !ok {
+		return
+	}
+	dates, ok := parsePromptDateRange(c)
+	if !ok {
+		return
+	}
+	filter := service.UserPromptMessageFilter{
+		UserPromptDateRange: dates,
+		UserID:              userID,
+		SessionID:           c.Query("session_id"),
+		IncludeAuxiliary:    c.Query("include_auxiliary") == "true",
+	}
+	beforeAt, beforeID := strings.TrimSpace(c.Query("before_at")), strings.TrimSpace(c.Query("before_id"))
+	if beforeAt != "" || beforeID != "" {
+		at, atErr := time.Parse(time.RFC3339Nano, beforeAt)
+		id, idErr := strconv.ParseInt(beforeID, 10, 64)
+		if atErr != nil || idErr != nil || id <= 0 {
+			response.BadRequest(c, "Invalid before_at or before_id")
+			return
+		}
+		filter.BeforeAt, filter.BeforeID = &at, id
+	}
+	page, err := h.service.ListPromptMessages(c.Request.Context(), filter)
+	if err != nil {
+		response.ErrorFrom(c, err)
+		return
+	}
+	response.Success(c, page)
 }
 
 func (h *ContentModerationHandler) GetPromptRecord(c *gin.Context) {

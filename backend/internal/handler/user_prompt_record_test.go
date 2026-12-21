@@ -28,8 +28,16 @@ func (r *promptRecordHandlerTestRepo) UpsertPromptRecord(_ context.Context, reco
 	return nil
 }
 
-func (r *promptRecordHandlerTestRepo) ListPromptRecords(context.Context, service.UserPromptRecordFilter) ([]service.UserPromptRecord, *pagination.PaginationResult, error) {
+func (r *promptRecordHandlerTestRepo) ListPromptUsers(context.Context, service.UserPromptUserFilter) ([]service.UserPromptUser, *pagination.PaginationResult, error) {
 	return nil, nil, nil
+}
+
+func (r *promptRecordHandlerTestRepo) ListPromptConversations(context.Context, service.UserPromptConversationFilter) ([]service.UserPromptConversation, *pagination.PaginationResult, error) {
+	return nil, nil, nil
+}
+
+func (r *promptRecordHandlerTestRepo) ListPromptMessages(context.Context, service.UserPromptMessageFilter) (*service.UserPromptMessagePage, error) {
+	return nil, nil
 }
 
 func (r *promptRecordHandlerTestRepo) GetPromptRecord(context.Context, int64) (*service.UserPromptRecord, error) {

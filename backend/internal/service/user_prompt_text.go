@@ -1,6 +1,7 @@
 package service
 
 import (
+	"slices"
 	"strings"
 	"unicode/utf8"
 
@@ -20,39 +21,181 @@ type PromptText struct {
 	Truncated bool
 }
 
-// ExtractLatestUserPromptText 提取请求中最新一轮的用户输入：从末尾回溯到最近一条带
-// 文本的用户消息，并合并与它相邻的用户消息。工具往返请求会回溯到同一条用户输入，
-// 由存储层按内容去重。
-func ExtractLatestUserPromptText(body []byte) PromptText {
-	conversations := promptConversations(body)
-	if len(conversations) == 0 {
-		return truncatePromptHead(standalonePromptText(body), maxPromptTextBytes)
-	}
-	var texts []string
-	for _, items := range conversations {
-		if text := latestUserText(items); text != "" {
-			texts = append(texts, text)
-		}
-	}
-	return truncatePromptHead(strings.Join(texts, "\n\n"), maxPromptTextBytes)
+// LatestUserPrompt 是请求中最新一轮的用户输入。Text 是用户说的话，Context 是客户端自动附带的内容。
+type LatestUserPrompt struct {
+	Text    PromptText
+	Context PromptText
+	// TurnID 是这条消息自带的回合编号（Codex）；同一条消息被后续请求重放时不变。
+	TurnID string
 }
 
-func latestUserText(items []gjson.Result) string {
-	var blocks []string
+// ExtractLatestUserPrompt 提取请求中最新一轮的用户输入：从末尾回溯到最近一条带文本的用户消息，
+// 并合并与它相邻、属于同一轮的用户消息。工具往返请求会回溯到同一条用户输入，由存储层去重。
+func ExtractLatestUserPrompt(body []byte) LatestUserPrompt {
+	conversations := promptConversations(body)
+	if len(conversations) == 0 {
+		if hasEmptyConversation(body) {
+			// 例如 Codex 预热连接的 input 是空数组：用户没有说话，其余字符串是系统指令和工具说明。
+			return LatestUserPrompt{Text: truncatePromptHead(promptFieldText(body), maxPromptTextBytes)}
+		}
+		return LatestUserPrompt{Text: truncatePromptHead(standalonePromptText(body), maxPromptTextBytes)}
+	}
+	var texts, contexts []string
+	var turnID string
+	for _, items := range conversations {
+		text, context, turn := latestUserPrompt(items)
+		if text != "" {
+			texts = append(texts, text)
+		}
+		if context != "" {
+			contexts = append(contexts, context)
+		}
+		if turnID == "" {
+			turnID = turn
+		}
+	}
+	return LatestUserPrompt{
+		Text:    truncatePromptHead(strings.Join(texts, "\n\n"), maxPromptTextBytes),
+		Context: truncatePromptHead(strings.Join(contexts, "\n\n"), maxPromptTextBytes),
+		TurnID:  turnID,
+	}
+}
+
+func latestUserPrompt(items []gjson.Result) (text, context, turnID string) {
+	var texts, contexts []string
+	found, compacted := false, false
 	for i := len(items) - 1; i >= 0; i-- {
 		role := promptItemRole(items[i])
+		if isCodexCompactionItem(items[i]) || (role == "user" && isPromptCompactionSummary(items[i])) {
+			// 摘要之前是压缩时保留的旧消息，不能和摘要之后的新输入并成一条。
+			if found {
+				break
+			}
+			compacted = true
+			continue
+		}
 		if role == "user" {
-			if text := promptItemText(items[i], false); text != "" {
-				blocks = append(blocks, text)
+			messageText, messageContext := splitUserMessage(items[i])
+			if messageText != "" || messageContext != "" {
+				messageTurn := strings.TrimSpace(items[i].Get(codexMessageMetadataField + ".turn_id").String())
+				if found && turnID != "" && messageTurn != "" && messageTurn != turnID {
+					break
+				}
+				if turnID == "" {
+					turnID = messageTurn
+				}
+				found = true
+				if messageText != "" {
+					texts = append(texts, messageText)
+				}
+				if messageContext != "" {
+					contexts = append(contexts, messageContext)
+				}
+				if compacted && messageTurn == "" {
+					// 没有回合编号就分不清保留下来的旧消息各属哪一轮，只认最后一条。
+					break
+				}
 				continue
 			}
 		}
-		if len(blocks) > 0 && role != "system" && role != "developer" {
+		if found && role != "system" && role != "developer" {
 			break
 		}
 	}
-	reverseStrings(blocks)
-	return strings.Join(blocks, "\n\n")
+	reverseStrings(texts)
+	reverseStrings(contexts)
+	return strings.Join(texts, "\n\n"), strings.Join(contexts, "\n\n"), turnID
+}
+
+func isPromptCompactionSummary(item gjson.Result) bool {
+	return strings.HasPrefix(promptItemText(item, false), codexCompactionSummaryPrefix)
+}
+
+// splitUserMessage 逐个内容块区分用户说的话与客户端附带的内容。
+func splitUserMessage(item gjson.Result) (text, context string) {
+	var texts, contexts []string
+	add := func(value, kind string) {
+		switch {
+		case value == "":
+		case isClientContextPart(value, kind):
+			contexts = append(contexts, value)
+		default:
+			texts = append(texts, value)
+		}
+	}
+	itemType := item.Get("type").String()
+	parts := item.Get("content")
+	if !parts.IsArray() {
+		parts = item.Get("parts")
+	}
+	if !item.IsObject() || (itemType != "" && itemType != "message") || !parts.IsArray() {
+		add(promptItemText(item, false), "")
+	} else {
+		blocks := parts.Array()
+		kinds := item.Get(codexMessageMetadataField + ".content_item_kinds").Array()
+		for i, block := range blocks {
+			kind := ""
+			if len(kinds) == len(blocks) {
+				kind = kinds[i].String()
+			}
+			add(promptItemText(block, false), kind)
+		}
+	}
+	return strings.Join(texts, "\n"), strings.Join(contexts, "\n")
+}
+
+// isClientContextPart 判断内容块是不是客户端自动附带的。Codex 标为 user. 开头的是用户的内容；其余 kind 会随版本增加，
+// 不能据此藏掉，和没有标注时一样只认固定标签。认不出的一律算用户的话。
+func isClientContextPart(text, kind string) bool {
+	if kind == "user.heartbeat" {
+		return true
+	}
+	if strings.HasPrefix(kind, "user.") {
+		return false
+	}
+	if classifyCodexUserText(text) == codexMessageUserGoal {
+		return false
+	}
+	if strings.HasPrefix(text, "# AGENTS.md instructions") && strings.HasSuffix(text, "</INSTRUCTIONS>") {
+		return true
+	}
+	return isWrappedClientContext(text)
+}
+
+// isWrappedClientContext 要求整块都由已知标签包住；标签之外还有文字，说明用户的话也在里面。
+func isWrappedClientContext(text string) bool {
+	rest := strings.TrimSpace(text)
+	if rest == "" {
+		return false
+	}
+	for rest != "" {
+		if !strings.HasPrefix(rest, "<") {
+			return false
+		}
+		end := strings.IndexAny(rest, " >\n\t")
+		if end < 0 {
+			return false
+		}
+		name := rest[1:end]
+		if !isClientContextTag(name) {
+			return false
+		}
+		closing := "</" + name + ">"
+		at := strings.Index(rest, closing)
+		if at < 0 {
+			return false
+		}
+		rest = strings.TrimSpace(rest[at+len(closing):])
+	}
+	return true
+}
+
+func isClientContextTag(name string) bool {
+	switch name {
+	case "system-reminder", "codex_internal_context", "goal_context", "heartbeat":
+		return true
+	}
+	return strings.HasPrefix(name, "external_") || slices.Contains(codexInternalUserMessagePrefixes, "<"+name+">")
 }
 
 // ExtractFullPromptText 提取请求携带的完整对话（系统指令、历史消息、工具调用与结果），
@@ -95,12 +238,24 @@ func ExtractFullPromptText(body []byte) PromptText {
 	return PromptText{Text: strings.Join(blocks, "\n\n"), Truncated: truncated}
 }
 
+var promptConversationPaths = [...]string{"messages", "input", "response.input", "contents"}
+
+// hasEmptyConversation 判断请求是不是带了对话字段但里面没有任何条目。
+func hasEmptyConversation(body []byte) bool {
+	for _, path := range promptConversationPaths {
+		if value := gjson.GetBytes(body, path); value.IsArray() && len(value.Array()) == 0 {
+			return true
+		}
+	}
+	return false
+}
+
 // promptConversations 返回请求中每个对话字段的条目。同时出现多个字段时全部保留，
 // 否则可以用一个无害字段掩盖真正发往上游的内容。OpenAI WebSocket 帧可能把 input 放在
 // response 下。
 func promptConversations(body []byte) [][]gjson.Result {
 	var conversations [][]gjson.Result
-	for _, path := range []string{"messages", "input", "response.input", "contents"} {
+	for _, path := range promptConversationPaths {
 		value := gjson.GetBytes(body, path)
 		switch {
 		case value.IsArray():
@@ -205,11 +360,18 @@ func appendPromptParts(value gjson.Result, includeTools bool, parts *[]string) {
 	}
 }
 
+func promptFieldText(body []byte) string {
+	if prompt := gjson.GetBytes(body, "prompt"); prompt.Type == gjson.String {
+		return strings.TrimSpace(prompt.String())
+	}
+	return ""
+}
+
 // standalonePromptText 处理没有对话结构的请求（生图、视频、搜索等）：优先取 prompt，
 // 否则保留全部客户端可控字符串，避免新协议静默漏记。
 func standalonePromptText(body []byte) string {
-	if prompt := gjson.GetBytes(body, "prompt"); prompt.Type == gjson.String && strings.TrimSpace(prompt.String()) != "" {
-		return strings.TrimSpace(prompt.String())
+	if prompt := promptFieldText(body); prompt != "" {
+		return prompt
 	}
 	var parts []string
 	size := 0

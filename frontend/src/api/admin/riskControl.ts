@@ -205,10 +205,11 @@ export interface UserPromptRecordStatus {
   last_cleanup_deleted: number
 }
 
+export type UserPromptSource = 'user' | 'subagent' | 'auxiliary'
+
 export interface UserPromptRecord {
   id: number
   user_id: number
-  user_email: string
   api_key_id: number
   api_key_name: string
   group_name: string
@@ -216,9 +217,15 @@ export interface UserPromptRecord {
   provider: string
   model: string
   request_id: string
+  session_id: string
+  source: UserPromptSource
   record_date: string
-  /** 仅详情接口返回 */
-  content?: string
+  /** 用户说的话；聊天记录接口只返回开头一段，content_clipped 为 true 时完整内容走详情接口 */
+  content: string
+  content_clipped: boolean
+  /** 客户端自动附带的内容，仅详情接口返回 */
+  client_context?: string
+  has_context: boolean
   content_bytes: number
   truncated: boolean
   preview: string
@@ -227,20 +234,62 @@ export interface UserPromptRecord {
   last_seen_at: string
 }
 
-export interface ListUserPromptRecordsParams {
-  page?: number
-  page_size?: number
-  search?: string
-  date_from?: string
-  date_to?: string
+export interface UserPromptUser {
+  user_id: number
+  username: string
+  deleted: boolean
+  last_at: string | null
+  count: number
+  /** 默认不显示的客户端后台请求条数 */
+  auxiliary_count: number
 }
 
-export interface UserPromptRecordsResponse {
+export interface UserPromptConversation {
+  /** 空字符串表示未区分对话 */
+  session_id: string
+  title: string
+  last_at: string
+  count: number
+  auxiliary_count: number
+}
+
+export interface UserPromptMessagePage {
   items: UserPromptRecord[]
+  has_more: boolean
+}
+
+export interface UserPromptPage<T> {
+  items: T[]
   total: number
   page: number
   page_size: number
   pages: number
+}
+
+interface UserPromptDateRange {
+  date_from?: string
+  date_to?: string
+}
+
+export interface ListPromptUsersParams extends UserPromptDateRange {
+  page?: number
+  page_size?: number
+  search?: string
+}
+
+export interface ListPromptConversationsParams extends UserPromptDateRange {
+  user_id: number
+  page?: number
+  page_size?: number
+  include_auxiliary?: boolean
+}
+
+export interface ListPromptMessagesParams extends UserPromptDateRange {
+  user_id: number
+  session_id: string
+  include_auxiliary?: boolean
+  before_at?: string
+  before_id?: number
 }
 
 export interface ContentModerationLogPrompt {
@@ -336,8 +385,18 @@ export interface ClearPromptRecordsResponse {
   deleted: number
 }
 
-export async function listPromptRecords(params: ListUserPromptRecordsParams = {}): Promise<UserPromptRecordsResponse> {
-  const { data } = await apiClient.get<UserPromptRecordsResponse>('/admin/risk-control/prompt-records', { params })
+export async function listPromptUsers(params: ListPromptUsersParams = {}): Promise<UserPromptPage<UserPromptUser>> {
+  const { data } = await apiClient.get<UserPromptPage<UserPromptUser>>('/admin/risk-control/prompt-records/users', { params })
+  return data
+}
+
+export async function listPromptConversations(params: ListPromptConversationsParams): Promise<UserPromptPage<UserPromptConversation>> {
+  const { data } = await apiClient.get<UserPromptPage<UserPromptConversation>>('/admin/risk-control/prompt-records/conversations', { params })
+  return data
+}
+
+export async function listPromptMessages(params: ListPromptMessagesParams): Promise<UserPromptMessagePage> {
+  const { data } = await apiClient.get<UserPromptMessagePage>('/admin/risk-control/prompt-records/messages', { params })
   return data
 }
 
@@ -434,7 +493,9 @@ export const riskControlAPI = {
   testAPIKeys,
   listLogs,
   getLogPrompt,
-  listPromptRecords,
+  listPromptUsers,
+  listPromptConversations,
+  listPromptMessages,
   getPromptRecord,
   unbanUser,
   deleteFlaggedHash,
