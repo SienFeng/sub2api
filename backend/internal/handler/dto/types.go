@@ -183,10 +183,14 @@ type AdminGroup struct {
 	CodexFilterUltraEffort      string `json:"codex_filter_ultra_effort"`
 	CodexFilterPersistentEffort string `json:"codex_filter_persistent_effort"`
 	// 过滤 Codex Goal 与无人值守管控也是管理端转发策略，用户侧分组 DTO 无需暴露。
-	CodexFilterGoal       bool   `json:"codex_filter_goal"`
-	CodexFilterGoalEffort string `json:"codex_filter_goal_effort"`
-	CodexExecSerial       bool   `json:"codex_exec_serial"`
-	CodexSubagentSerial   bool   `json:"codex_subagent_serial"`
+	CodexFilterGoal         bool   `json:"codex_filter_goal"`
+	CodexFilterGoalEffort   string `json:"codex_filter_goal_effort"`
+	CodexExecSerial         bool   `json:"codex_exec_serial"`
+	CodexSubagentSerial     bool   `json:"codex_subagent_serial"`
+	CodexTurnLimit          bool   `json:"codex_turn_limit"`
+	CodexTurnLimitMinutes   int    `json:"codex_turn_limit_minutes"`
+	CodexTurnLimitEffort    string `json:"codex_turn_limit_effort"`
+	CodexDisableComputerUse bool   `json:"codex_disable_computer_use"`
 
 	// 分组利润控制（五个 token 平台分组可启用；margin/buffer 为小数存储）。
 	// 仅管理员可见：这三个字段与同响应中的 rate_multiplier 相乘即可反推出

@@ -1296,6 +1296,69 @@ func (_u *GroupUpdate) SetNillableCodexSubagentSerial(v *bool) *GroupUpdate {
 	return _u
 }
 
+// SetCodexTurnLimit sets the "codex_turn_limit" field.
+func (_u *GroupUpdate) SetCodexTurnLimit(v bool) *GroupUpdate {
+	_u.mutation.SetCodexTurnLimit(v)
+	return _u
+}
+
+// SetNillableCodexTurnLimit sets the "codex_turn_limit" field if the given value is not nil.
+func (_u *GroupUpdate) SetNillableCodexTurnLimit(v *bool) *GroupUpdate {
+	if v != nil {
+		_u.SetCodexTurnLimit(*v)
+	}
+	return _u
+}
+
+// SetCodexTurnLimitMinutes sets the "codex_turn_limit_minutes" field.
+func (_u *GroupUpdate) SetCodexTurnLimitMinutes(v int) *GroupUpdate {
+	_u.mutation.ResetCodexTurnLimitMinutes()
+	_u.mutation.SetCodexTurnLimitMinutes(v)
+	return _u
+}
+
+// SetNillableCodexTurnLimitMinutes sets the "codex_turn_limit_minutes" field if the given value is not nil.
+func (_u *GroupUpdate) SetNillableCodexTurnLimitMinutes(v *int) *GroupUpdate {
+	if v != nil {
+		_u.SetCodexTurnLimitMinutes(*v)
+	}
+	return _u
+}
+
+// AddCodexTurnLimitMinutes adds value to the "codex_turn_limit_minutes" field.
+func (_u *GroupUpdate) AddCodexTurnLimitMinutes(v int) *GroupUpdate {
+	_u.mutation.AddCodexTurnLimitMinutes(v)
+	return _u
+}
+
+// SetCodexTurnLimitEffort sets the "codex_turn_limit_effort" field.
+func (_u *GroupUpdate) SetCodexTurnLimitEffort(v string) *GroupUpdate {
+	_u.mutation.SetCodexTurnLimitEffort(v)
+	return _u
+}
+
+// SetNillableCodexTurnLimitEffort sets the "codex_turn_limit_effort" field if the given value is not nil.
+func (_u *GroupUpdate) SetNillableCodexTurnLimitEffort(v *string) *GroupUpdate {
+	if v != nil {
+		_u.SetCodexTurnLimitEffort(*v)
+	}
+	return _u
+}
+
+// SetCodexDisableComputerUse sets the "codex_disable_computer_use" field.
+func (_u *GroupUpdate) SetCodexDisableComputerUse(v bool) *GroupUpdate {
+	_u.mutation.SetCodexDisableComputerUse(v)
+	return _u
+}
+
+// SetNillableCodexDisableComputerUse sets the "codex_disable_computer_use" field if the given value is not nil.
+func (_u *GroupUpdate) SetNillableCodexDisableComputerUse(v *bool) *GroupUpdate {
+	if v != nil {
+		_u.SetCodexDisableComputerUse(*v)
+	}
+	return _u
+}
+
 // SetReasoningEffortMappings sets the "reasoning_effort_mappings" field.
 func (_u *GroupUpdate) SetReasoningEffortMappings(v []domain.ReasoningEffortMapping) *GroupUpdate {
 	_u.mutation.SetReasoningEffortMappings(v)
@@ -1709,6 +1772,11 @@ func (_u *GroupUpdate) check() error {
 			return &ValidationError{Name: "codex_filter_goal_effort", err: fmt.Errorf(`ent: validator failed for field "Group.codex_filter_goal_effort": %w`, err)}
 		}
 	}
+	if v, ok := _u.mutation.CodexTurnLimitEffort(); ok {
+		if err := group.CodexTurnLimitEffortValidator(v); err != nil {
+			return &ValidationError{Name: "codex_turn_limit_effort", err: fmt.Errorf(`ent: validator failed for field "Group.codex_turn_limit_effort": %w`, err)}
+		}
+	}
 	return nil
 }
 
@@ -2087,6 +2155,21 @@ func (_u *GroupUpdate) sqlSave(ctx context.Context) (_node int, err error) {
 	}
 	if value, ok := _u.mutation.CodexSubagentSerial(); ok {
 		_spec.SetField(group.FieldCodexSubagentSerial, field.TypeBool, value)
+	}
+	if value, ok := _u.mutation.CodexTurnLimit(); ok {
+		_spec.SetField(group.FieldCodexTurnLimit, field.TypeBool, value)
+	}
+	if value, ok := _u.mutation.CodexTurnLimitMinutes(); ok {
+		_spec.SetField(group.FieldCodexTurnLimitMinutes, field.TypeInt, value)
+	}
+	if value, ok := _u.mutation.AddedCodexTurnLimitMinutes(); ok {
+		_spec.AddField(group.FieldCodexTurnLimitMinutes, field.TypeInt, value)
+	}
+	if value, ok := _u.mutation.CodexTurnLimitEffort(); ok {
+		_spec.SetField(group.FieldCodexTurnLimitEffort, field.TypeString, value)
+	}
+	if value, ok := _u.mutation.CodexDisableComputerUse(); ok {
+		_spec.SetField(group.FieldCodexDisableComputerUse, field.TypeBool, value)
 	}
 	if value, ok := _u.mutation.ReasoningEffortMappings(); ok {
 		_spec.SetField(group.FieldReasoningEffortMappings, field.TypeJSON, value)
@@ -3684,6 +3767,69 @@ func (_u *GroupUpdateOne) SetNillableCodexSubagentSerial(v *bool) *GroupUpdateOn
 	return _u
 }
 
+// SetCodexTurnLimit sets the "codex_turn_limit" field.
+func (_u *GroupUpdateOne) SetCodexTurnLimit(v bool) *GroupUpdateOne {
+	_u.mutation.SetCodexTurnLimit(v)
+	return _u
+}
+
+// SetNillableCodexTurnLimit sets the "codex_turn_limit" field if the given value is not nil.
+func (_u *GroupUpdateOne) SetNillableCodexTurnLimit(v *bool) *GroupUpdateOne {
+	if v != nil {
+		_u.SetCodexTurnLimit(*v)
+	}
+	return _u
+}
+
+// SetCodexTurnLimitMinutes sets the "codex_turn_limit_minutes" field.
+func (_u *GroupUpdateOne) SetCodexTurnLimitMinutes(v int) *GroupUpdateOne {
+	_u.mutation.ResetCodexTurnLimitMinutes()
+	_u.mutation.SetCodexTurnLimitMinutes(v)
+	return _u
+}
+
+// SetNillableCodexTurnLimitMinutes sets the "codex_turn_limit_minutes" field if the given value is not nil.
+func (_u *GroupUpdateOne) SetNillableCodexTurnLimitMinutes(v *int) *GroupUpdateOne {
+	if v != nil {
+		_u.SetCodexTurnLimitMinutes(*v)
+	}
+	return _u
+}
+
+// AddCodexTurnLimitMinutes adds value to the "codex_turn_limit_minutes" field.
+func (_u *GroupUpdateOne) AddCodexTurnLimitMinutes(v int) *GroupUpdateOne {
+	_u.mutation.AddCodexTurnLimitMinutes(v)
+	return _u
+}
+
+// SetCodexTurnLimitEffort sets the "codex_turn_limit_effort" field.
+func (_u *GroupUpdateOne) SetCodexTurnLimitEffort(v string) *GroupUpdateOne {
+	_u.mutation.SetCodexTurnLimitEffort(v)
+	return _u
+}
+
+// SetNillableCodexTurnLimitEffort sets the "codex_turn_limit_effort" field if the given value is not nil.
+func (_u *GroupUpdateOne) SetNillableCodexTurnLimitEffort(v *string) *GroupUpdateOne {
+	if v != nil {
+		_u.SetCodexTurnLimitEffort(*v)
+	}
+	return _u
+}
+
+// SetCodexDisableComputerUse sets the "codex_disable_computer_use" field.
+func (_u *GroupUpdateOne) SetCodexDisableComputerUse(v bool) *GroupUpdateOne {
+	_u.mutation.SetCodexDisableComputerUse(v)
+	return _u
+}
+
+// SetNillableCodexDisableComputerUse sets the "codex_disable_computer_use" field if the given value is not nil.
+func (_u *GroupUpdateOne) SetNillableCodexDisableComputerUse(v *bool) *GroupUpdateOne {
+	if v != nil {
+		_u.SetCodexDisableComputerUse(*v)
+	}
+	return _u
+}
+
 // SetReasoningEffortMappings sets the "reasoning_effort_mappings" field.
 func (_u *GroupUpdateOne) SetReasoningEffortMappings(v []domain.ReasoningEffortMapping) *GroupUpdateOne {
 	_u.mutation.SetReasoningEffortMappings(v)
@@ -4110,6 +4256,11 @@ func (_u *GroupUpdateOne) check() error {
 			return &ValidationError{Name: "codex_filter_goal_effort", err: fmt.Errorf(`ent: validator failed for field "Group.codex_filter_goal_effort": %w`, err)}
 		}
 	}
+	if v, ok := _u.mutation.CodexTurnLimitEffort(); ok {
+		if err := group.CodexTurnLimitEffortValidator(v); err != nil {
+			return &ValidationError{Name: "codex_turn_limit_effort", err: fmt.Errorf(`ent: validator failed for field "Group.codex_turn_limit_effort": %w`, err)}
+		}
+	}
 	return nil
 }
 
@@ -4505,6 +4656,21 @@ func (_u *GroupUpdateOne) sqlSave(ctx context.Context) (_node *Group, err error)
 	}
 	if value, ok := _u.mutation.CodexSubagentSerial(); ok {
 		_spec.SetField(group.FieldCodexSubagentSerial, field.TypeBool, value)
+	}
+	if value, ok := _u.mutation.CodexTurnLimit(); ok {
+		_spec.SetField(group.FieldCodexTurnLimit, field.TypeBool, value)
+	}
+	if value, ok := _u.mutation.CodexTurnLimitMinutes(); ok {
+		_spec.SetField(group.FieldCodexTurnLimitMinutes, field.TypeInt, value)
+	}
+	if value, ok := _u.mutation.AddedCodexTurnLimitMinutes(); ok {
+		_spec.AddField(group.FieldCodexTurnLimitMinutes, field.TypeInt, value)
+	}
+	if value, ok := _u.mutation.CodexTurnLimitEffort(); ok {
+		_spec.SetField(group.FieldCodexTurnLimitEffort, field.TypeString, value)
+	}
+	if value, ok := _u.mutation.CodexDisableComputerUse(); ok {
+		_spec.SetField(group.FieldCodexDisableComputerUse, field.TypeBool, value)
 	}
 	if value, ok := _u.mutation.ReasoningEffortMappings(); ok {
 		_spec.SetField(group.FieldReasoningEffortMappings, field.TypeJSON, value)

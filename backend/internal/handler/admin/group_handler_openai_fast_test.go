@@ -81,3 +81,20 @@ func TestGroupRequestsDecodeCodexAutomationGuard(t *testing.T) {
 	require.Nil(t, updateReq.CodexExecSerial, "没传的开关不改")
 	require.Nil(t, updateReq.CodexSubagentSerial)
 }
+
+func TestGroupRequestsDecodeCodexTurnLimit(t *testing.T) {
+	var createReq CreateGroupRequest
+	require.NoError(t, json.Unmarshal([]byte(`{"name":"codex","codex_turn_limit":true,"codex_turn_limit_minutes":45,`+
+		`"codex_turn_limit_effort":"medium","codex_disable_computer_use":true}`), &createReq))
+	require.True(t, createReq.CodexTurnLimit)
+	require.Equal(t, 45, createReq.CodexTurnLimitMinutes)
+	require.Equal(t, "medium", createReq.CodexTurnLimitEffort)
+	require.True(t, createReq.CodexDisableComputerUse)
+
+	var updateReq UpdateGroupRequest
+	require.NoError(t, json.Unmarshal([]byte(`{"codex_turn_limit":false,"codex_turn_limit_minutes":60}`), &updateReq))
+	require.False(t, *updateReq.CodexTurnLimit)
+	require.Equal(t, 60, *updateReq.CodexTurnLimitMinutes)
+	require.Nil(t, updateReq.CodexTurnLimitEffort, "没传的不改")
+	require.Nil(t, updateReq.CodexDisableComputerUse)
+}

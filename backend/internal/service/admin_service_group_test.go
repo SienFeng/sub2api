@@ -1302,6 +1302,78 @@ func TestAdminService_UpdateGroup_CodexAutomationGuard(t *testing.T) {
 	require.Nil(t, repo.updated, "不认识的值不保存")
 }
 
+func TestAdminService_CreateGroup_CodexTurnLimit(t *testing.T) {
+	create := func(input CreateGroupInput) (*Group, error) {
+		repo := &groupRepoStubForAdmin{}
+		input.Name, input.RateMultiplier = "codex", 1
+		_, err := (&adminServiceImpl{groupRepo: repo}).CreateGroup(context.Background(), &input)
+		return repo.created, err
+	}
+
+	created, err := create(CreateGroupInput{Platform: PlatformOpenAI, CodexTurnLimit: true, CodexTurnLimitMinutes: 45,
+		CodexTurnLimitEffort: " Medium ", CodexDisableComputerUse: true})
+	require.NoError(t, err)
+	require.True(t, created.CodexTurnLimit)
+	require.Equal(t, 45, created.CodexTurnLimitMinutes)
+	require.Equal(t, "medium", created.CodexTurnLimitEffort)
+	require.True(t, created.CodexDisableComputerUse)
+
+	created, err = create(CreateGroupInput{Platform: PlatformOpenAI})
+	require.NoError(t, err)
+	require.False(t, created.CodexTurnLimit)
+	require.Equal(t, 30, created.CodexTurnLimitMinutes, "没填时用默认时长")
+
+	created, err = create(CreateGroupInput{Platform: PlatformAnthropic, CodexTurnLimit: true, CodexTurnLimitMinutes: 45,
+		CodexTurnLimitEffort: "medium", CodexDisableComputerUse: true})
+	require.NoError(t, err)
+	require.False(t, created.CodexTurnLimit, "只有 OpenAI 与组合分组保存")
+	require.Equal(t, 30, created.CodexTurnLimitMinutes)
+	require.Empty(t, created.CodexTurnLimitEffort)
+	require.False(t, created.CodexDisableComputerUse)
+
+	for minutes, ok := range map[int]bool{-1: false, 4: false, 5: true, 1440: true, 1441: false} {
+		created, err = create(CreateGroupInput{Platform: PlatformOpenAI, CodexTurnLimitMinutes: minutes})
+		if ok {
+			require.NoError(t, err, minutes)
+			require.Equal(t, minutes, created.CodexTurnLimitMinutes)
+			continue
+		}
+		require.Equal(t, http.StatusBadRequest, infraerrors.Code(err), minutes)
+		require.Nil(t, created, minutes)
+	}
+	_, err = create(CreateGroupInput{Platform: PlatformOpenAI, CodexTurnLimitEffort: "ultra"})
+	require.Equal(t, http.StatusBadRequest, infraerrors.Code(err))
+}
+
+func TestAdminService_UpdateGroup_CodexTurnLimit(t *testing.T) {
+	existing := &Group{ID: 1, Name: "openai-group", Platform: PlatformOpenAI, Status: StatusActive,
+		CodexTurnLimit: true, CodexTurnLimitMinutes: 45, CodexTurnLimitEffort: "medium"}
+	repo := &groupRepoStubForAdmin{getByID: existing}
+	svc := &adminServiceImpl{groupRepo: repo}
+
+	on := true
+	_, err := svc.UpdateGroup(context.Background(), existing.ID, &UpdateGroupInput{CodexDisableComputerUse: &on})
+	require.NoError(t, err)
+	require.True(t, repo.updated.CodexDisableComputerUse)
+	require.True(t, repo.updated.CodexTurnLimit, "未提供的保持原值")
+	require.Equal(t, 45, repo.updated.CodexTurnLimitMinutes)
+	require.Equal(t, "medium", repo.updated.CodexTurnLimitEffort)
+
+	off, minutes, cleared := false, 60, ""
+	_, err = svc.UpdateGroup(context.Background(), existing.ID, &UpdateGroupInput{CodexTurnLimit: &off, CodexTurnLimitMinutes: &minutes, CodexTurnLimitEffort: &cleared})
+	require.NoError(t, err)
+	require.False(t, repo.updated.CodexTurnLimit)
+	require.Equal(t, 60, repo.updated.CodexTurnLimitMinutes)
+	require.Empty(t, repo.updated.CodexTurnLimitEffort)
+
+	for _, bad := range []int{0, 4, 1441} {
+		repo.updated = nil
+		_, err = svc.UpdateGroup(context.Background(), existing.ID, &UpdateGroupInput{CodexTurnLimitMinutes: &bad})
+		require.Equal(t, http.StatusBadRequest, infraerrors.Code(err), bad)
+		require.Nil(t, repo.updated)
+	}
+}
+
 func TestAdminService_CreateGroup_InvalidPeakRateReturnsBadRequest(t *testing.T) {
 	repo := &groupRepoStubForAdmin{}
 	svc := &adminServiceImpl{groupRepo: repo}

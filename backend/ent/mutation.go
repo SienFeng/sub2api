@@ -22181,6 +22181,11 @@ type GroupMutation struct {
 	codex_filter_goal_effort                *string
 	codex_exec_serial                       *bool
 	codex_subagent_serial                   *bool
+	codex_turn_limit                        *bool
+	codex_turn_limit_minutes                *int
+	addcodex_turn_limit_minutes             *int
+	codex_turn_limit_effort                 *string
+	codex_disable_computer_use              *bool
 	reasoning_effort_mappings               *[]domain.ReasoningEffortMapping
 	appendreasoning_effort_mappings         []domain.ReasoningEffortMapping
 	profit_control_enabled                  *bool
@@ -25771,6 +25776,170 @@ func (m *GroupMutation) ResetCodexSubagentSerial() {
 	m.codex_subagent_serial = nil
 }
 
+// SetCodexTurnLimit sets the "codex_turn_limit" field.
+func (m *GroupMutation) SetCodexTurnLimit(b bool) {
+	m.codex_turn_limit = &b
+}
+
+// CodexTurnLimit returns the value of the "codex_turn_limit" field in the mutation.
+func (m *GroupMutation) CodexTurnLimit() (r bool, exists bool) {
+	v := m.codex_turn_limit
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldCodexTurnLimit returns the old "codex_turn_limit" field's value of the Group entity.
+// If the Group object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *GroupMutation) OldCodexTurnLimit(ctx context.Context) (v bool, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldCodexTurnLimit is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldCodexTurnLimit requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldCodexTurnLimit: %w", err)
+	}
+	return oldValue.CodexTurnLimit, nil
+}
+
+// ResetCodexTurnLimit resets all changes to the "codex_turn_limit" field.
+func (m *GroupMutation) ResetCodexTurnLimit() {
+	m.codex_turn_limit = nil
+}
+
+// SetCodexTurnLimitMinutes sets the "codex_turn_limit_minutes" field.
+func (m *GroupMutation) SetCodexTurnLimitMinutes(i int) {
+	m.codex_turn_limit_minutes = &i
+	m.addcodex_turn_limit_minutes = nil
+}
+
+// CodexTurnLimitMinutes returns the value of the "codex_turn_limit_minutes" field in the mutation.
+func (m *GroupMutation) CodexTurnLimitMinutes() (r int, exists bool) {
+	v := m.codex_turn_limit_minutes
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldCodexTurnLimitMinutes returns the old "codex_turn_limit_minutes" field's value of the Group entity.
+// If the Group object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *GroupMutation) OldCodexTurnLimitMinutes(ctx context.Context) (v int, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldCodexTurnLimitMinutes is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldCodexTurnLimitMinutes requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldCodexTurnLimitMinutes: %w", err)
+	}
+	return oldValue.CodexTurnLimitMinutes, nil
+}
+
+// AddCodexTurnLimitMinutes adds i to the "codex_turn_limit_minutes" field.
+func (m *GroupMutation) AddCodexTurnLimitMinutes(i int) {
+	if m.addcodex_turn_limit_minutes != nil {
+		*m.addcodex_turn_limit_minutes += i
+	} else {
+		m.addcodex_turn_limit_minutes = &i
+	}
+}
+
+// AddedCodexTurnLimitMinutes returns the value that was added to the "codex_turn_limit_minutes" field in this mutation.
+func (m *GroupMutation) AddedCodexTurnLimitMinutes() (r int, exists bool) {
+	v := m.addcodex_turn_limit_minutes
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// ResetCodexTurnLimitMinutes resets all changes to the "codex_turn_limit_minutes" field.
+func (m *GroupMutation) ResetCodexTurnLimitMinutes() {
+	m.codex_turn_limit_minutes = nil
+	m.addcodex_turn_limit_minutes = nil
+}
+
+// SetCodexTurnLimitEffort sets the "codex_turn_limit_effort" field.
+func (m *GroupMutation) SetCodexTurnLimitEffort(s string) {
+	m.codex_turn_limit_effort = &s
+}
+
+// CodexTurnLimitEffort returns the value of the "codex_turn_limit_effort" field in the mutation.
+func (m *GroupMutation) CodexTurnLimitEffort() (r string, exists bool) {
+	v := m.codex_turn_limit_effort
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldCodexTurnLimitEffort returns the old "codex_turn_limit_effort" field's value of the Group entity.
+// If the Group object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *GroupMutation) OldCodexTurnLimitEffort(ctx context.Context) (v string, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldCodexTurnLimitEffort is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldCodexTurnLimitEffort requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldCodexTurnLimitEffort: %w", err)
+	}
+	return oldValue.CodexTurnLimitEffort, nil
+}
+
+// ResetCodexTurnLimitEffort resets all changes to the "codex_turn_limit_effort" field.
+func (m *GroupMutation) ResetCodexTurnLimitEffort() {
+	m.codex_turn_limit_effort = nil
+}
+
+// SetCodexDisableComputerUse sets the "codex_disable_computer_use" field.
+func (m *GroupMutation) SetCodexDisableComputerUse(b bool) {
+	m.codex_disable_computer_use = &b
+}
+
+// CodexDisableComputerUse returns the value of the "codex_disable_computer_use" field in the mutation.
+func (m *GroupMutation) CodexDisableComputerUse() (r bool, exists bool) {
+	v := m.codex_disable_computer_use
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldCodexDisableComputerUse returns the old "codex_disable_computer_use" field's value of the Group entity.
+// If the Group object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *GroupMutation) OldCodexDisableComputerUse(ctx context.Context) (v bool, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldCodexDisableComputerUse is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldCodexDisableComputerUse requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldCodexDisableComputerUse: %w", err)
+	}
+	return oldValue.CodexDisableComputerUse, nil
+}
+
+// ResetCodexDisableComputerUse resets all changes to the "codex_disable_computer_use" field.
+func (m *GroupMutation) ResetCodexDisableComputerUse() {
+	m.codex_disable_computer_use = nil
+}
+
 // SetReasoningEffortMappings sets the "reasoning_effort_mappings" field.
 func (m *GroupMutation) SetReasoningEffortMappings(dem []domain.ReasoningEffortMapping) {
 	m.reasoning_effort_mappings = &dem
@@ -26328,7 +26497,7 @@ func (m *GroupMutation) Type() string {
 // order to get all numeric fields that were incremented/decremented, call
 // AddedFields().
 func (m *GroupMutation) Fields() []string {
-	fields := make([]string, 0, 77)
+	fields := make([]string, 0, 81)
 	if m.created_at != nil {
 		fields = append(fields, group.FieldCreatedAt)
 	}
@@ -26548,6 +26717,18 @@ func (m *GroupMutation) Fields() []string {
 	if m.codex_subagent_serial != nil {
 		fields = append(fields, group.FieldCodexSubagentSerial)
 	}
+	if m.codex_turn_limit != nil {
+		fields = append(fields, group.FieldCodexTurnLimit)
+	}
+	if m.codex_turn_limit_minutes != nil {
+		fields = append(fields, group.FieldCodexTurnLimitMinutes)
+	}
+	if m.codex_turn_limit_effort != nil {
+		fields = append(fields, group.FieldCodexTurnLimitEffort)
+	}
+	if m.codex_disable_computer_use != nil {
+		fields = append(fields, group.FieldCodexDisableComputerUse)
+	}
 	if m.reasoning_effort_mappings != nil {
 		fields = append(fields, group.FieldReasoningEffortMappings)
 	}
@@ -26714,6 +26895,14 @@ func (m *GroupMutation) Field(name string) (ent.Value, bool) {
 		return m.CodexExecSerial()
 	case group.FieldCodexSubagentSerial:
 		return m.CodexSubagentSerial()
+	case group.FieldCodexTurnLimit:
+		return m.CodexTurnLimit()
+	case group.FieldCodexTurnLimitMinutes:
+		return m.CodexTurnLimitMinutes()
+	case group.FieldCodexTurnLimitEffort:
+		return m.CodexTurnLimitEffort()
+	case group.FieldCodexDisableComputerUse:
+		return m.CodexDisableComputerUse()
 	case group.FieldReasoningEffortMappings:
 		return m.ReasoningEffortMappings()
 	case group.FieldProfitControlEnabled:
@@ -26877,6 +27066,14 @@ func (m *GroupMutation) OldField(ctx context.Context, name string) (ent.Value, e
 		return m.OldCodexExecSerial(ctx)
 	case group.FieldCodexSubagentSerial:
 		return m.OldCodexSubagentSerial(ctx)
+	case group.FieldCodexTurnLimit:
+		return m.OldCodexTurnLimit(ctx)
+	case group.FieldCodexTurnLimitMinutes:
+		return m.OldCodexTurnLimitMinutes(ctx)
+	case group.FieldCodexTurnLimitEffort:
+		return m.OldCodexTurnLimitEffort(ctx)
+	case group.FieldCodexDisableComputerUse:
+		return m.OldCodexDisableComputerUse(ctx)
 	case group.FieldReasoningEffortMappings:
 		return m.OldReasoningEffortMappings(ctx)
 	case group.FieldProfitControlEnabled:
@@ -27405,6 +27602,34 @@ func (m *GroupMutation) SetField(name string, value ent.Value) error {
 		}
 		m.SetCodexSubagentSerial(v)
 		return nil
+	case group.FieldCodexTurnLimit:
+		v, ok := value.(bool)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetCodexTurnLimit(v)
+		return nil
+	case group.FieldCodexTurnLimitMinutes:
+		v, ok := value.(int)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetCodexTurnLimitMinutes(v)
+		return nil
+	case group.FieldCodexTurnLimitEffort:
+		v, ok := value.(string)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetCodexTurnLimitEffort(v)
+		return nil
+	case group.FieldCodexDisableComputerUse:
+		v, ok := value.(bool)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetCodexDisableComputerUse(v)
+		return nil
 	case group.FieldReasoningEffortMappings:
 		v, ok := value.([]domain.ReasoningEffortMapping)
 		if !ok {
@@ -27516,6 +27741,9 @@ func (m *GroupMutation) AddedFields() []string {
 	if m.addrpm_limit != nil {
 		fields = append(fields, group.FieldRpmLimit)
 	}
+	if m.addcodex_turn_limit_minutes != nil {
+		fields = append(fields, group.FieldCodexTurnLimitMinutes)
+	}
 	if m.addprofit_min_margin != nil {
 		fields = append(fields, group.FieldProfitMinMargin)
 	}
@@ -27580,6 +27808,8 @@ func (m *GroupMutation) AddedField(name string) (ent.Value, bool) {
 		return m.AddedSortOrder()
 	case group.FieldRpmLimit:
 		return m.AddedRpmLimit()
+	case group.FieldCodexTurnLimitMinutes:
+		return m.AddedCodexTurnLimitMinutes()
 	case group.FieldProfitMinMargin:
 		return m.AddedProfitMinMargin()
 	case group.FieldProfitSafetyBuffer:
@@ -27767,6 +27997,13 @@ func (m *GroupMutation) AddField(name string, value ent.Value) error {
 			return fmt.Errorf("unexpected type %T for field %s", value, name)
 		}
 		m.AddRpmLimit(v)
+		return nil
+	case group.FieldCodexTurnLimitMinutes:
+		v, ok := value.(int)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.AddCodexTurnLimitMinutes(v)
 		return nil
 	case group.FieldProfitMinMargin:
 		v, ok := value.(float64)
@@ -28162,6 +28399,18 @@ func (m *GroupMutation) ResetField(name string) error {
 		return nil
 	case group.FieldCodexSubagentSerial:
 		m.ResetCodexSubagentSerial()
+		return nil
+	case group.FieldCodexTurnLimit:
+		m.ResetCodexTurnLimit()
+		return nil
+	case group.FieldCodexTurnLimitMinutes:
+		m.ResetCodexTurnLimitMinutes()
+		return nil
+	case group.FieldCodexTurnLimitEffort:
+		m.ResetCodexTurnLimitEffort()
+		return nil
+	case group.FieldCodexDisableComputerUse:
+		m.ResetCodexDisableComputerUse()
 		return nil
 	case group.FieldReasoningEffortMappings:
 		m.ResetReasoningEffortMappings()

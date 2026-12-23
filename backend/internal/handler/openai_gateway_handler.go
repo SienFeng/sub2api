@@ -51,10 +51,11 @@ type OpenAIGatewayHandler struct {
 	concurrencyHelper          *ConcurrencyHelper
 	imageLimiter               *imageConcurrencyLimiter
 	// codexSerialLanes / codexGuardReplies / codexGuardWindows 供 Codex 无人值守管控使用：串行排队、网关回复次数限制、
-	// 压缩上下文前后的计数。
+	// 压缩上下文前后的计数；codexTurnLimits 记每条对话这一轮的开始时间。
 	codexSerialLanes   *service.CodexSerialLanes
 	codexGuardReplies  *service.CodexGuardReplyLimiter
 	codexGuardWindows  *service.CodexGuardWindowTracker
+	codexTurnLimits    *service.CodexTurnLimitTracker
 	maxAccountSwitches int
 	cfg                *config.Config
 }
@@ -417,6 +418,7 @@ func NewOpenAIGatewayHandler(
 		codexSerialLanes:         service.NewCodexSerialLanes(),
 		codexGuardReplies:        service.NewCodexGuardReplyLimiter(codexGuardReplyWindow, codexGuardReplyMax),
 		codexGuardWindows:        service.NewCodexGuardWindowTracker(codexGuardWindowTTL),
+		codexTurnLimits:          service.NewCodexTurnLimitTracker(codexTurnLimitTTL),
 		maxAccountSwitches:       maxAccountSwitches,
 		cfg:                      cfg,
 	}

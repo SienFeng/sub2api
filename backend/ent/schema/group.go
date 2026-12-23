@@ -325,6 +325,19 @@ func (Group) Fields() []ent.Field {
 		field.Bool("codex_subagent_serial").
 			Default(false).
 			Comment("子代理串行：同一主对话下的子代理请求依次转发"),
+		field.Bool("codex_turn_limit").
+			Default(false).
+			Comment("单轮时长上限：从用户最近一次操作算起超过 codex_turn_limit_minutes 后，让模型总结并结束本轮"),
+		field.Int("codex_turn_limit_minutes").
+			Default(30).
+			Comment("单轮时长上限的分钟数，5 到 1440"),
+		field.String("codex_turn_limit_effort").
+			MaxLen(20).
+			Default("").
+			Comment("超过单轮时长上限后的转发档位：low/medium/high/xhigh/max，空字符串表示 low"),
+		field.Bool("codex_disable_computer_use").
+			Default(false).
+			Comment("转发 Codex 请求前去掉电脑和浏览器控制工具"),
 		field.JSON("reasoning_effort_mappings", []domain.ReasoningEffortMapping{}).
 			Default([]domain.ReasoningEffortMapping{}).
 			SchemaType(map[string]string{dialect.Postgres: "jsonb"}).

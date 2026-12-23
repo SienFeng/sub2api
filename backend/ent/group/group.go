@@ -162,6 +162,14 @@ const (
 	FieldCodexExecSerial = "codex_exec_serial"
 	// FieldCodexSubagentSerial holds the string denoting the codex_subagent_serial field in the database.
 	FieldCodexSubagentSerial = "codex_subagent_serial"
+	// FieldCodexTurnLimit holds the string denoting the codex_turn_limit field in the database.
+	FieldCodexTurnLimit = "codex_turn_limit"
+	// FieldCodexTurnLimitMinutes holds the string denoting the codex_turn_limit_minutes field in the database.
+	FieldCodexTurnLimitMinutes = "codex_turn_limit_minutes"
+	// FieldCodexTurnLimitEffort holds the string denoting the codex_turn_limit_effort field in the database.
+	FieldCodexTurnLimitEffort = "codex_turn_limit_effort"
+	// FieldCodexDisableComputerUse holds the string denoting the codex_disable_computer_use field in the database.
+	FieldCodexDisableComputerUse = "codex_disable_computer_use"
 	// FieldReasoningEffortMappings holds the string denoting the reasoning_effort_mappings field in the database.
 	FieldReasoningEffortMappings = "reasoning_effort_mappings"
 	// FieldProfitControlEnabled holds the string denoting the profit_control_enabled field in the database.
@@ -318,6 +326,10 @@ var Columns = []string{
 	FieldCodexFilterGoalEffort,
 	FieldCodexExecSerial,
 	FieldCodexSubagentSerial,
+	FieldCodexTurnLimit,
+	FieldCodexTurnLimitMinutes,
+	FieldCodexTurnLimitEffort,
+	FieldCodexDisableComputerUse,
 	FieldReasoningEffortMappings,
 	FieldProfitControlEnabled,
 	FieldProfitMinMargin,
@@ -487,6 +499,16 @@ var (
 	DefaultCodexExecSerial bool
 	// DefaultCodexSubagentSerial holds the default value on creation for the "codex_subagent_serial" field.
 	DefaultCodexSubagentSerial bool
+	// DefaultCodexTurnLimit holds the default value on creation for the "codex_turn_limit" field.
+	DefaultCodexTurnLimit bool
+	// DefaultCodexTurnLimitMinutes holds the default value on creation for the "codex_turn_limit_minutes" field.
+	DefaultCodexTurnLimitMinutes int
+	// DefaultCodexTurnLimitEffort holds the default value on creation for the "codex_turn_limit_effort" field.
+	DefaultCodexTurnLimitEffort string
+	// CodexTurnLimitEffortValidator is a validator for the "codex_turn_limit_effort" field. It is called by the builders before save.
+	CodexTurnLimitEffortValidator func(string) error
+	// DefaultCodexDisableComputerUse holds the default value on creation for the "codex_disable_computer_use" field.
+	DefaultCodexDisableComputerUse bool
 	// DefaultReasoningEffortMappings holds the default value on creation for the "reasoning_effort_mappings" field.
 	DefaultReasoningEffortMappings []domain.ReasoningEffortMapping
 	// DefaultProfitControlEnabled holds the default value on creation for the "profit_control_enabled" field.
@@ -828,6 +850,26 @@ func ByCodexExecSerial(opts ...sql.OrderTermOption) OrderOption {
 // ByCodexSubagentSerial orders the results by the codex_subagent_serial field.
 func ByCodexSubagentSerial(opts ...sql.OrderTermOption) OrderOption {
 	return sql.OrderByField(FieldCodexSubagentSerial, opts...).ToFunc()
+}
+
+// ByCodexTurnLimit orders the results by the codex_turn_limit field.
+func ByCodexTurnLimit(opts ...sql.OrderTermOption) OrderOption {
+	return sql.OrderByField(FieldCodexTurnLimit, opts...).ToFunc()
+}
+
+// ByCodexTurnLimitMinutes orders the results by the codex_turn_limit_minutes field.
+func ByCodexTurnLimitMinutes(opts ...sql.OrderTermOption) OrderOption {
+	return sql.OrderByField(FieldCodexTurnLimitMinutes, opts...).ToFunc()
+}
+
+// ByCodexTurnLimitEffort orders the results by the codex_turn_limit_effort field.
+func ByCodexTurnLimitEffort(opts ...sql.OrderTermOption) OrderOption {
+	return sql.OrderByField(FieldCodexTurnLimitEffort, opts...).ToFunc()
+}
+
+// ByCodexDisableComputerUse orders the results by the codex_disable_computer_use field.
+func ByCodexDisableComputerUse(opts ...sql.OrderTermOption) OrderOption {
+	return sql.OrderByField(FieldCodexDisableComputerUse, opts...).ToFunc()
 }
 
 // ByProfitControlEnabled orders the results by the profit_control_enabled field.

@@ -157,9 +157,11 @@ type codexGuardWindowObservation struct {
 	key    string
 	window string
 	// humanTurn 表示这一轮由用户发起；markerFresh 表示请求体里最近一次用户操作之后还没有模型输出（用户刚操作过）。
-	humanTurn   bool
-	markerFresh bool
-	goalRounds  int
+	// afterCompaction 表示那次用户操作排在压缩摘要之后（压缩保留下来的旧消息都在摘要之前）。
+	humanTurn       bool
+	markerFresh     bool
+	afterCompaction bool
+	goalRounds      int
 }
 
 // NewCodexGuardWindowTracker 创建记录表；ttl 内没有新请求的对话会被清掉。
@@ -200,8 +202,9 @@ func (t *CodexGuardWindowTracker) observe(o codexGuardWindowObservation, now tim
 		entry.carriedGoal += entry.goalRounds
 		entry.window, entry.goalRounds = o.window, 0
 	}
-	// 用户发起这一轮或刚操作过，续跑从头数。刚压缩完的那次请求里，压缩保留下来的旧用户消息之后也没有模型输出，不能算。
-	if o.humanTurn || (o.markerFresh && !windowChanged) {
+	// 用户发起这一轮或刚操作过，续跑从头数。刚压缩完的那次请求里，压缩保留下来的旧用户消息之后也没有模型输出，不能算；
+	// 排在压缩摘要之后的才是新操作，比如先 /compact 再恢复目标。
+	if o.humanTurn || (o.markerFresh && (!windowChanged || o.afterCompaction)) {
 		entry.carriedGoal, entry.goalRounds = 0, 0
 	}
 	entry.goalRounds = max(entry.goalRounds, o.goalRounds)

@@ -19,6 +19,8 @@ const (
 	codexGuardReplyMax    = 6
 	// 一条对话两小时没有新请求，就不再记它压缩前的续跑次数。
 	codexGuardWindowTTL = 2 * time.Hour
+	// 单轮时长上限最多设 24 小时；计时表按最近一次请求算过期，一天没有新请求的对话不再记。
+	codexTurnLimitTTL = 24 * time.Hour
 )
 
 // applyCodexAutomationGuard 在转发前执行分组的 Codex 无人值守管控：去掉网关回过的调用；目标需要暂停时由网关回一个
@@ -45,9 +47,17 @@ func (h *OpenAIGatewayHandler) applyCodexAutomationGuard(
 		APIKeyID: apiKeyID,
 		Compact:  compact,
 		Windows:  h.codexGuardWindows,
+		Turns:    h.codexTurnLimits,
 	})
 	if decision.BodyChanged {
 		reqLog.Info("openai.codex_automation_guard_items_stripped")
+	}
+	if decision.WrapUp {
+		reqLog.Info("openai.codex_turn_limit",
+			zap.Int64("elapsed_s", int64(decision.TurnElapsed.Seconds())),
+			zap.Bool("insisted", decision.WrapUpInsisted),
+			zap.String("trigger", decision.Trigger),
+		)
 	}
 	if decision.PauseRetried {
 		reqLog.Warn("openai.codex_automation_guard",
@@ -175,7 +185,7 @@ func (h *OpenAIGatewayHandler) waitCodexSerialLane(
 	}
 }
 
-// rejectCodexWebSocketForAutomationGuard 在分组打开了过滤 Goal 或串行转发时，让 Codex 改用 HTTP：codex-rs 0.179
+// rejectCodexWebSocketForAutomationGuard 在分组打开了任一项 Codex 管控时，让 Codex 改用 HTTP：codex-rs 0.179
 // 收到 426 后本会话不再尝试 WebSocket，改走 HTTP（core/src/client.rs force_http_fallback），请求照常完成。
 // 暂停目标的调用只在 HTTP 路径上生成：WebSocket 增量帧接着上一个响应发，网关编的响应 id 上游不认识；
 // 串行排队也只在 HTTP 路径上做。

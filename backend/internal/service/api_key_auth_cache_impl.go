@@ -14,7 +14,7 @@ import (
 	"github.com/dgraph-io/ristretto"
 )
 
-const apiKeyAuthSnapshotVersion = 31 // v31: group codex_filter_goal and its forward effort, codex exec / subagent serial lanes; user-group max_reasoning_effort cap
+const apiKeyAuthSnapshotVersion = 32 // v32: group codex_turn_limit (minutes, effort) and codex_disable_computer_use; v31: group codex_filter_goal and its forward effort, codex exec / subagent serial lanes; user-group max_reasoning_effort cap
 
 type apiKeyAuthCacheConfig struct {
 	l1Size        int
@@ -450,6 +450,10 @@ func (s *APIKeyService) snapshotFromAPIKey(ctx context.Context, apiKey *APIKey) 
 			CodexFilterGoalEffort:           apiKey.Group.CodexFilterGoalEffort,
 			CodexExecSerial:                 apiKey.Group.CodexExecSerial,
 			CodexSubagentSerial:             apiKey.Group.CodexSubagentSerial,
+			CodexTurnLimit:                  apiKey.Group.CodexTurnLimit,
+			CodexTurnLimitMinutes:           apiKey.Group.CodexTurnLimitMinutes,
+			CodexTurnLimitEffort:            apiKey.Group.CodexTurnLimitEffort,
+			CodexDisableComputerUse:         apiKey.Group.CodexDisableComputerUse,
 			ReasoningEffortMappings:         apiKey.Group.ReasoningEffortMappings,
 			PeakRateEnabled:                 apiKey.Group.PeakRateEnabled,
 			PeakStart:                       apiKey.Group.PeakStart,
@@ -568,6 +572,10 @@ func (s *APIKeyService) snapshotToAPIKey(key string, snapshot *APIKeyAuthSnapsho
 			CodexFilterGoalEffort:           snapshot.Group.CodexFilterGoalEffort,
 			CodexExecSerial:                 snapshot.Group.CodexExecSerial,
 			CodexSubagentSerial:             snapshot.Group.CodexSubagentSerial,
+			CodexTurnLimit:                  snapshot.Group.CodexTurnLimit,
+			CodexTurnLimitMinutes:           snapshot.Group.CodexTurnLimitMinutes,
+			CodexTurnLimitEffort:            snapshot.Group.CodexTurnLimitEffort,
+			CodexDisableComputerUse:         snapshot.Group.CodexDisableComputerUse,
 			ReasoningEffortMappings:         snapshot.Group.ReasoningEffortMappings,
 			PeakRateEnabled:                 snapshot.Group.PeakRateEnabled,
 			PeakStart:                       snapshot.Group.PeakStart,

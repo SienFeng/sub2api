@@ -380,6 +380,26 @@ func CodexSubagentSerial(v bool) predicate.Group {
 	return predicate.Group(sql.FieldEQ(FieldCodexSubagentSerial, v))
 }
 
+// CodexTurnLimit applies equality check predicate on the "codex_turn_limit" field. It's identical to CodexTurnLimitEQ.
+func CodexTurnLimit(v bool) predicate.Group {
+	return predicate.Group(sql.FieldEQ(FieldCodexTurnLimit, v))
+}
+
+// CodexTurnLimitMinutes applies equality check predicate on the "codex_turn_limit_minutes" field. It's identical to CodexTurnLimitMinutesEQ.
+func CodexTurnLimitMinutes(v int) predicate.Group {
+	return predicate.Group(sql.FieldEQ(FieldCodexTurnLimitMinutes, v))
+}
+
+// CodexTurnLimitEffort applies equality check predicate on the "codex_turn_limit_effort" field. It's identical to CodexTurnLimitEffortEQ.
+func CodexTurnLimitEffort(v string) predicate.Group {
+	return predicate.Group(sql.FieldEQ(FieldCodexTurnLimitEffort, v))
+}
+
+// CodexDisableComputerUse applies equality check predicate on the "codex_disable_computer_use" field. It's identical to CodexDisableComputerUseEQ.
+func CodexDisableComputerUse(v bool) predicate.Group {
+	return predicate.Group(sql.FieldEQ(FieldCodexDisableComputerUse, v))
+}
+
 // ProfitControlEnabled applies equality check predicate on the "profit_control_enabled" field. It's identical to ProfitControlEnabledEQ.
 func ProfitControlEnabled(v bool) predicate.Group {
 	return predicate.Group(sql.FieldEQ(FieldProfitControlEnabled, v))
@@ -2873,6 +2893,131 @@ func CodexSubagentSerialEQ(v bool) predicate.Group {
 // CodexSubagentSerialNEQ applies the NEQ predicate on the "codex_subagent_serial" field.
 func CodexSubagentSerialNEQ(v bool) predicate.Group {
 	return predicate.Group(sql.FieldNEQ(FieldCodexSubagentSerial, v))
+}
+
+// CodexTurnLimitEQ applies the EQ predicate on the "codex_turn_limit" field.
+func CodexTurnLimitEQ(v bool) predicate.Group {
+	return predicate.Group(sql.FieldEQ(FieldCodexTurnLimit, v))
+}
+
+// CodexTurnLimitNEQ applies the NEQ predicate on the "codex_turn_limit" field.
+func CodexTurnLimitNEQ(v bool) predicate.Group {
+	return predicate.Group(sql.FieldNEQ(FieldCodexTurnLimit, v))
+}
+
+// CodexTurnLimitMinutesEQ applies the EQ predicate on the "codex_turn_limit_minutes" field.
+func CodexTurnLimitMinutesEQ(v int) predicate.Group {
+	return predicate.Group(sql.FieldEQ(FieldCodexTurnLimitMinutes, v))
+}
+
+// CodexTurnLimitMinutesNEQ applies the NEQ predicate on the "codex_turn_limit_minutes" field.
+func CodexTurnLimitMinutesNEQ(v int) predicate.Group {
+	return predicate.Group(sql.FieldNEQ(FieldCodexTurnLimitMinutes, v))
+}
+
+// CodexTurnLimitMinutesIn applies the In predicate on the "codex_turn_limit_minutes" field.
+func CodexTurnLimitMinutesIn(vs ...int) predicate.Group {
+	return predicate.Group(sql.FieldIn(FieldCodexTurnLimitMinutes, vs...))
+}
+
+// CodexTurnLimitMinutesNotIn applies the NotIn predicate on the "codex_turn_limit_minutes" field.
+func CodexTurnLimitMinutesNotIn(vs ...int) predicate.Group {
+	return predicate.Group(sql.FieldNotIn(FieldCodexTurnLimitMinutes, vs...))
+}
+
+// CodexTurnLimitMinutesGT applies the GT predicate on the "codex_turn_limit_minutes" field.
+func CodexTurnLimitMinutesGT(v int) predicate.Group {
+	return predicate.Group(sql.FieldGT(FieldCodexTurnLimitMinutes, v))
+}
+
+// CodexTurnLimitMinutesGTE applies the GTE predicate on the "codex_turn_limit_minutes" field.
+func CodexTurnLimitMinutesGTE(v int) predicate.Group {
+	return predicate.Group(sql.FieldGTE(FieldCodexTurnLimitMinutes, v))
+}
+
+// CodexTurnLimitMinutesLT applies the LT predicate on the "codex_turn_limit_minutes" field.
+func CodexTurnLimitMinutesLT(v int) predicate.Group {
+	return predicate.Group(sql.FieldLT(FieldCodexTurnLimitMinutes, v))
+}
+
+// CodexTurnLimitMinutesLTE applies the LTE predicate on the "codex_turn_limit_minutes" field.
+func CodexTurnLimitMinutesLTE(v int) predicate.Group {
+	return predicate.Group(sql.FieldLTE(FieldCodexTurnLimitMinutes, v))
+}
+
+// CodexTurnLimitEffortEQ applies the EQ predicate on the "codex_turn_limit_effort" field.
+func CodexTurnLimitEffortEQ(v string) predicate.Group {
+	return predicate.Group(sql.FieldEQ(FieldCodexTurnLimitEffort, v))
+}
+
+// CodexTurnLimitEffortNEQ applies the NEQ predicate on the "codex_turn_limit_effort" field.
+func CodexTurnLimitEffortNEQ(v string) predicate.Group {
+	return predicate.Group(sql.FieldNEQ(FieldCodexTurnLimitEffort, v))
+}
+
+// CodexTurnLimitEffortIn applies the In predicate on the "codex_turn_limit_effort" field.
+func CodexTurnLimitEffortIn(vs ...string) predicate.Group {
+	return predicate.Group(sql.FieldIn(FieldCodexTurnLimitEffort, vs...))
+}
+
+// CodexTurnLimitEffortNotIn applies the NotIn predicate on the "codex_turn_limit_effort" field.
+func CodexTurnLimitEffortNotIn(vs ...string) predicate.Group {
+	return predicate.Group(sql.FieldNotIn(FieldCodexTurnLimitEffort, vs...))
+}
+
+// CodexTurnLimitEffortGT applies the GT predicate on the "codex_turn_limit_effort" field.
+func CodexTurnLimitEffortGT(v string) predicate.Group {
+	return predicate.Group(sql.FieldGT(FieldCodexTurnLimitEffort, v))
+}
+
+// CodexTurnLimitEffortGTE applies the GTE predicate on the "codex_turn_limit_effort" field.
+func CodexTurnLimitEffortGTE(v string) predicate.Group {
+	return predicate.Group(sql.FieldGTE(FieldCodexTurnLimitEffort, v))
+}
+
+// CodexTurnLimitEffortLT applies the LT predicate on the "codex_turn_limit_effort" field.
+func CodexTurnLimitEffortLT(v string) predicate.Group {
+	return predicate.Group(sql.FieldLT(FieldCodexTurnLimitEffort, v))
+}
+
+// CodexTurnLimitEffortLTE applies the LTE predicate on the "codex_turn_limit_effort" field.
+func CodexTurnLimitEffortLTE(v string) predicate.Group {
+	return predicate.Group(sql.FieldLTE(FieldCodexTurnLimitEffort, v))
+}
+
+// CodexTurnLimitEffortContains applies the Contains predicate on the "codex_turn_limit_effort" field.
+func CodexTurnLimitEffortContains(v string) predicate.Group {
+	return predicate.Group(sql.FieldContains(FieldCodexTurnLimitEffort, v))
+}
+
+// CodexTurnLimitEffortHasPrefix applies the HasPrefix predicate on the "codex_turn_limit_effort" field.
+func CodexTurnLimitEffortHasPrefix(v string) predicate.Group {
+	return predicate.Group(sql.FieldHasPrefix(FieldCodexTurnLimitEffort, v))
+}
+
+// CodexTurnLimitEffortHasSuffix applies the HasSuffix predicate on the "codex_turn_limit_effort" field.
+func CodexTurnLimitEffortHasSuffix(v string) predicate.Group {
+	return predicate.Group(sql.FieldHasSuffix(FieldCodexTurnLimitEffort, v))
+}
+
+// CodexTurnLimitEffortEqualFold applies the EqualFold predicate on the "codex_turn_limit_effort" field.
+func CodexTurnLimitEffortEqualFold(v string) predicate.Group {
+	return predicate.Group(sql.FieldEqualFold(FieldCodexTurnLimitEffort, v))
+}
+
+// CodexTurnLimitEffortContainsFold applies the ContainsFold predicate on the "codex_turn_limit_effort" field.
+func CodexTurnLimitEffortContainsFold(v string) predicate.Group {
+	return predicate.Group(sql.FieldContainsFold(FieldCodexTurnLimitEffort, v))
+}
+
+// CodexDisableComputerUseEQ applies the EQ predicate on the "codex_disable_computer_use" field.
+func CodexDisableComputerUseEQ(v bool) predicate.Group {
+	return predicate.Group(sql.FieldEQ(FieldCodexDisableComputerUse, v))
+}
+
+// CodexDisableComputerUseNEQ applies the NEQ predicate on the "codex_disable_computer_use" field.
+func CodexDisableComputerUseNEQ(v bool) predicate.Group {
+	return predicate.Group(sql.FieldNEQ(FieldCodexDisableComputerUse, v))
 }
 
 // ProfitControlEnabledEQ applies the EQ predicate on the "profit_control_enabled" field.

@@ -62,11 +62,12 @@ func TestGroupMapperExposesCodexAutomationGuardOnlyToAdmins(t *testing.T) {
 	group := &service.Group{
 		ID: 8, Name: "codex", Platform: service.PlatformOpenAI, Status: service.StatusActive,
 		CodexFilterGoal: true, CodexFilterGoalEffort: "low", CodexExecSerial: true, CodexSubagentSerial: true,
+		CodexTurnLimit: true, CodexTurnLimitMinutes: 45, CodexTurnLimitEffort: "medium", CodexDisableComputerUse: true,
 	}
 
 	userJSON, err := json.Marshal(GroupFromService(group))
 	require.NoError(t, err)
-	for _, field := range []string{"codex_filter_goal", "codex_exec_serial", "codex_subagent_serial"} {
+	for _, field := range []string{"codex_filter_goal", "codex_exec_serial", "codex_subagent_serial", "codex_turn_limit", "codex_disable_computer_use"} {
 		require.NotContains(t, string(userJSON), field)
 	}
 
@@ -76,4 +77,8 @@ func TestGroupMapperExposesCodexAutomationGuardOnlyToAdmins(t *testing.T) {
 	require.Contains(t, string(adminJSON), `"codex_filter_goal_effort":"low"`)
 	require.Contains(t, string(adminJSON), `"codex_exec_serial":true`)
 	require.Contains(t, string(adminJSON), `"codex_subagent_serial":true`)
+	require.Contains(t, string(adminJSON), `"codex_turn_limit":true`)
+	require.Contains(t, string(adminJSON), `"codex_turn_limit_minutes":45`)
+	require.Contains(t, string(adminJSON), `"codex_turn_limit_effort":"medium"`)
+	require.Contains(t, string(adminJSON), `"codex_disable_computer_use":true`)
 }

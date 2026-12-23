@@ -1308,6 +1308,17 @@ export default {
         goalHint: 'Clients can still use /goal and requests are not rejected. Turns the goal starts on its own are rewritten into ordinary requests and forwarded at the effort chosen below (Medium by default, or the reasoning ceiling if that is lower); usage records still show the effort the user picked. After each user message, goal set or resume, the goal advances one turn on its own; then the gateway sets the goal to "paused" for the client (no text is inserted), and the user carries on by replying or resuming the goal. With this on, Codex clients in this group switch to HTTP automatically.',
         goalEffort: 'Goal forward effort'
       },
+      codexTurnControl: {
+        title: 'Codex turn length and computer control',
+        intro: 'No request is rejected and nothing fixed is sent back. With either on, Codex clients in this group switch to HTTP automatically. Saved settings apply to new requests at once; existing WebSocket sessions must reconnect. In composite groups, requests for a model whose candidate accounts include non-OpenAI platforms are not covered.',
+        turnLimit: 'Limit turn length',
+        turnLimitHint: 'Counted from the last time the user sent a message (or set or resumed a goal). Once a turn runs longer than this, the gateway has the model summarise what is done and what is left, then end the turn; replying "continue" picks the work up again and restarts the count. An unfinished goal stops continuing on its own after the limit and shows as "paused" until the user resumes it. Usage records still show the effort the user picked. The count restarts if the gateway restarts.',
+        minutes: 'Longest turn (minutes)',
+        minutesHint: '5 to 1440 minutes',
+        effort: 'Forward effort after the limit',
+        disableComputerUse: 'Disable computer and browser control',
+        disableComputerUseHint: 'The computer control and browser control tools of Codex (including the built-in node_repl) are removed from requests before forwarding, so the model normally no longer uses them; ordinary web search, file edits and commands still work. This is not a complete block: the client provides some tools locally, and a model that goes looking may still find them, or may operate the computer through command-line scripts.'
+      },
       codexAutomationGuard: {
         title: 'Codex request queueing',
         intro: 'Queueing only: no request is rejected and nothing fixed is sent back. Requests of the same kind are forwarded upstream one at a time; a request that waits more than 150 seconds is forwarded anyway. With any of them on, Codex clients in this group switch to HTTP automatically. Saved settings apply to new requests at once; existing WebSocket sessions must reconnect.',

@@ -266,6 +266,12 @@ func TestCodexGuardGoalPauseAckAndLoopBreaker(t *testing.T) {
 		require.NotContains(t, string(decision.Body), pauseID, tc.tail)
 	}
 
+	// 目标已暂停、这一轮被 Stop hook 拉回来：照常转发，不算客户端没接受暂停。
+	hooked := decideGuard(CodexAutomationGuard{GoalPause: true}, guardBody("goal", append(append([]string(nil), paused...), guardUser(guardHookPrompt))...), header)
+	require.Equal(t, CodexGuardForward, hooked.Action)
+	require.Equal(t, 2, hooked.GoalRounds)
+	require.False(t, hooked.PauseRetried)
+
 	// 结果以内容数组发回也能认出。
 	arrayOutput := `{"type":"function_call_output","call_id":` + guardJSON(pauseID) + `,"output":[{"type":"input_text","text":` + guardJSON(guardPausedGoalJSON) + `}]}`
 	require.Equal(t, CodexGuardReplyEnd, decideGuard(CodexAutomationGuard{GoalPause: true}, guardBody("goal", append(history, arrayOutput)...), header).Action)
@@ -327,6 +333,14 @@ func TestCodexGuardGoalCountSurvivesCompaction(t *testing.T) {
 	// 用户 /goal resume（新的 user_goal 说明）：重新计数，恢复后照常推进一轮。
 	resumed := []string{guardUser("接着把测试补上"), guardUser(guardCompactionSummary), guardAssistant("已暂停"), guardUser(guardGoalSet), guardUser(guardGoalContinuation)}
 	require.Equal(t, CodexGuardForward, c.decide("goal", "g5", 2, resumed...).Action)
+
+	// 用户先 /compact 再恢复目标：恢复排在压缩摘要之后，是新的操作，照常推进一轮，再下一轮才暂停。
+	for i, summary := range []string{guardUser(guardCompactionSummary), `{"type":"compaction","encrypted_content":"x"}`} {
+		afterCompact := []string{guardUser("接着把测试补上"), summary, guardUser(guardGoalSet), guardUser(guardGoalContinuation)}
+		require.Equal(t, CodexGuardForward, c.decide("goal", fmt.Sprintf("r%d", i), 3+i, afterCompact...).Action, i)
+		next := guardItems(afterCompact, []string{guardAssistant("ok"), guardUser(guardGoalContinuation)})
+		require.Equal(t, CodexGuardReplyGoalPause, c.decide("goal", fmt.Sprintf("s%d", i), 3+i, next...).Action, i)
+	}
 }
 
 func TestCodexGuardWindowTracker(t *testing.T) {

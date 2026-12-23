@@ -388,7 +388,20 @@ func sanitizeGroupCodexModeFilters(group *Group) {
 		group.CodexFilterGoalEffort = ""
 		group.CodexExecSerial = false
 		group.CodexSubagentSerial = false
+		group.CodexTurnLimit = false
+		group.CodexTurnLimitMinutes = CodexTurnLimitDefaultMinutes
+		group.CodexTurnLimitEffort = ""
+		group.CodexDisableComputerUse = false
 	}
+}
+
+// validateCodexTurnLimitMinutes 校验单轮时长上限的分钟数。
+func validateCodexTurnLimitMinutes(minutes int) error {
+	if minutes < CodexTurnLimitMinMinutes || minutes > CodexTurnLimitMaxMinutes {
+		return infraerrors.Newf(http.StatusBadRequest, "INVALID_CODEX_TURN_LIMIT_MINUTES",
+			"codex_turn_limit_minutes must be between %d and %d", CodexTurnLimitMinMinutes, CodexTurnLimitMaxMinutes)
+	}
+	return nil
 }
 
 // normalizeCodexModeFilterEffortInput 校验分组选的 Ultra / Persistent 转发档位，不认识的值直接报错，不悄悄改成默认。
@@ -464,6 +477,17 @@ func (s *adminServiceImpl) CreateGroup(ctx context.Context, input *CreateGroupIn
 	}
 	codexFilterGoalEffort, err := normalizeCodexModeFilterEffortInput(input.CodexFilterGoalEffort)
 	if err != nil {
+		return nil, err
+	}
+	codexTurnLimitEffort, err := normalizeCodexModeFilterEffortInput(input.CodexTurnLimitEffort)
+	if err != nil {
+		return nil, err
+	}
+	codexTurnLimitMinutes := input.CodexTurnLimitMinutes
+	if codexTurnLimitMinutes == 0 {
+		codexTurnLimitMinutes = CodexTurnLimitDefaultMinutes
+	}
+	if err := validateCodexTurnLimitMinutes(codexTurnLimitMinutes); err != nil {
 		return nil, err
 	}
 
@@ -685,6 +709,10 @@ func (s *adminServiceImpl) CreateGroup(ctx context.Context, input *CreateGroupIn
 		CodexFilterGoalEffort:       codexFilterGoalEffort,
 		CodexExecSerial:             input.CodexExecSerial,
 		CodexSubagentSerial:         input.CodexSubagentSerial,
+		CodexTurnLimit:              input.CodexTurnLimit,
+		CodexTurnLimitMinutes:       codexTurnLimitMinutes,
+		CodexTurnLimitEffort:        codexTurnLimitEffort,
+		CodexDisableComputerUse:     input.CodexDisableComputerUse,
 		ReasoningEffortMappings:     reasoningEffortMappings,
 	}
 	sanitizeGroupMessagesDispatchFields(group)
@@ -1154,6 +1182,25 @@ func (s *adminServiceImpl) UpdateGroup(ctx context.Context, id int64, input *Upd
 	}
 	if input.CodexSubagentSerial != nil {
 		group.CodexSubagentSerial = *input.CodexSubagentSerial
+	}
+	if input.CodexTurnLimit != nil {
+		group.CodexTurnLimit = *input.CodexTurnLimit
+	}
+	if input.CodexTurnLimitMinutes != nil {
+		if err := validateCodexTurnLimitMinutes(*input.CodexTurnLimitMinutes); err != nil {
+			return nil, err
+		}
+		group.CodexTurnLimitMinutes = *input.CodexTurnLimitMinutes
+	}
+	if input.CodexTurnLimitEffort != nil {
+		value, err := normalizeCodexModeFilterEffortInput(*input.CodexTurnLimitEffort)
+		if err != nil {
+			return nil, err
+		}
+		group.CodexTurnLimitEffort = value
+	}
+	if input.CodexDisableComputerUse != nil {
+		group.CodexDisableComputerUse = *input.CodexDisableComputerUse
 	}
 	sanitizeGroupMessagesDispatchFields(group)
 	sanitizeGroupOpenAIFast(group)

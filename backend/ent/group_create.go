@@ -1004,6 +1004,62 @@ func (_c *GroupCreate) SetNillableCodexSubagentSerial(v *bool) *GroupCreate {
 	return _c
 }
 
+// SetCodexTurnLimit sets the "codex_turn_limit" field.
+func (_c *GroupCreate) SetCodexTurnLimit(v bool) *GroupCreate {
+	_c.mutation.SetCodexTurnLimit(v)
+	return _c
+}
+
+// SetNillableCodexTurnLimit sets the "codex_turn_limit" field if the given value is not nil.
+func (_c *GroupCreate) SetNillableCodexTurnLimit(v *bool) *GroupCreate {
+	if v != nil {
+		_c.SetCodexTurnLimit(*v)
+	}
+	return _c
+}
+
+// SetCodexTurnLimitMinutes sets the "codex_turn_limit_minutes" field.
+func (_c *GroupCreate) SetCodexTurnLimitMinutes(v int) *GroupCreate {
+	_c.mutation.SetCodexTurnLimitMinutes(v)
+	return _c
+}
+
+// SetNillableCodexTurnLimitMinutes sets the "codex_turn_limit_minutes" field if the given value is not nil.
+func (_c *GroupCreate) SetNillableCodexTurnLimitMinutes(v *int) *GroupCreate {
+	if v != nil {
+		_c.SetCodexTurnLimitMinutes(*v)
+	}
+	return _c
+}
+
+// SetCodexTurnLimitEffort sets the "codex_turn_limit_effort" field.
+func (_c *GroupCreate) SetCodexTurnLimitEffort(v string) *GroupCreate {
+	_c.mutation.SetCodexTurnLimitEffort(v)
+	return _c
+}
+
+// SetNillableCodexTurnLimitEffort sets the "codex_turn_limit_effort" field if the given value is not nil.
+func (_c *GroupCreate) SetNillableCodexTurnLimitEffort(v *string) *GroupCreate {
+	if v != nil {
+		_c.SetCodexTurnLimitEffort(*v)
+	}
+	return _c
+}
+
+// SetCodexDisableComputerUse sets the "codex_disable_computer_use" field.
+func (_c *GroupCreate) SetCodexDisableComputerUse(v bool) *GroupCreate {
+	_c.mutation.SetCodexDisableComputerUse(v)
+	return _c
+}
+
+// SetNillableCodexDisableComputerUse sets the "codex_disable_computer_use" field if the given value is not nil.
+func (_c *GroupCreate) SetNillableCodexDisableComputerUse(v *bool) *GroupCreate {
+	if v != nil {
+		_c.SetCodexDisableComputerUse(*v)
+	}
+	return _c
+}
+
 // SetReasoningEffortMappings sets the "reasoning_effort_mappings" field.
 func (_c *GroupCreate) SetReasoningEffortMappings(v []domain.ReasoningEffortMapping) *GroupCreate {
 	_c.mutation.SetReasoningEffortMappings(v)
@@ -1385,6 +1441,22 @@ func (_c *GroupCreate) defaults() error {
 		v := group.DefaultCodexSubagentSerial
 		_c.mutation.SetCodexSubagentSerial(v)
 	}
+	if _, ok := _c.mutation.CodexTurnLimit(); !ok {
+		v := group.DefaultCodexTurnLimit
+		_c.mutation.SetCodexTurnLimit(v)
+	}
+	if _, ok := _c.mutation.CodexTurnLimitMinutes(); !ok {
+		v := group.DefaultCodexTurnLimitMinutes
+		_c.mutation.SetCodexTurnLimitMinutes(v)
+	}
+	if _, ok := _c.mutation.CodexTurnLimitEffort(); !ok {
+		v := group.DefaultCodexTurnLimitEffort
+		_c.mutation.SetCodexTurnLimitEffort(v)
+	}
+	if _, ok := _c.mutation.CodexDisableComputerUse(); !ok {
+		v := group.DefaultCodexDisableComputerUse
+		_c.mutation.SetCodexDisableComputerUse(v)
+	}
 	if _, ok := _c.mutation.ReasoningEffortMappings(); !ok {
 		v := group.DefaultReasoningEffortMappings
 		_c.mutation.SetReasoningEffortMappings(v)
@@ -1643,6 +1715,23 @@ func (_c *GroupCreate) check() error {
 	}
 	if _, ok := _c.mutation.CodexSubagentSerial(); !ok {
 		return &ValidationError{Name: "codex_subagent_serial", err: errors.New(`ent: missing required field "Group.codex_subagent_serial"`)}
+	}
+	if _, ok := _c.mutation.CodexTurnLimit(); !ok {
+		return &ValidationError{Name: "codex_turn_limit", err: errors.New(`ent: missing required field "Group.codex_turn_limit"`)}
+	}
+	if _, ok := _c.mutation.CodexTurnLimitMinutes(); !ok {
+		return &ValidationError{Name: "codex_turn_limit_minutes", err: errors.New(`ent: missing required field "Group.codex_turn_limit_minutes"`)}
+	}
+	if _, ok := _c.mutation.CodexTurnLimitEffort(); !ok {
+		return &ValidationError{Name: "codex_turn_limit_effort", err: errors.New(`ent: missing required field "Group.codex_turn_limit_effort"`)}
+	}
+	if v, ok := _c.mutation.CodexTurnLimitEffort(); ok {
+		if err := group.CodexTurnLimitEffortValidator(v); err != nil {
+			return &ValidationError{Name: "codex_turn_limit_effort", err: fmt.Errorf(`ent: validator failed for field "Group.codex_turn_limit_effort": %w`, err)}
+		}
+	}
+	if _, ok := _c.mutation.CodexDisableComputerUse(); !ok {
+		return &ValidationError{Name: "codex_disable_computer_use", err: errors.New(`ent: missing required field "Group.codex_disable_computer_use"`)}
 	}
 	if _, ok := _c.mutation.ReasoningEffortMappings(); !ok {
 		return &ValidationError{Name: "reasoning_effort_mappings", err: errors.New(`ent: missing required field "Group.reasoning_effort_mappings"`)}
@@ -1974,6 +2063,22 @@ func (_c *GroupCreate) createSpec() (*Group, *sqlgraph.CreateSpec) {
 	if value, ok := _c.mutation.CodexSubagentSerial(); ok {
 		_spec.SetField(group.FieldCodexSubagentSerial, field.TypeBool, value)
 		_node.CodexSubagentSerial = value
+	}
+	if value, ok := _c.mutation.CodexTurnLimit(); ok {
+		_spec.SetField(group.FieldCodexTurnLimit, field.TypeBool, value)
+		_node.CodexTurnLimit = value
+	}
+	if value, ok := _c.mutation.CodexTurnLimitMinutes(); ok {
+		_spec.SetField(group.FieldCodexTurnLimitMinutes, field.TypeInt, value)
+		_node.CodexTurnLimitMinutes = value
+	}
+	if value, ok := _c.mutation.CodexTurnLimitEffort(); ok {
+		_spec.SetField(group.FieldCodexTurnLimitEffort, field.TypeString, value)
+		_node.CodexTurnLimitEffort = value
+	}
+	if value, ok := _c.mutation.CodexDisableComputerUse(); ok {
+		_spec.SetField(group.FieldCodexDisableComputerUse, field.TypeBool, value)
+		_node.CodexDisableComputerUse = value
 	}
 	if value, ok := _c.mutation.ReasoningEffortMappings(); ok {
 		_spec.SetField(group.FieldReasoningEffortMappings, field.TypeJSON, value)
@@ -3272,6 +3377,60 @@ func (u *GroupUpsert) SetCodexSubagentSerial(v bool) *GroupUpsert {
 // UpdateCodexSubagentSerial sets the "codex_subagent_serial" field to the value that was provided on create.
 func (u *GroupUpsert) UpdateCodexSubagentSerial() *GroupUpsert {
 	u.SetExcluded(group.FieldCodexSubagentSerial)
+	return u
+}
+
+// SetCodexTurnLimit sets the "codex_turn_limit" field.
+func (u *GroupUpsert) SetCodexTurnLimit(v bool) *GroupUpsert {
+	u.Set(group.FieldCodexTurnLimit, v)
+	return u
+}
+
+// UpdateCodexTurnLimit sets the "codex_turn_limit" field to the value that was provided on create.
+func (u *GroupUpsert) UpdateCodexTurnLimit() *GroupUpsert {
+	u.SetExcluded(group.FieldCodexTurnLimit)
+	return u
+}
+
+// SetCodexTurnLimitMinutes sets the "codex_turn_limit_minutes" field.
+func (u *GroupUpsert) SetCodexTurnLimitMinutes(v int) *GroupUpsert {
+	u.Set(group.FieldCodexTurnLimitMinutes, v)
+	return u
+}
+
+// UpdateCodexTurnLimitMinutes sets the "codex_turn_limit_minutes" field to the value that was provided on create.
+func (u *GroupUpsert) UpdateCodexTurnLimitMinutes() *GroupUpsert {
+	u.SetExcluded(group.FieldCodexTurnLimitMinutes)
+	return u
+}
+
+// AddCodexTurnLimitMinutes adds v to the "codex_turn_limit_minutes" field.
+func (u *GroupUpsert) AddCodexTurnLimitMinutes(v int) *GroupUpsert {
+	u.Add(group.FieldCodexTurnLimitMinutes, v)
+	return u
+}
+
+// SetCodexTurnLimitEffort sets the "codex_turn_limit_effort" field.
+func (u *GroupUpsert) SetCodexTurnLimitEffort(v string) *GroupUpsert {
+	u.Set(group.FieldCodexTurnLimitEffort, v)
+	return u
+}
+
+// UpdateCodexTurnLimitEffort sets the "codex_turn_limit_effort" field to the value that was provided on create.
+func (u *GroupUpsert) UpdateCodexTurnLimitEffort() *GroupUpsert {
+	u.SetExcluded(group.FieldCodexTurnLimitEffort)
+	return u
+}
+
+// SetCodexDisableComputerUse sets the "codex_disable_computer_use" field.
+func (u *GroupUpsert) SetCodexDisableComputerUse(v bool) *GroupUpsert {
+	u.Set(group.FieldCodexDisableComputerUse, v)
+	return u
+}
+
+// UpdateCodexDisableComputerUse sets the "codex_disable_computer_use" field to the value that was provided on create.
+func (u *GroupUpsert) UpdateCodexDisableComputerUse() *GroupUpsert {
+	u.SetExcluded(group.FieldCodexDisableComputerUse)
 	return u
 }
 
@@ -4696,6 +4855,69 @@ func (u *GroupUpsertOne) SetCodexSubagentSerial(v bool) *GroupUpsertOne {
 func (u *GroupUpsertOne) UpdateCodexSubagentSerial() *GroupUpsertOne {
 	return u.Update(func(s *GroupUpsert) {
 		s.UpdateCodexSubagentSerial()
+	})
+}
+
+// SetCodexTurnLimit sets the "codex_turn_limit" field.
+func (u *GroupUpsertOne) SetCodexTurnLimit(v bool) *GroupUpsertOne {
+	return u.Update(func(s *GroupUpsert) {
+		s.SetCodexTurnLimit(v)
+	})
+}
+
+// UpdateCodexTurnLimit sets the "codex_turn_limit" field to the value that was provided on create.
+func (u *GroupUpsertOne) UpdateCodexTurnLimit() *GroupUpsertOne {
+	return u.Update(func(s *GroupUpsert) {
+		s.UpdateCodexTurnLimit()
+	})
+}
+
+// SetCodexTurnLimitMinutes sets the "codex_turn_limit_minutes" field.
+func (u *GroupUpsertOne) SetCodexTurnLimitMinutes(v int) *GroupUpsertOne {
+	return u.Update(func(s *GroupUpsert) {
+		s.SetCodexTurnLimitMinutes(v)
+	})
+}
+
+// AddCodexTurnLimitMinutes adds v to the "codex_turn_limit_minutes" field.
+func (u *GroupUpsertOne) AddCodexTurnLimitMinutes(v int) *GroupUpsertOne {
+	return u.Update(func(s *GroupUpsert) {
+		s.AddCodexTurnLimitMinutes(v)
+	})
+}
+
+// UpdateCodexTurnLimitMinutes sets the "codex_turn_limit_minutes" field to the value that was provided on create.
+func (u *GroupUpsertOne) UpdateCodexTurnLimitMinutes() *GroupUpsertOne {
+	return u.Update(func(s *GroupUpsert) {
+		s.UpdateCodexTurnLimitMinutes()
+	})
+}
+
+// SetCodexTurnLimitEffort sets the "codex_turn_limit_effort" field.
+func (u *GroupUpsertOne) SetCodexTurnLimitEffort(v string) *GroupUpsertOne {
+	return u.Update(func(s *GroupUpsert) {
+		s.SetCodexTurnLimitEffort(v)
+	})
+}
+
+// UpdateCodexTurnLimitEffort sets the "codex_turn_limit_effort" field to the value that was provided on create.
+func (u *GroupUpsertOne) UpdateCodexTurnLimitEffort() *GroupUpsertOne {
+	return u.Update(func(s *GroupUpsert) {
+		s.UpdateCodexTurnLimitEffort()
+	})
+}
+
+// SetCodexDisableComputerUse sets the "codex_disable_computer_use" field.
+func (u *GroupUpsertOne) SetCodexDisableComputerUse(v bool) *GroupUpsertOne {
+	return u.Update(func(s *GroupUpsert) {
+		s.SetCodexDisableComputerUse(v)
+	})
+}
+
+// UpdateCodexDisableComputerUse sets the "codex_disable_computer_use" field to the value that was provided on create.
+func (u *GroupUpsertOne) UpdateCodexDisableComputerUse() *GroupUpsertOne {
+	return u.Update(func(s *GroupUpsert) {
+		s.UpdateCodexDisableComputerUse()
 	})
 }
 
@@ -6296,6 +6518,69 @@ func (u *GroupUpsertBulk) SetCodexSubagentSerial(v bool) *GroupUpsertBulk {
 func (u *GroupUpsertBulk) UpdateCodexSubagentSerial() *GroupUpsertBulk {
 	return u.Update(func(s *GroupUpsert) {
 		s.UpdateCodexSubagentSerial()
+	})
+}
+
+// SetCodexTurnLimit sets the "codex_turn_limit" field.
+func (u *GroupUpsertBulk) SetCodexTurnLimit(v bool) *GroupUpsertBulk {
+	return u.Update(func(s *GroupUpsert) {
+		s.SetCodexTurnLimit(v)
+	})
+}
+
+// UpdateCodexTurnLimit sets the "codex_turn_limit" field to the value that was provided on create.
+func (u *GroupUpsertBulk) UpdateCodexTurnLimit() *GroupUpsertBulk {
+	return u.Update(func(s *GroupUpsert) {
+		s.UpdateCodexTurnLimit()
+	})
+}
+
+// SetCodexTurnLimitMinutes sets the "codex_turn_limit_minutes" field.
+func (u *GroupUpsertBulk) SetCodexTurnLimitMinutes(v int) *GroupUpsertBulk {
+	return u.Update(func(s *GroupUpsert) {
+		s.SetCodexTurnLimitMinutes(v)
+	})
+}
+
+// AddCodexTurnLimitMinutes adds v to the "codex_turn_limit_minutes" field.
+func (u *GroupUpsertBulk) AddCodexTurnLimitMinutes(v int) *GroupUpsertBulk {
+	return u.Update(func(s *GroupUpsert) {
+		s.AddCodexTurnLimitMinutes(v)
+	})
+}
+
+// UpdateCodexTurnLimitMinutes sets the "codex_turn_limit_minutes" field to the value that was provided on create.
+func (u *GroupUpsertBulk) UpdateCodexTurnLimitMinutes() *GroupUpsertBulk {
+	return u.Update(func(s *GroupUpsert) {
+		s.UpdateCodexTurnLimitMinutes()
+	})
+}
+
+// SetCodexTurnLimitEffort sets the "codex_turn_limit_effort" field.
+func (u *GroupUpsertBulk) SetCodexTurnLimitEffort(v string) *GroupUpsertBulk {
+	return u.Update(func(s *GroupUpsert) {
+		s.SetCodexTurnLimitEffort(v)
+	})
+}
+
+// UpdateCodexTurnLimitEffort sets the "codex_turn_limit_effort" field to the value that was provided on create.
+func (u *GroupUpsertBulk) UpdateCodexTurnLimitEffort() *GroupUpsertBulk {
+	return u.Update(func(s *GroupUpsert) {
+		s.UpdateCodexTurnLimitEffort()
+	})
+}
+
+// SetCodexDisableComputerUse sets the "codex_disable_computer_use" field.
+func (u *GroupUpsertBulk) SetCodexDisableComputerUse(v bool) *GroupUpsertBulk {
+	return u.Update(func(s *GroupUpsert) {
+		s.SetCodexDisableComputerUse(v)
+	})
+}
+
+// UpdateCodexDisableComputerUse sets the "codex_disable_computer_use" field to the value that was provided on create.
+func (u *GroupUpsertBulk) UpdateCodexDisableComputerUse() *GroupUpsertBulk {
+	return u.Update(func(s *GroupUpsert) {
+		s.UpdateCodexDisableComputerUse()
 	})
 }
 

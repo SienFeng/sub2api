@@ -170,6 +170,10 @@ func cloneGroupForDuplicate(source *Group, operationID string) *Group {
 		CodexFilterGoalEffort:       source.CodexFilterGoalEffort,
 		CodexExecSerial:             source.CodexExecSerial,
 		CodexSubagentSerial:         source.CodexSubagentSerial,
+		CodexTurnLimit:              source.CodexTurnLimit,
+		CodexTurnLimitMinutes:       source.CodexTurnLimitMinutes,
+		CodexTurnLimitEffort:        source.CodexTurnLimitEffort,
+		CodexDisableComputerUse:     source.CodexDisableComputerUse,
 		ReasoningEffortMappings:     append([]ReasoningEffortMapping(nil), source.ReasoningEffortMappings...),
 	}
 }

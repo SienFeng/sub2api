@@ -1686,6 +1686,92 @@
           </div>
         </div>
 
+        <!-- Codex 单轮时长与电脑控制（OpenAI 与 Composite 平台）：不拒绝请求，到点让模型自己总结并结束本轮 -->
+        <div
+          v-if="supportsGroupOpenAIFast(createForm.platform)"
+          data-testid="create-codex-turn-control"
+          class="border-t border-gray-200 dark:border-dark-400 pt-4 mt-4"
+        >
+          <h4 class="text-sm font-medium text-gray-700 dark:text-gray-300 mb-1">
+            {{ t("admin.groups.codexTurnControl.title") }}
+          </h4>
+          <p class="text-xs text-gray-500 dark:text-gray-400 mb-3">
+            {{ t("admin.groups.codexTurnControl.intro") }}
+          </p>
+          <div class="flex items-center justify-between gap-4">
+            <label class="text-sm text-gray-600 dark:text-gray-400">
+              {{ t("admin.groups.codexTurnControl.turnLimit") }}
+            </label>
+            <Toggle
+              data-testid="create-codex-turn-limit"
+              :aria-label="t('admin.groups.codexTurnControl.turnLimit')"
+              v-model="createForm.codex_turn_limit"
+            />
+          </div>
+          <p class="text-xs text-gray-500 dark:text-gray-400 mt-1">
+            {{ t("admin.groups.codexTurnControl.turnLimitHint") }}
+          </p>
+          <template v-if="createForm.codex_turn_limit">
+            <div class="flex items-center justify-between gap-4 mt-2">
+              <label
+                for="create-codex-turn-limit-minutes"
+                class="text-sm text-gray-600 dark:text-gray-400"
+              >
+                {{ t("admin.groups.codexTurnControl.minutes") }}
+              </label>
+              <input
+                id="create-codex-turn-limit-minutes"
+                data-testid="create-codex-turn-limit-minutes"
+                v-model.number="createForm.codex_turn_limit_minutes"
+                type="number"
+                inputmode="numeric"
+                step="1"
+                :min="codexTurnLimitMinMinutes"
+                :max="codexTurnLimitMaxMinutes"
+                required
+                aria-describedby="create-codex-turn-limit-minutes-hint"
+                class="input w-36 shrink-0"
+              />
+            </div>
+            <p
+              id="create-codex-turn-limit-minutes-hint"
+              class="text-xs text-gray-500 dark:text-gray-400 mt-1 text-right"
+            >
+              {{ t("admin.groups.codexTurnControl.minutesHint") }}
+            </p>
+            <div class="flex items-center justify-between gap-4 mt-2">
+              <label
+                for="create-codex-turn-limit-effort"
+                class="text-sm text-gray-600 dark:text-gray-400"
+              >
+                {{ t("admin.groups.codexTurnControl.effort") }}
+              </label>
+              <Select
+                id="create-codex-turn-limit-effort"
+                data-testid="create-codex-turn-limit-effort"
+                v-model="createForm.codex_turn_limit_effort"
+                :options="codexModeFilterEffortOptions"
+                :aria-label="t('admin.groups.codexTurnControl.effort')"
+                :searchable="false"
+                class="w-36 shrink-0"
+              />
+            </div>
+          </template>
+          <div class="flex items-center justify-between gap-4 mt-4">
+            <label class="text-sm text-gray-600 dark:text-gray-400">
+              {{ t("admin.groups.codexTurnControl.disableComputerUse") }}
+            </label>
+            <Toggle
+              data-testid="create-codex-disable-computer-use"
+              :aria-label="t('admin.groups.codexTurnControl.disableComputerUse')"
+              v-model="createForm.codex_disable_computer_use"
+            />
+          </div>
+          <p class="text-xs text-gray-500 dark:text-gray-400 mt-1">
+            {{ t("admin.groups.codexTurnControl.disableComputerUseHint") }}
+          </p>
+        </div>
+
         <!-- Codex 请求排队（OpenAI 与 Composite 平台）：不拒绝请求、不回固定内容，同类请求逐个转发 -->
         <div
           v-if="supportsGroupOpenAIFast(createForm.platform)"
@@ -3441,6 +3527,92 @@
           </div>
         </div>
 
+        <!-- Codex 单轮时长与电脑控制（OpenAI 与 Composite 平台）：不拒绝请求，到点让模型自己总结并结束本轮 -->
+        <div
+          v-if="supportsGroupOpenAIFast(editForm.platform)"
+          data-testid="edit-codex-turn-control"
+          class="border-t border-gray-200 dark:border-dark-400 pt-4 mt-4"
+        >
+          <h4 class="text-sm font-medium text-gray-700 dark:text-gray-300 mb-1">
+            {{ t("admin.groups.codexTurnControl.title") }}
+          </h4>
+          <p class="text-xs text-gray-500 dark:text-gray-400 mb-3">
+            {{ t("admin.groups.codexTurnControl.intro") }}
+          </p>
+          <div class="flex items-center justify-between gap-4">
+            <label class="text-sm text-gray-600 dark:text-gray-400">
+              {{ t("admin.groups.codexTurnControl.turnLimit") }}
+            </label>
+            <Toggle
+              data-testid="edit-codex-turn-limit"
+              :aria-label="t('admin.groups.codexTurnControl.turnLimit')"
+              v-model="editForm.codex_turn_limit"
+            />
+          </div>
+          <p class="text-xs text-gray-500 dark:text-gray-400 mt-1">
+            {{ t("admin.groups.codexTurnControl.turnLimitHint") }}
+          </p>
+          <template v-if="editForm.codex_turn_limit">
+            <div class="flex items-center justify-between gap-4 mt-2">
+              <label
+                for="edit-codex-turn-limit-minutes"
+                class="text-sm text-gray-600 dark:text-gray-400"
+              >
+                {{ t("admin.groups.codexTurnControl.minutes") }}
+              </label>
+              <input
+                id="edit-codex-turn-limit-minutes"
+                data-testid="edit-codex-turn-limit-minutes"
+                v-model.number="editForm.codex_turn_limit_minutes"
+                type="number"
+                inputmode="numeric"
+                step="1"
+                :min="codexTurnLimitMinMinutes"
+                :max="codexTurnLimitMaxMinutes"
+                required
+                aria-describedby="edit-codex-turn-limit-minutes-hint"
+                class="input w-36 shrink-0"
+              />
+            </div>
+            <p
+              id="edit-codex-turn-limit-minutes-hint"
+              class="text-xs text-gray-500 dark:text-gray-400 mt-1 text-right"
+            >
+              {{ t("admin.groups.codexTurnControl.minutesHint") }}
+            </p>
+            <div class="flex items-center justify-between gap-4 mt-2">
+              <label
+                for="edit-codex-turn-limit-effort"
+                class="text-sm text-gray-600 dark:text-gray-400"
+              >
+                {{ t("admin.groups.codexTurnControl.effort") }}
+              </label>
+              <Select
+                id="edit-codex-turn-limit-effort"
+                data-testid="edit-codex-turn-limit-effort"
+                v-model="editForm.codex_turn_limit_effort"
+                :options="codexModeFilterEffortOptions"
+                :aria-label="t('admin.groups.codexTurnControl.effort')"
+                :searchable="false"
+                class="w-36 shrink-0"
+              />
+            </div>
+          </template>
+          <div class="flex items-center justify-between gap-4 mt-4">
+            <label class="text-sm text-gray-600 dark:text-gray-400">
+              {{ t("admin.groups.codexTurnControl.disableComputerUse") }}
+            </label>
+            <Toggle
+              data-testid="edit-codex-disable-computer-use"
+              :aria-label="t('admin.groups.codexTurnControl.disableComputerUse')"
+              v-model="editForm.codex_disable_computer_use"
+            />
+          </div>
+          <p class="text-xs text-gray-500 dark:text-gray-400 mt-1">
+            {{ t("admin.groups.codexTurnControl.disableComputerUseHint") }}
+          </p>
+        </div>
+
         <!-- Codex 请求排队（OpenAI 与 Composite 平台）：不拒绝请求、不回固定内容，同类请求逐个转发 -->
         <div
           v-if="supportsGroupOpenAIFast(editForm.platform)"
@@ -4599,6 +4771,8 @@ import { createModelAllowlistCandidatesTracker } from "./modelAllowlistCandidate
 import {
   codexAutomationGuardFormFromAPI,
   codexAutomationGuardToAPI,
+  codexTurnLimitMaxMinutes,
+  codexTurnLimitMinMinutes,
   defaultCodexAutomationGuardForm,
 } from "./groupsCodexAutomationGuard";
 import { normalizeSupportedModelScopesForPlatform } from "./groupsSupportedModelScopes";

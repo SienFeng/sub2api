@@ -262,10 +262,14 @@ type CreateGroupRequest struct {
 	CodexFilterPersistentEffort string `json:"codex_filter_persistent_effort"`
 	// 过滤 Codex Goal 及其转发档位（low/medium/high/xhigh/max，空串为 medium）、codex exec 串行、子代理串行，
 	// 仅 OpenAI 与组合分组生效。
-	CodexFilterGoal       bool   `json:"codex_filter_goal"`
-	CodexFilterGoalEffort string `json:"codex_filter_goal_effort"`
-	CodexExecSerial       bool   `json:"codex_exec_serial"`
-	CodexSubagentSerial   bool   `json:"codex_subagent_serial"`
+	CodexFilterGoal         bool   `json:"codex_filter_goal"`
+	CodexFilterGoalEffort   string `json:"codex_filter_goal_effort"`
+	CodexExecSerial         bool   `json:"codex_exec_serial"`
+	CodexSubagentSerial     bool   `json:"codex_subagent_serial"`
+	CodexTurnLimit          bool   `json:"codex_turn_limit"`
+	CodexTurnLimitMinutes   int    `json:"codex_turn_limit_minutes"`
+	CodexTurnLimitEffort    string `json:"codex_turn_limit_effort"`
+	CodexDisableComputerUse bool   `json:"codex_disable_computer_use"`
 	// Anthropic/OpenAI 推理强度映射，可按模型精确名、前缀或后缀限定。
 	ReasoningEffortMappings []service.ReasoningEffortMapping `json:"reasoning_effort_mappings"`
 	// 从指定分组复制账号（创建后自动绑定）
@@ -351,10 +355,14 @@ type UpdateGroupRequest struct {
 	CodexFilterUltraEffort      *string `json:"codex_filter_ultra_effort"`
 	CodexFilterPersistentEffort *string `json:"codex_filter_persistent_effort"`
 	// 过滤 Codex Goal 及其转发档位、codex exec 串行、子代理串行；nil 不修改。
-	CodexFilterGoal       *bool   `json:"codex_filter_goal"`
-	CodexFilterGoalEffort *string `json:"codex_filter_goal_effort"`
-	CodexExecSerial       *bool   `json:"codex_exec_serial"`
-	CodexSubagentSerial   *bool   `json:"codex_subagent_serial"`
+	CodexFilterGoal         *bool   `json:"codex_filter_goal"`
+	CodexFilterGoalEffort   *string `json:"codex_filter_goal_effort"`
+	CodexExecSerial         *bool   `json:"codex_exec_serial"`
+	CodexSubagentSerial     *bool   `json:"codex_subagent_serial"`
+	CodexTurnLimit          *bool   `json:"codex_turn_limit"`
+	CodexTurnLimitMinutes   *int    `json:"codex_turn_limit_minutes"`
+	CodexTurnLimitEffort    *string `json:"codex_turn_limit_effort"`
+	CodexDisableComputerUse *bool   `json:"codex_disable_computer_use"`
 	// nil 不修改，空数组清空，非空数组替换。
 	ReasoningEffortMappings *[]service.ReasoningEffortMapping `json:"reasoning_effort_mappings"`
 	// 从指定分组复制账号（同步操作：先清空当前分组的账号绑定，再绑定源分组的账号）
@@ -763,6 +771,10 @@ func (h *GroupHandler) Create(c *gin.Context) {
 		CodexFilterGoalEffort:           req.CodexFilterGoalEffort,
 		CodexExecSerial:                 req.CodexExecSerial,
 		CodexSubagentSerial:             req.CodexSubagentSerial,
+		CodexTurnLimit:                  req.CodexTurnLimit,
+		CodexTurnLimitMinutes:           req.CodexTurnLimitMinutes,
+		CodexTurnLimitEffort:            req.CodexTurnLimitEffort,
+		CodexDisableComputerUse:         req.CodexDisableComputerUse,
 		ReasoningEffortMappings:         req.ReasoningEffortMappings,
 		CopyAccountsFromGroupIDs:        req.CopyAccountsFromGroupIDs,
 	})
@@ -920,6 +932,10 @@ func (h *GroupHandler) Update(c *gin.Context) {
 		CodexFilterGoalEffort:           req.CodexFilterGoalEffort,
 		CodexExecSerial:                 req.CodexExecSerial,
 		CodexSubagentSerial:             req.CodexSubagentSerial,
+		CodexTurnLimit:                  req.CodexTurnLimit,
+		CodexTurnLimitMinutes:           req.CodexTurnLimitMinutes,
+		CodexTurnLimitEffort:            req.CodexTurnLimitEffort,
+		CodexDisableComputerUse:         req.CodexDisableComputerUse,
 		ReasoningEffortMappings:         req.ReasoningEffortMappings,
 		CopyAccountsFromGroupIDs:        req.CopyAccountsFromGroupIDs,
 	})

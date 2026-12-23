@@ -138,6 +138,13 @@ type Group struct {
 	CodexFilterGoal       bool
 	CodexFilterGoalEffort string
 	// Codex 无人值守管控（见 DecideCodexAutomationGuard）：只排队，不拒绝、不回复。
+	// CodexTurnLimit：从用户最近一次操作算起，同一轮超过 CodexTurnLimitMinutes 分钟后按 CodexTurnLimitEffort
+	// （空为 low，不高于推理上限）转发，并让模型总结收尾。
+	CodexTurnLimit        bool
+	CodexTurnLimitMinutes int
+	CodexTurnLimitEffort  string
+	// CodexDisableComputerUse：转发 Codex 请求前去掉电脑和浏览器控制工具。
+	CodexDisableComputerUse bool
 	// CodexExecSerial：同一 API Key 的 codex exec 请求依次转发。
 	CodexExecSerial bool
 	// CodexSubagentSerial：同一主对话下的子代理请求依次转发。

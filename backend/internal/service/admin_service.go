@@ -321,10 +321,14 @@ type CreateGroupInput struct {
 	CodexFilterUltraEffort      string
 	CodexFilterPersistentEffort string
 	// 过滤 Codex Goal 及其转发档位（同 Ultra / Persistent）；codex exec 串行、子代理串行。仅 OpenAI 与组合分组生效。
-	CodexFilterGoal       bool
-	CodexFilterGoalEffort string
-	CodexExecSerial       bool
-	CodexSubagentSerial   bool
+	CodexFilterGoal         bool
+	CodexFilterGoalEffort   string
+	CodexExecSerial         bool
+	CodexSubagentSerial     bool
+	CodexTurnLimit          bool
+	CodexTurnLimitMinutes   int
+	CodexTurnLimitEffort    string
+	CodexDisableComputerUse bool
 	// ReasoningEffortMappings Anthropic/OpenAI 推理强度映射，可按模型精确名、前缀或后缀限定。
 	ReasoningEffortMappings []ReasoningEffortMapping
 	// 分组利润控制（五个 token 平台分组可启用；margin/buffer 为小数，nil 按 0 处理）
@@ -416,10 +420,14 @@ type UpdateGroupInput struct {
 	CodexFilterUltraEffort      *string
 	CodexFilterPersistentEffort *string
 	// 过滤 Codex Goal 及其转发档位、codex exec 串行、子代理串行；nil 表示未提供不改动。
-	CodexFilterGoal       *bool
-	CodexFilterGoalEffort *string
-	CodexExecSerial       *bool
-	CodexSubagentSerial   *bool
+	CodexFilterGoal         *bool
+	CodexFilterGoalEffort   *string
+	CodexExecSerial         *bool
+	CodexSubagentSerial     *bool
+	CodexTurnLimit          *bool
+	CodexTurnLimitMinutes   *int
+	CodexTurnLimitEffort    *string
+	CodexDisableComputerUse *bool
 	// ReasoningEffortMappings nil 表示不修改，空数组表示清空，非空数组表示替换。
 	ReasoningEffortMappings *[]ReasoningEffortMapping
 	// 分组利润控制（nil 表示不修改；margin/buffer 为小数）

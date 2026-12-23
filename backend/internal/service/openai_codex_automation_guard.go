@@ -50,6 +50,9 @@ const (
 	codexCompactionSummaryPrefix = "Another language model started to solve this problem and produced a summary of its thinking process."
 )
 
+// codexHookPromptPrefix 是 Stop hook 不让这一轮结束时，客户端追加的 user 消息（codex-rs protocol/src/items.rs）。
+const codexHookPromptPrefix = "<hook_prompt "
+
 // codexInternalUserMessagePrefixes 是客户端自己写的 user 消息（codex-rs core/src/context/contextual_user_message.rs），
 // 不是用户发的话。
 var codexInternalUserMessagePrefixes = []string{
@@ -63,6 +66,7 @@ var codexInternalUserMessagePrefixes = []string{
 	"<agent_message_board_notification>",
 	"<recommended_plugins>",
 	"<image_resize_notice>",
+	codexHookPromptPrefix,
 	"Warning: ",
 }
 
@@ -80,6 +84,11 @@ type CodexAutomationGuard struct {
 	ExecSerial bool
 	// SubagentSerial：同一主对话下的子代理请求依次转发。
 	SubagentSerial bool
+	// TurnLimit 大于 0 时，同一轮从用户最近一次操作算起超过它就让模型总结收尾；TurnLimitEffort 是收尾时的转发档位。
+	TurnLimit       time.Duration
+	TurnLimitEffort string
+	// DisableComputerUse：转发前去掉电脑和浏览器控制工具。
+	DisableComputerUse bool
 }
 
 // CodexAutomationGuardForGroup 读取分组的管控开关；只有 OpenAI 与组合分组会接 Codex 请求。
@@ -87,16 +96,26 @@ func CodexAutomationGuardForGroup(group *Group) CodexAutomationGuard {
 	if group == nil || !groupSupportsOpenAIFast(group.Platform) {
 		return CodexAutomationGuard{}
 	}
-	return CodexAutomationGuard{
-		GoalPause:      group.CodexFilterGoal,
-		ExecSerial:     group.CodexExecSerial,
-		SubagentSerial: group.CodexSubagentSerial,
+	guard := CodexAutomationGuard{
+		GoalPause:          group.CodexFilterGoal,
+		ExecSerial:         group.CodexExecSerial,
+		SubagentSerial:     group.CodexSubagentSerial,
+		DisableComputerUse: group.CodexDisableComputerUse,
 	}
+	if group.CodexTurnLimit {
+		minutes := group.CodexTurnLimitMinutes
+		if minutes <= 0 {
+			minutes = CodexTurnLimitDefaultMinutes
+		}
+		guard.TurnLimit = time.Duration(minutes) * time.Minute
+		guard.TurnLimitEffort = codexEffortWithinCeiling(codexModeFilterTarget(group.CodexTurnLimitEffort, codexDefaultTurnLimitEffort), group.MaxReasoningEffort)
+	}
+	return guard
 }
 
 // Enabled 报告是否打开了任一项管控。
 func (g CodexAutomationGuard) Enabled() bool {
-	return g.GoalPause || g.ExecSerial || g.SubagentSerial
+	return g.GoalPause || g.ExecSerial || g.SubagentSerial || g.TurnLimit > 0 || g.DisableComputerUse
 }
 
 // CodexGuardAction 是网关对一次请求的处理结果。
@@ -114,6 +133,7 @@ const (
 // 网关回复的原因，写进日志。
 const (
 	CodexGuardReasonGoalSingleTurn = "goal_single_turn"
+	CodexGuardReasonGoalTurnLimit  = "goal_turn_limit"
 	CodexGuardReasonGoalPaused     = "goal_paused"
 )
 
@@ -132,6 +152,8 @@ type CodexGuardRequest struct {
 	Compact bool
 	// Windows 记录压缩上下文之前数到的目标续跑次数；为 nil 时只看请求体。
 	Windows *CodexGuardWindowTracker
+	// Turns 记录每条对话这一轮的开始时间；为 nil 时不限单轮时长。
+	Turns *CodexTurnLimitTracker
 	// Now 为空时取当前时间（测试用）。
 	Now time.Time
 }
@@ -155,6 +177,13 @@ type CodexGuardDecision struct {
 	PauseRetried bool
 	// PauseFailed 表示客户端没能执行网关回的暂停调用，这次去掉该调用后照常转发。
 	PauseFailed bool
+	// WrapUp 表示这一轮超过了时长上限，Body 里加了收尾要求；WrapUpInsisted 表示已经要求过多次，换成更明确的措辞。
+	WrapUp         bool
+	WrapUpInsisted bool
+	// TurnElapsed 是这一轮已经用掉的时间，用于日志。
+	TurnElapsed time.Duration
+	// ComputerToolsRemoved 表示 Body 里去掉了电脑和浏览器控制工具。
+	ComputerToolsRemoved bool
 }
 
 // IsCodexGuardClientRequest 报告请求头是否来自 Codex 客户端（带回合信息，或 User-Agent / originator 是官方客户端）。
@@ -220,13 +249,14 @@ func readCodexGuardTurnContext(body []byte, header http.Header) codexGuardTurnCo
 		}
 		return ""
 	}
+	// 这几个值会存进计时表和计数表；从正文视图里取出的短字符串连着整个正文，要复制一份。
 	ctx.threadID = first("thread_id")
 	if ctx.threadID == "" {
-		ctx.threadID = strings.TrimSpace(view.Get("client_metadata.thread_id").String())
+		ctx.threadID = strings.Clone(strings.TrimSpace(view.Get("client_metadata.thread_id").String()))
 	}
 	ctx.turnID = first("turn_id")
 	if ctx.turnID == "" {
-		ctx.turnID = strings.TrimSpace(view.Get("client_metadata.turn_id").String())
+		ctx.turnID = strings.Clone(strings.TrimSpace(view.Get("client_metadata.turn_id").String()))
 	}
 	if number, windowID := first("window_number"), first("context_window_id"); number != "" || windowID != "" {
 		ctx.window = number + "/" + windowID
@@ -260,7 +290,7 @@ func readCodexGuardTurnContext(body []byte, header http.Header) codexGuardTurnCo
 		ctx.threadKey = strings.TrimSpace(header.Get(codexParentThreadIDHeader))
 	}
 	if ctx.threadKey == "" {
-		ctx.threadKey = strings.TrimSpace(view.Get("client_metadata.thread_id").String())
+		ctx.threadKey = strings.Clone(strings.TrimSpace(view.Get("client_metadata.thread_id").String()))
 	}
 	return ctx
 }
@@ -453,6 +483,14 @@ func isCodexCompactionItem(item gjson.Result) bool {
 	return false
 }
 
+func isCodexHookPromptMessage(item gjson.Result) bool {
+	if !isCodexUserRoleMessage(item) {
+		return false
+	}
+	texts := codexUserMessageTexts(item)
+	return len(texts) > 0 && strings.HasPrefix(strings.TrimSpace(texts[0]), codexHookPromptPrefix)
+}
+
 func isCodexGoalPauseCall(item gjson.Result) bool {
 	return item.Get("type").Str == "function_call" && strings.HasPrefix(item.Get("call_id").Str, codexGuardCallIDPrefix+codexGoalPauseCallTag)
 }
@@ -466,6 +504,8 @@ type codexGuardInputScan struct {
 	goalContinuations int
 	// pauseAttempted 表示最近一次用户操作之后网关已经回过暂停调用。
 	pauseAttempted bool
+	// goalPaused 表示那次暂停成功了，之后也没有新的续跑；这时还有请求来，是 Stop hook 不让这一轮结束。
+	goalPaused bool
 	// endsWithUser 表示最后一条是 user 消息（这一轮的第一次请求）。
 	endsWithUser bool
 	// awaitingPauseAck 表示最后一次模型输出是网关回的暂停调用，这次请求带着它的执行结果，之后没有开始新的一轮。
@@ -474,6 +514,12 @@ type codexGuardInputScan struct {
 	pauseApplied bool
 	// humanMarkerFresh 表示最近一次用户操作（用户消息或 /goal 设定、恢复）之后还没有模型输出，即用户刚刚操作过。
 	humanMarkerFresh bool
+	// goalTurnFresh 表示这是目标续跑刚开始的一轮，模型还没有输出。
+	goalTurnFresh bool
+	// humanAfterCompaction 表示最近一次用户操作排在压缩摘要之后（压缩保留下来的旧消息都在摘要之前）。
+	humanAfterCompaction bool
+	// hookPrompts 是最近一次用户操作之后 Stop hook 不让结束的次数。
+	hookPrompts int
 }
 
 // codexGoalPauseApplied 判断 update_goal 的执行结果是否显示目标已暂停。
@@ -498,9 +544,10 @@ func codexGoalPauseApplied(output gjson.Result) bool {
 
 func scanCodexGuardInput(items []gjson.Result) codexGuardInputScan {
 	scan := codexGuardInputScan{turnStart: -1}
-	humanMarker := -1
+	humanMarker, compaction := -1, -1
 	for i, item := range items {
 		if isCodexCompactionItem(item) {
+			compaction = i
 			scan.turnStart, scan.turnStartKind = i, codexMessageCompactionSummary
 			continue
 		}
@@ -513,16 +560,29 @@ func scanCodexGuardInput(items []gjson.Result) codexGuardInputScan {
 			scan.turnStart, scan.turnStartKind = i, kind
 		case codexMessageGoalContinuation, codexMessageHeartbeat, codexMessageCompactionSummary:
 			scan.turnStart, scan.turnStartKind = i, kind
+			if kind == codexMessageCompactionSummary {
+				compaction = i
+			}
 		}
 	}
-	lastModelOutput := -1
+	scan.humanAfterCompaction = compaction >= 0 && humanMarker > compaction
+	lastModelOutput, lastHookPrompt, pauseCallID := -1, -1, ""
 	for i, item := range items {
 		if i > humanMarker {
 			if isCodexUserRoleMessage(item) && classifyCodexUserMessage(item) == codexMessageGoalContinuation {
 				scan.goalContinuations++
+				scan.goalPaused = false
+			}
+			if isCodexHookPromptMessage(item) {
+				scan.hookPrompts++
+				lastHookPrompt = i
 			}
 			if isCodexGoalPauseCall(item) {
 				scan.pauseAttempted = true
+				pauseCallID = item.Get("call_id").Str
+			}
+			if pauseCallID != "" && item.Get("type").Str == "function_call_output" && item.Get("call_id").Str == pauseCallID {
+				scan.goalPaused = codexGoalPauseApplied(item.Get("output"))
 			}
 		}
 		if isCodexModelOutputItem(item) {
@@ -530,12 +590,13 @@ func scanCodexGuardInput(items []gjson.Result) codexGuardInputScan {
 		}
 	}
 	scan.humanMarkerFresh = humanMarker >= 0 && humanMarker > lastModelOutput
+	scan.goalTurnFresh = scan.turnStartKind == codexMessageGoalContinuation && scan.turnStart > lastModelOutput
 	if n := len(items); n > 0 {
 		scan.endsWithUser = isCodexUserRoleMessage(items[n-1])
 		if lastModelOutput >= 0 && lastModelOutput < n-1 && isCodexGoalPauseCall(items[lastModelOutput]) {
-			// 暂停调用之后又开始了一轮（用户发话、设定或恢复目标等）就不是回执，要照常转发。不能只看最后一条是不是
+			// 暂停调用之后又开始了一轮（用户发话、设定或恢复目标等）或被 Stop hook 拉回来就不是回执，要照常转发。不能只看最后一条是不是
 			// user 消息：过滤 Goal 会在用户消息后面补一条换档记录（用户所选档位高于 Goal 的转发档位时）。
-			scan.awaitingPauseAck = !scan.endsWithUser && scan.turnStart < lastModelOutput
+			scan.awaitingPauseAck = !scan.endsWithUser && max(scan.turnStart, lastHookPrompt) < lastModelOutput
 			callID := items[lastModelOutput].Get("call_id").Str
 			for _, item := range items[lastModelOutput+1:] {
 				if item.Get("type").Str == "function_call_output" && item.Get("call_id").Str == callID {
@@ -578,9 +639,24 @@ func StripCodexGuardItems(body []byte) ([]byte, bool) {
 	return updated, true
 }
 
-// DecideCodexAutomationGuard 判断一次 Responses 请求是照常转发，还是由网关回复。
-// 不认识的请求一律照常转发；只去掉网关回过的调用。
+// DecideCodexAutomationGuard 判断一次 Responses 请求是照常转发，还是由网关回复；照常转发时按分组开关改写转发的请求体
+// （去掉电脑和浏览器控制工具、超过单轮时长上限时要求收尾，后者会同步改 req.Header 里回合信息的档位）。
+// 超过时长上限后目标又自动开新一轮时，改为由网关回复暂停目标。
 func DecideCodexAutomationGuard(guard CodexAutomationGuard, req CodexGuardRequest) CodexGuardDecision {
+	decision := decideCodexGuardAction(guard, req)
+	if decision.Action != CodexGuardForward {
+		return decision
+	}
+	if guard.DisableComputerUse && readCodexGuardTurnContext(req.Body, req.Header).codex {
+		decision.Body, decision.ComputerToolsRemoved = StripCodexComputerUseTools(decision.Body)
+	}
+	applyCodexTurnLimit(guard, req, &decision)
+	return decision
+}
+
+// decideCodexGuardAction 决定照常转发还是由网关回复。
+// 不认识的请求一律照常转发；只去掉网关回过的调用。
+func decideCodexGuardAction(guard CodexAutomationGuard, req CodexGuardRequest) CodexGuardDecision {
 	decision := CodexGuardDecision{Action: CodexGuardForward, Body: req.Body}
 	if stripped, changed := StripCodexGuardItems(req.Body); changed {
 		decision.Body, decision.BodyChanged = stripped, true
@@ -623,11 +699,12 @@ func DecideCodexAutomationGuard(guard CodexAutomationGuard, req CodexGuardReques
 	}
 	// 客户端压缩过上下文时，请求体里只剩压缩之后的部分，加上压缩前数到的续跑次数。
 	decision.GoalRounds = req.Windows.observe(codexGuardWindowObservation{
-		key:         codexGuardWindowKey(req.APIKeyID, turn.threadID),
-		window:      turn.window,
-		humanTurn:   slices.Contains(codexHumanTurnTriggers, turn.trigger),
-		markerFresh: scan.humanMarkerFresh,
-		goalRounds:  scan.goalContinuations,
+		key:             codexGuardWindowKey(req.APIKeyID, turn.threadID),
+		window:          turn.window,
+		humanTurn:       slices.Contains(codexHumanTurnTriggers, turn.trigger),
+		markerFresh:     scan.humanMarkerFresh,
+		afterCompaction: scan.humanAfterCompaction,
+		goalRounds:      scan.goalContinuations,
 	}, now)
 
 	// 串行转发：codex exec 按 API Key，子代理按主对话。一次请求只排一个队，避免互相等待。
@@ -644,7 +721,7 @@ func DecideCodexAutomationGuard(guard CodexAutomationGuard, req CodexGuardReques
 		decision.GoalRounds >= 2 && canSynthesizeCodexGuardReply(req.Body, turn) {
 		if scan.pauseAttempted {
 			// 暂停过一次目标仍在续跑（客户端没接受暂停），不再重复，免得和客户端来回空转。
-			decision.PauseRetried = true
+			decision.PauseRetried = !scan.goalPaused
 		} else {
 			decision.Action, decision.Reason = CodexGuardReplyGoalPause, CodexGuardReasonGoalSingleTurn
 		}

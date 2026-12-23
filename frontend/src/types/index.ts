@@ -655,6 +655,11 @@ export interface AdminGroup extends Group {
   codex_filter_goal_effort: string
   codex_exec_serial: boolean
   codex_subagent_serial: boolean
+  /** 单轮时长上限（分钟）及到点后的转发档位（空字符串表示默认 low）；禁用电脑和浏览器控制 */
+  codex_turn_limit: boolean
+  codex_turn_limit_minutes: number
+  codex_turn_limit_effort: string
+  codex_disable_computer_use: boolean
   model_pricing: import('@/api/admin/channels').ChannelModelPricing[]
   // 分组利润控制（openai/anthropic/gemini/grok/antigravity 分组可启用；margin/buffer 为小数存储）。
   // 仅管理员可见：与 rate_multiplier 相乘即可反推上游成本上限，不得下放到 Group。
@@ -842,6 +847,10 @@ export interface CreateGroupRequest {
   codex_filter_goal_effort?: string
   codex_exec_serial?: boolean
   codex_subagent_serial?: boolean
+  codex_turn_limit?: boolean
+  codex_turn_limit_minutes?: number
+  codex_turn_limit_effort?: string
+  codex_disable_computer_use?: boolean
   model_pricing?: import('@/api/admin/channels').ChannelModelPricing[]
   allow_image_generation?: boolean
   allow_batch_image_generation?: boolean
@@ -919,6 +928,10 @@ export interface UpdateGroupRequest {
   codex_filter_goal_effort?: string
   codex_exec_serial?: boolean
   codex_subagent_serial?: boolean
+  codex_turn_limit?: boolean
+  codex_turn_limit_minutes?: number
+  codex_turn_limit_effort?: string
+  codex_disable_computer_use?: boolean
   model_pricing?: import('@/api/admin/channels').ChannelModelPricing[]
   allow_image_generation?: boolean
   allow_batch_image_generation?: boolean
