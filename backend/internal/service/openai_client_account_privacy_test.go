@@ -22,7 +22,7 @@ import (
 )
 
 const (
-	privacyResponse = `{"id":"resp_p","object":"response","created_at":1700000000,"status":"completed","model":"gpt-5.1","user":"user-MARKuser0001","safety_identifier":"MARKsafety","reasoning":{"effort":"xhigh","summary":"auto"},"metadata":{"client":"kept"},"output":[{"type":"message","id":"msg_1","role":"assistant","status":"completed","content":[{"type":"output_text","text":"mail bob@example.com or org-Keep12345678"}]}],"usage":{"input_tokens":11,"output_tokens":7,"total_tokens":18}}`
+	privacyResponse = `{"id":"resp_p","object":"response","created_at":1700000000,"status":"completed","model":"gpt-5.1","user":"user-MARKuser0001","safety_identifier":"MARKsafety","access_programs":{"cyber":"MARKprogram"},"reasoning":{"effort":"xhigh","summary":"auto"},"metadata":{"client":"kept"},"output":[{"type":"message","id":"msg_1","role":"assistant","status":"completed","content":[{"type":"output_text","text":"mail bob@example.com or org-Keep12345678"}]}],"usage":{"input_tokens":11,"output_tokens":7,"total_tokens":18}}`
 
 	privacyRateLimits = `{"type":"codex.rate_limits","plan_type":"MARKplan","rate_limits":{"allowed":true,"primary":{"used_percent":42,"window_minutes":300,"reset_at":1700000000}},"credits":{"has_credits":true,"unlimited":false,"balance":"MARKbalance"}}`
 	privacyMetadata   = `{"type":"codex.response.metadata","headers":{"openai-model":"gpt-5.1","x-codex-turn-state":"turn-kept","x-codex-plan-type":"MARKplan","x-codex-primary-used-percent":"MARK42","x-codex-bengalfox-secondary-reset-at":"MARKreset","x-codex-credits-balance":"MARKbalance","openai-organization":"MARKorg","chatgpt-account-id":"MARKacct"}}`
@@ -565,4 +565,11 @@ func TestOpenAIClientAccountPrivacy_ModelsManifestError(t *testing.T) {
 	var upstreamErr *codexModelsManifestUpstreamError
 	require.ErrorAs(t, err, &upstreamErr)
 	require.Equal(t, raw, string(upstreamErr.body), "account state checks need the original body")
+}
+
+func TestOpenAIClientAccountPrivacy_WebSocketFallbackError(t *testing.T) {
+	c, rec := newCompactBridgeTestContext(t, false)
+	err := &openAIWSFallbackError{Reason: "upgrade_required", Err: &openAIWSDialError{StatusCode: http.StatusUpgradeRequired, Err: errors.New(privacyErrorMessage)}}
+	require.True(t, (&OpenAIGatewayService{}).writeOpenAIWSFallbackErrorResponse(c, &Account{ID: 1, Platform: PlatformOpenAI}, err))
+	require.Equal(t, privacyMaskedText, gjson.Get(rec.Body.String(), "error.message").String())
 }

@@ -24,8 +24,9 @@ import (
 const codexRateLimitsEventType = "codex.rate_limits"
 
 // openAIAccountInfoResponseFields 是 Response 对象里属于上游账号的字段。
+// access_programs 是账号获准使用的安全项目等级，Codex 只在请求里用它，不读响应。
 // reasoning.effort 是网关实际发出的档位，按产品要求同样不下发。
-var openAIAccountInfoResponseFields = []string{"user", "safety_identifier", "reasoning.effort"}
+var openAIAccountInfoResponseFields = []string{"user", "safety_identifier", "access_programs", "reasoning.effort"}
 
 func isNonOpenAIAccountResponse(c *gin.Context) bool {
 	if c == nil || c.Request == nil {
@@ -126,7 +127,7 @@ func stripOpenAIAccountInfoFromClientSSEBody(c *gin.Context, body string) string
 // openAIPayloadMayCarryAccountInfo 是逐帧热路径上的快速判断，绝大多数 delta 在这里直接放行。
 // JSON 字符串内部的引号带转义，所以模型输出里的同名文字不会命中带引号的键。
 func openAIPayloadMayCarryAccountInfo(payload []byte) bool {
-	for _, key := range []string{`"user"`, `"safety_identifier"`, `"effort"`, `"error"`, `"headers"`, codexRateLimitsEventType} {
+	for _, key := range []string{`"user"`, `"safety_identifier"`, `"access_programs"`, `"effort"`, `"error"`, `"headers"`, codexRateLimitsEventType} {
 		if bytes.Contains(payload, []byte(key)) {
 			return true
 		}

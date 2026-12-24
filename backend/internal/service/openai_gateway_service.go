@@ -969,7 +969,7 @@ func (s *OpenAIGatewayService) writeOpenAIWSFallbackErrorResponse(c *gin.Context
 	c.JSON(statusCode, gin.H{
 		"error": gin.H{
 			"type":    errType,
-			"message": clientMessage,
+			"message": MaskOpenAIAccountIdentifiersForClient(c, clientMessage),
 		},
 	})
 	return true
