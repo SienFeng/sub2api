@@ -22186,6 +22186,9 @@ type GroupMutation struct {
 	addcodex_turn_limit_minutes             *int
 	codex_turn_limit_effort                 *string
 	codex_disable_computer_use              *bool
+	openai_sub_long_context_pricing         *bool
+	openai_long_context_threshold           *int
+	addopenai_long_context_threshold        *int
 	reasoning_effort_mappings               *[]domain.ReasoningEffortMapping
 	appendreasoning_effort_mappings         []domain.ReasoningEffortMapping
 	profit_control_enabled                  *bool
@@ -25940,6 +25943,98 @@ func (m *GroupMutation) ResetCodexDisableComputerUse() {
 	m.codex_disable_computer_use = nil
 }
 
+// SetOpenaiSubLongContextPricing sets the "openai_sub_long_context_pricing" field.
+func (m *GroupMutation) SetOpenaiSubLongContextPricing(b bool) {
+	m.openai_sub_long_context_pricing = &b
+}
+
+// OpenaiSubLongContextPricing returns the value of the "openai_sub_long_context_pricing" field in the mutation.
+func (m *GroupMutation) OpenaiSubLongContextPricing() (r bool, exists bool) {
+	v := m.openai_sub_long_context_pricing
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldOpenaiSubLongContextPricing returns the old "openai_sub_long_context_pricing" field's value of the Group entity.
+// If the Group object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *GroupMutation) OldOpenaiSubLongContextPricing(ctx context.Context) (v bool, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldOpenaiSubLongContextPricing is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldOpenaiSubLongContextPricing requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldOpenaiSubLongContextPricing: %w", err)
+	}
+	return oldValue.OpenaiSubLongContextPricing, nil
+}
+
+// ResetOpenaiSubLongContextPricing resets all changes to the "openai_sub_long_context_pricing" field.
+func (m *GroupMutation) ResetOpenaiSubLongContextPricing() {
+	m.openai_sub_long_context_pricing = nil
+}
+
+// SetOpenaiLongContextThreshold sets the "openai_long_context_threshold" field.
+func (m *GroupMutation) SetOpenaiLongContextThreshold(i int) {
+	m.openai_long_context_threshold = &i
+	m.addopenai_long_context_threshold = nil
+}
+
+// OpenaiLongContextThreshold returns the value of the "openai_long_context_threshold" field in the mutation.
+func (m *GroupMutation) OpenaiLongContextThreshold() (r int, exists bool) {
+	v := m.openai_long_context_threshold
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldOpenaiLongContextThreshold returns the old "openai_long_context_threshold" field's value of the Group entity.
+// If the Group object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *GroupMutation) OldOpenaiLongContextThreshold(ctx context.Context) (v int, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldOpenaiLongContextThreshold is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldOpenaiLongContextThreshold requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldOpenaiLongContextThreshold: %w", err)
+	}
+	return oldValue.OpenaiLongContextThreshold, nil
+}
+
+// AddOpenaiLongContextThreshold adds i to the "openai_long_context_threshold" field.
+func (m *GroupMutation) AddOpenaiLongContextThreshold(i int) {
+	if m.addopenai_long_context_threshold != nil {
+		*m.addopenai_long_context_threshold += i
+	} else {
+		m.addopenai_long_context_threshold = &i
+	}
+}
+
+// AddedOpenaiLongContextThreshold returns the value that was added to the "openai_long_context_threshold" field in this mutation.
+func (m *GroupMutation) AddedOpenaiLongContextThreshold() (r int, exists bool) {
+	v := m.addopenai_long_context_threshold
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// ResetOpenaiLongContextThreshold resets all changes to the "openai_long_context_threshold" field.
+func (m *GroupMutation) ResetOpenaiLongContextThreshold() {
+	m.openai_long_context_threshold = nil
+	m.addopenai_long_context_threshold = nil
+}
+
 // SetReasoningEffortMappings sets the "reasoning_effort_mappings" field.
 func (m *GroupMutation) SetReasoningEffortMappings(dem []domain.ReasoningEffortMapping) {
 	m.reasoning_effort_mappings = &dem
@@ -26497,7 +26592,7 @@ func (m *GroupMutation) Type() string {
 // order to get all numeric fields that were incremented/decremented, call
 // AddedFields().
 func (m *GroupMutation) Fields() []string {
-	fields := make([]string, 0, 81)
+	fields := make([]string, 0, 83)
 	if m.created_at != nil {
 		fields = append(fields, group.FieldCreatedAt)
 	}
@@ -26729,6 +26824,12 @@ func (m *GroupMutation) Fields() []string {
 	if m.codex_disable_computer_use != nil {
 		fields = append(fields, group.FieldCodexDisableComputerUse)
 	}
+	if m.openai_sub_long_context_pricing != nil {
+		fields = append(fields, group.FieldOpenaiSubLongContextPricing)
+	}
+	if m.openai_long_context_threshold != nil {
+		fields = append(fields, group.FieldOpenaiLongContextThreshold)
+	}
 	if m.reasoning_effort_mappings != nil {
 		fields = append(fields, group.FieldReasoningEffortMappings)
 	}
@@ -26903,6 +27004,10 @@ func (m *GroupMutation) Field(name string) (ent.Value, bool) {
 		return m.CodexTurnLimitEffort()
 	case group.FieldCodexDisableComputerUse:
 		return m.CodexDisableComputerUse()
+	case group.FieldOpenaiSubLongContextPricing:
+		return m.OpenaiSubLongContextPricing()
+	case group.FieldOpenaiLongContextThreshold:
+		return m.OpenaiLongContextThreshold()
 	case group.FieldReasoningEffortMappings:
 		return m.ReasoningEffortMappings()
 	case group.FieldProfitControlEnabled:
@@ -27074,6 +27179,10 @@ func (m *GroupMutation) OldField(ctx context.Context, name string) (ent.Value, e
 		return m.OldCodexTurnLimitEffort(ctx)
 	case group.FieldCodexDisableComputerUse:
 		return m.OldCodexDisableComputerUse(ctx)
+	case group.FieldOpenaiSubLongContextPricing:
+		return m.OldOpenaiSubLongContextPricing(ctx)
+	case group.FieldOpenaiLongContextThreshold:
+		return m.OldOpenaiLongContextThreshold(ctx)
 	case group.FieldReasoningEffortMappings:
 		return m.OldReasoningEffortMappings(ctx)
 	case group.FieldProfitControlEnabled:
@@ -27630,6 +27739,20 @@ func (m *GroupMutation) SetField(name string, value ent.Value) error {
 		}
 		m.SetCodexDisableComputerUse(v)
 		return nil
+	case group.FieldOpenaiSubLongContextPricing:
+		v, ok := value.(bool)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetOpenaiSubLongContextPricing(v)
+		return nil
+	case group.FieldOpenaiLongContextThreshold:
+		v, ok := value.(int)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetOpenaiLongContextThreshold(v)
+		return nil
 	case group.FieldReasoningEffortMappings:
 		v, ok := value.([]domain.ReasoningEffortMapping)
 		if !ok {
@@ -27744,6 +27867,9 @@ func (m *GroupMutation) AddedFields() []string {
 	if m.addcodex_turn_limit_minutes != nil {
 		fields = append(fields, group.FieldCodexTurnLimitMinutes)
 	}
+	if m.addopenai_long_context_threshold != nil {
+		fields = append(fields, group.FieldOpenaiLongContextThreshold)
+	}
 	if m.addprofit_min_margin != nil {
 		fields = append(fields, group.FieldProfitMinMargin)
 	}
@@ -27810,6 +27936,8 @@ func (m *GroupMutation) AddedField(name string) (ent.Value, bool) {
 		return m.AddedRpmLimit()
 	case group.FieldCodexTurnLimitMinutes:
 		return m.AddedCodexTurnLimitMinutes()
+	case group.FieldOpenaiLongContextThreshold:
+		return m.AddedOpenaiLongContextThreshold()
 	case group.FieldProfitMinMargin:
 		return m.AddedProfitMinMargin()
 	case group.FieldProfitSafetyBuffer:
@@ -28004,6 +28132,13 @@ func (m *GroupMutation) AddField(name string, value ent.Value) error {
 			return fmt.Errorf("unexpected type %T for field %s", value, name)
 		}
 		m.AddCodexTurnLimitMinutes(v)
+		return nil
+	case group.FieldOpenaiLongContextThreshold:
+		v, ok := value.(int)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.AddOpenaiLongContextThreshold(v)
 		return nil
 	case group.FieldProfitMinMargin:
 		v, ok := value.(float64)
@@ -28411,6 +28546,12 @@ func (m *GroupMutation) ResetField(name string) error {
 		return nil
 	case group.FieldCodexDisableComputerUse:
 		m.ResetCodexDisableComputerUse()
+		return nil
+	case group.FieldOpenaiSubLongContextPricing:
+		m.ResetOpenaiSubLongContextPricing()
+		return nil
+	case group.FieldOpenaiLongContextThreshold:
+		m.ResetOpenaiLongContextThreshold()
 		return nil
 	case group.FieldReasoningEffortMappings:
 		m.ResetReasoningEffortMappings()

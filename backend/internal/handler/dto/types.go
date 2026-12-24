@@ -191,6 +191,10 @@ type AdminGroup struct {
 	CodexTurnLimitMinutes   int    `json:"codex_turn_limit_minutes"`
 	CodexTurnLimitEffort    string `json:"codex_turn_limit_effort"`
 	CodexDisableComputerUse bool   `json:"codex_disable_computer_use"`
+	// 订阅账号也按长上下文阶梯收费
+	OpenAISubLongContextPricing bool `json:"openai_sub_long_context_pricing"`
+	// 长上下文加收起点（token），0 跟随官方
+	OpenAILongContextThreshold int `json:"openai_long_context_threshold"`
 
 	// 分组利润控制（五个 token 平台分组可启用；margin/buffer 为小数存储）。
 	// 仅管理员可见：这三个字段与同响应中的 rate_multiplier 相乘即可反推出

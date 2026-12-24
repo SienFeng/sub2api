@@ -1123,6 +1123,12 @@ export default {
         description: '匹配模型后覆盖渠道和内置价格。长上下文阶梯沿用官方/预设价卡，无需再手填区间。音频可用按次层级配置 realtime、tts、stt。',
         longContext: '启用长上下文阶梯定价',
         longContextHint: '勾选后按渠道区间或官方预设阶梯计费；关闭后默认按第一档，账号显式开启时除外。',
+        subLongContext: '订阅账号也按长上下文阶梯收费',
+        subLongContextHint: '默认关闭：用 ChatGPT 订阅账号跑 GPT-6.1、6.2、6.3 时，长上下文也不加收。勾选后按官方 API 阶梯向用户收费：总输入超过加收起点的整条请求，输入和缓存 2 倍、输出 1.5 倍。只对保存后的新请求生效。',
+        longContextThreshold: '加收起点（token）',
+        longContextThresholdPlaceholder: '跟随官方',
+        longContextThresholdHint: '留空则跟随官方，官方价格目录更新后自动生效。填写后固定用这个值，不再随官方变化，清空即恢复。适用于本分组所有带官方阶梯的 GPT 模型，渠道里自设的区间价不受影响。',
+        longContextOfficial: '当前官方起点：{value}',
         add: '添加模型价格'
       },
       voicePricing: {

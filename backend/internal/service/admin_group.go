@@ -377,7 +377,8 @@ func sanitizeGroupOpenAIFast(group *Group) {
 	}
 }
 
-// sanitizeGroupCodexModeFilters 只有 OpenAI 与组合分组会接 Codex 请求，其它平台不保存这些开关和转发档位。
+// sanitizeGroupCodexModeFilters 只有 OpenAI 与组合分组会接 Codex 请求，其它平台不保存这些开关、转发档位和
+// 长上下文收费设置。
 func sanitizeGroupCodexModeFilters(group *Group) {
 	if group != nil && !groupSupportsOpenAIFast(group.Platform) {
 		group.CodexFilterUltra = false
@@ -392,7 +393,21 @@ func sanitizeGroupCodexModeFilters(group *Group) {
 		group.CodexTurnLimitMinutes = CodexTurnLimitDefaultMinutes
 		group.CodexTurnLimitEffort = ""
 		group.CodexDisableComputerUse = false
+		group.OpenAISubLongContextPricing = false
+		group.OpenAILongContextThreshold = 0
 	}
+}
+
+// maxOpenAILongContextThreshold 远高于现有模型的上下文窗口，只用来挡住误填的多余位数。
+const maxOpenAILongContextThreshold = 100_000_000
+
+// validateOpenAILongContextThreshold 校验长上下文加收起点；0 表示跟随官方。
+func validateOpenAILongContextThreshold(threshold int) error {
+	if threshold < 0 || threshold > maxOpenAILongContextThreshold {
+		return infraerrors.Newf(http.StatusBadRequest, "INVALID_OPENAI_LONG_CONTEXT_THRESHOLD",
+			"openai_long_context_threshold must be between 0 and %d", maxOpenAILongContextThreshold)
+	}
+	return nil
 }
 
 // validateCodexTurnLimitMinutes 校验单轮时长上限的分钟数。
@@ -488,6 +503,9 @@ func (s *adminServiceImpl) CreateGroup(ctx context.Context, input *CreateGroupIn
 		codexTurnLimitMinutes = CodexTurnLimitDefaultMinutes
 	}
 	if err := validateCodexTurnLimitMinutes(codexTurnLimitMinutes); err != nil {
+		return nil, err
+	}
+	if err := validateOpenAILongContextThreshold(input.OpenAILongContextThreshold); err != nil {
 		return nil, err
 	}
 
@@ -713,6 +731,8 @@ func (s *adminServiceImpl) CreateGroup(ctx context.Context, input *CreateGroupIn
 		CodexTurnLimitMinutes:       codexTurnLimitMinutes,
 		CodexTurnLimitEffort:        codexTurnLimitEffort,
 		CodexDisableComputerUse:     input.CodexDisableComputerUse,
+		OpenAISubLongContextPricing: input.OpenAISubLongContextPricing,
+		OpenAILongContextThreshold:  input.OpenAILongContextThreshold,
 		ReasoningEffortMappings:     reasoningEffortMappings,
 	}
 	sanitizeGroupMessagesDispatchFields(group)
@@ -1201,6 +1221,15 @@ func (s *adminServiceImpl) UpdateGroup(ctx context.Context, id int64, input *Upd
 	}
 	if input.CodexDisableComputerUse != nil {
 		group.CodexDisableComputerUse = *input.CodexDisableComputerUse
+	}
+	if input.OpenAISubLongContextPricing != nil {
+		group.OpenAISubLongContextPricing = *input.OpenAISubLongContextPricing
+	}
+	if input.OpenAILongContextThreshold != nil {
+		if err := validateOpenAILongContextThreshold(*input.OpenAILongContextThreshold); err != nil {
+			return nil, err
+		}
+		group.OpenAILongContextThreshold = *input.OpenAILongContextThreshold
 	}
 	sanitizeGroupMessagesDispatchFields(group)
 	sanitizeGroupOpenAIFast(group)

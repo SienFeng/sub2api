@@ -170,6 +170,10 @@ const (
 	FieldCodexTurnLimitEffort = "codex_turn_limit_effort"
 	// FieldCodexDisableComputerUse holds the string denoting the codex_disable_computer_use field in the database.
 	FieldCodexDisableComputerUse = "codex_disable_computer_use"
+	// FieldOpenaiSubLongContextPricing holds the string denoting the openai_sub_long_context_pricing field in the database.
+	FieldOpenaiSubLongContextPricing = "openai_sub_long_context_pricing"
+	// FieldOpenaiLongContextThreshold holds the string denoting the openai_long_context_threshold field in the database.
+	FieldOpenaiLongContextThreshold = "openai_long_context_threshold"
 	// FieldReasoningEffortMappings holds the string denoting the reasoning_effort_mappings field in the database.
 	FieldReasoningEffortMappings = "reasoning_effort_mappings"
 	// FieldProfitControlEnabled holds the string denoting the profit_control_enabled field in the database.
@@ -330,6 +334,8 @@ var Columns = []string{
 	FieldCodexTurnLimitMinutes,
 	FieldCodexTurnLimitEffort,
 	FieldCodexDisableComputerUse,
+	FieldOpenaiSubLongContextPricing,
+	FieldOpenaiLongContextThreshold,
 	FieldReasoningEffortMappings,
 	FieldProfitControlEnabled,
 	FieldProfitMinMargin,
@@ -509,6 +515,10 @@ var (
 	CodexTurnLimitEffortValidator func(string) error
 	// DefaultCodexDisableComputerUse holds the default value on creation for the "codex_disable_computer_use" field.
 	DefaultCodexDisableComputerUse bool
+	// DefaultOpenaiSubLongContextPricing holds the default value on creation for the "openai_sub_long_context_pricing" field.
+	DefaultOpenaiSubLongContextPricing bool
+	// DefaultOpenaiLongContextThreshold holds the default value on creation for the "openai_long_context_threshold" field.
+	DefaultOpenaiLongContextThreshold int
 	// DefaultReasoningEffortMappings holds the default value on creation for the "reasoning_effort_mappings" field.
 	DefaultReasoningEffortMappings []domain.ReasoningEffortMapping
 	// DefaultProfitControlEnabled holds the default value on creation for the "profit_control_enabled" field.
@@ -870,6 +880,16 @@ func ByCodexTurnLimitEffort(opts ...sql.OrderTermOption) OrderOption {
 // ByCodexDisableComputerUse orders the results by the codex_disable_computer_use field.
 func ByCodexDisableComputerUse(opts ...sql.OrderTermOption) OrderOption {
 	return sql.OrderByField(FieldCodexDisableComputerUse, opts...).ToFunc()
+}
+
+// ByOpenaiSubLongContextPricing orders the results by the openai_sub_long_context_pricing field.
+func ByOpenaiSubLongContextPricing(opts ...sql.OrderTermOption) OrderOption {
+	return sql.OrderByField(FieldOpenaiSubLongContextPricing, opts...).ToFunc()
+}
+
+// ByOpenaiLongContextThreshold orders the results by the openai_long_context_threshold field.
+func ByOpenaiLongContextThreshold(opts ...sql.OrderTermOption) OrderOption {
+	return sql.OrderByField(FieldOpenaiLongContextThreshold, opts...).ToFunc()
 }
 
 // ByProfitControlEnabled orders the results by the profit_control_enabled field.

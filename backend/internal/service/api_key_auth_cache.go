@@ -145,6 +145,10 @@ type APIKeyAuthGroupSnapshot struct {
 	CodexTurnLimitMinutes   int    `json:"codex_turn_limit_minutes,omitempty"`
 	CodexTurnLimitEffort    string `json:"codex_turn_limit_effort,omitempty"`
 	CodexDisableComputerUse bool   `json:"codex_disable_computer_use,omitempty"`
+	// 订阅账号也按长上下文阶梯收费
+	OpenAISubLongContextPricing bool `json:"openai_sub_long_context_pricing,omitempty"`
+	// 长上下文加收起点（token），0 跟随官方
+	OpenAILongContextThreshold int `json:"openai_long_context_threshold,omitempty"`
 	// ReasoningEffortMappings rewrites explicit effort values before the ceiling.
 	ReasoningEffortMappings []ReasoningEffortMapping `json:"reasoning_effort_mappings"`
 

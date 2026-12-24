@@ -1126,6 +1126,12 @@ export default {
         description: 'Overrides channel and built-in prices for matching models. Long-context tiers come from official presets — do not enter custom intervals. Use per-request tiers such as realtime, tts, and stt for audio.',
         longContext: 'Enable long-context tier pricing',
         longContextHint: 'When checked, channel intervals or official preset tiers apply. Otherwise the first tier is used unless the account explicitly enables long-context billing.',
+        subLongContext: 'Also charge long-context tiers on subscription accounts',
+        subLongContextHint: 'Off by default: GPT-6.1, 6.2 and 6.3 requests served by ChatGPT subscription accounts are not charged extra for long context. When checked, users are charged the official API tier: for any request whose total input is above the threshold, input and cache cost 2x and output 1.5x for the whole request. Applies to new requests after saving.',
+        longContextThreshold: 'Long-context threshold (tokens)',
+        longContextThresholdPlaceholder: 'Follow official',
+        longContextThresholdHint: 'Leave empty to follow the official value, which updates automatically with the official price catalog. A number you enter stays fixed until you clear it. Applies to every GPT model with an official tier in this group; custom channel intervals are not affected.',
+        longContextOfficial: 'Current official threshold: {value}',
         add: 'Add model price'
       },
       voicePricing: {

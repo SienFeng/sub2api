@@ -270,6 +270,10 @@ type CreateGroupRequest struct {
 	CodexTurnLimitMinutes   int    `json:"codex_turn_limit_minutes"`
 	CodexTurnLimitEffort    string `json:"codex_turn_limit_effort"`
 	CodexDisableComputerUse bool   `json:"codex_disable_computer_use"`
+	// 订阅账号也按长上下文阶梯收费
+	OpenAISubLongContextPricing bool `json:"openai_sub_long_context_pricing"`
+	// 长上下文加收起点（token），0 跟随官方
+	OpenAILongContextThreshold int `json:"openai_long_context_threshold"`
 	// Anthropic/OpenAI 推理强度映射，可按模型精确名、前缀或后缀限定。
 	ReasoningEffortMappings []service.ReasoningEffortMapping `json:"reasoning_effort_mappings"`
 	// 从指定分组复制账号（创建后自动绑定）
@@ -363,6 +367,10 @@ type UpdateGroupRequest struct {
 	CodexTurnLimitMinutes   *int    `json:"codex_turn_limit_minutes"`
 	CodexTurnLimitEffort    *string `json:"codex_turn_limit_effort"`
 	CodexDisableComputerUse *bool   `json:"codex_disable_computer_use"`
+	// 订阅账号也按长上下文阶梯收费
+	OpenAISubLongContextPricing *bool `json:"openai_sub_long_context_pricing"`
+	// 长上下文加收起点（token），0 跟随官方
+	OpenAILongContextThreshold *int `json:"openai_long_context_threshold"`
 	// nil 不修改，空数组清空，非空数组替换。
 	ReasoningEffortMappings *[]service.ReasoningEffortMapping `json:"reasoning_effort_mappings"`
 	// 从指定分组复制账号（同步操作：先清空当前分组的账号绑定，再绑定源分组的账号）
@@ -775,6 +783,8 @@ func (h *GroupHandler) Create(c *gin.Context) {
 		CodexTurnLimitMinutes:           req.CodexTurnLimitMinutes,
 		CodexTurnLimitEffort:            req.CodexTurnLimitEffort,
 		CodexDisableComputerUse:         req.CodexDisableComputerUse,
+		OpenAISubLongContextPricing:     req.OpenAISubLongContextPricing,
+		OpenAILongContextThreshold:      req.OpenAILongContextThreshold,
 		ReasoningEffortMappings:         req.ReasoningEffortMappings,
 		CopyAccountsFromGroupIDs:        req.CopyAccountsFromGroupIDs,
 	})
@@ -936,6 +946,8 @@ func (h *GroupHandler) Update(c *gin.Context) {
 		CodexTurnLimitMinutes:           req.CodexTurnLimitMinutes,
 		CodexTurnLimitEffort:            req.CodexTurnLimitEffort,
 		CodexDisableComputerUse:         req.CodexDisableComputerUse,
+		OpenAISubLongContextPricing:     req.OpenAISubLongContextPricing,
+		OpenAILongContextThreshold:      req.OpenAILongContextThreshold,
 		ReasoningEffortMappings:         req.ReasoningEffortMappings,
 		CopyAccountsFromGroupIDs:        req.CopyAccountsFromGroupIDs,
 	})

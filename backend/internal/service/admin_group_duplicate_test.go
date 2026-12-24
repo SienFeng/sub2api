@@ -193,6 +193,8 @@ func TestDuplicateGroupCopiesConfigurationDeeplyAndResetsRuntimeState(t *testing
 		CodexTurnLimitMinutes:       45,
 		CodexTurnLimitEffort:        "medium",
 		CodexDisableComputerUse:     true,
+		OpenAISubLongContextPricing: true,
+		OpenAILongContextThreshold:  400000,
 		ReasoningEffortMappings:     []ReasoningEffortMapping{{From: "max", To: "xhigh"}},
 		CreatedAt:                   createdAt,
 		UpdatedAt:                   createdAt,
@@ -246,6 +248,8 @@ func TestDuplicateGroupCopiesConfigurationDeeplyAndResetsRuntimeState(t *testing
 	require.Equal(t, 45, duplicate.CodexTurnLimitMinutes)
 	require.Equal(t, "medium", duplicate.CodexTurnLimitEffort)
 	require.True(t, duplicate.CodexDisableComputerUse)
+	require.True(t, duplicate.OpenAISubLongContextPricing)
+	require.Equal(t, 400000, duplicate.OpenAILongContextThreshold)
 	require.Equal(t, source.ReasoningEffortMappings, duplicate.ReasoningEffortMappings)
 	require.EqualValues(t, 2, duplicate.AccountCount)
 	require.EqualValues(t, 2, duplicate.ActiveAccountCount)

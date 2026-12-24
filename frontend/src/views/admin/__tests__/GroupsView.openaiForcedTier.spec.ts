@@ -46,6 +46,9 @@ vi.mock("@/api/admin", () => ({
   },
 }));
 
+const { getModelDefaultPricing } = vi.hoisted(() => ({ getModelDefaultPricing: vi.fn(async () => ({ found: false })) }));
+vi.mock("@/api/admin/channels", () => ({ default: { getModelDefaultPricing } }));
+
 vi.mock("@/stores/app", () => ({
   useAppStore: () => ({
     showError: vi.fn(),
@@ -82,6 +85,8 @@ const sourceGroup = {
   weekly_limit_usd: null,
   monthly_limit_usd: null,
   long_context_pricing_enabled: true,
+  openai_sub_long_context_pricing: false,
+  openai_long_context_threshold: 0,
   force_openai_fast: false,
   force_openai_ultrafast: false,
   free_openai_fast: false,
@@ -623,6 +628,141 @@ describe("GroupsView Codex unattended-run controls", () => {
       codex_subagent_serial: false,
     });
 
+    wrapper.unmount();
+  });
+});
+
+describe("GroupsView long-context pricing for subscription accounts", () => {
+  const selector = '[data-testid="openai-sub-long-context-pricing"]';
+  const checked = (wrapper: ReturnType<typeof mountView>) =>
+    (wrapper.get(selector).element as HTMLInputElement).checked;
+  // 总开关是同一个分区里排在前面的那个复选框。
+  const ladder = (wrapper: ReturnType<typeof mountView>) =>
+    wrapper
+      .findAll("label")
+      .find((label) => label.text().includes("admin.groups.modelPricing.longContextHint"))!
+      .get("input");
+
+  beforeEach(() => {
+    localStorage.clear();
+    listGroups.mockReset();
+    updateGroup.mockReset();
+    createGroup.mockReset();
+    getModelAllowlistCandidates.mockResolvedValue([]);
+    getUsageSummary.mockResolvedValue([]);
+    getCapacitySummary.mockResolvedValue([]);
+    getLiveCapability.mockResolvedValue({ supported: false });
+    updateGroup.mockResolvedValue({});
+    createGroup.mockResolvedValue({});
+    getModelDefaultPricing.mockReset();
+    getModelDefaultPricing.mockResolvedValue({ found: true, long_context_threshold: 272000 });
+  });
+
+  const threshold = '[data-testid="openai-long-context-threshold"]';
+
+  it("follows the official threshold when left empty and shows the current value", async () => {
+    const wrapper = await openEditDialog(sourceGroup);
+    expect((wrapper.get(threshold).element as HTMLInputElement).value).toBe("");
+    expect(wrapper.find('[data-testid="openai-long-context-official"]').exists()).toBe(true);
+    expect(await submit(wrapper)).toMatchObject({ openai_long_context_threshold: 0 });
+    wrapper.unmount();
+  });
+
+  it("still saves when the official threshold cannot be loaded", async () => {
+    getModelDefaultPricing.mockRejectedValue(new Error("offline"));
+    const wrapper = await openEditDialog(sourceGroup);
+    expect(wrapper.find('[data-testid="openai-long-context-official"]').exists()).toBe(false);
+    await wrapper.get(threshold).setValue("400000");
+    expect(await submit(wrapper)).toMatchObject({ openai_long_context_threshold: 400000 });
+    wrapper.unmount();
+  });
+
+  it("loads a custom threshold and returns to official when cleared", async () => {
+    const wrapper = await openEditDialog({ ...sourceGroup, openai_long_context_threshold: 400000 });
+    expect((wrapper.get(threshold).element as HTMLInputElement).value).toBe("400000");
+    await wrapper.get(threshold).setValue("");
+    expect(await submit(wrapper)).toMatchObject({ openai_long_context_threshold: 0 });
+    wrapper.unmount();
+  });
+
+  it("is off by default and submits true once checked", async () => {
+    const wrapper = await openEditDialog(sourceGroup);
+    expect(checked(wrapper)).toBe(false);
+
+    await wrapper.get(selector).setValue(true);
+    expect(await submit(wrapper)).toMatchObject({
+      long_context_pricing_enabled: true,
+      openai_sub_long_context_pricing: true,
+    });
+    wrapper.unmount();
+  });
+
+  it("loads the stored value and resaves it unchanged", async () => {
+    const wrapper = await openEditDialog({
+      ...sourceGroup,
+      openai_sub_long_context_pricing: true,
+    } as AdminGroup);
+    expect(checked(wrapper)).toBe(true);
+    expect(await submit(wrapper)).toMatchObject({
+      openai_sub_long_context_pricing: true,
+    });
+    wrapper.unmount();
+  });
+
+  it("hides and clears it when tier pricing is turned off", async () => {
+    const wrapper = await openEditDialog({
+      ...sourceGroup,
+      openai_sub_long_context_pricing: true,
+      openai_long_context_threshold: 400000,
+    } as AdminGroup);
+    await ladder(wrapper).setValue(false);
+    expect(wrapper.find(selector).exists()).toBe(false);
+    expect(await submit(wrapper)).toMatchObject({
+      long_context_pricing_enabled: false,
+      openai_sub_long_context_pricing: false,
+      openai_long_context_threshold: 0,
+    });
+    wrapper.unmount();
+  });
+
+  it("submits both settings when creating an OpenAI group", async () => {
+    listGroups.mockResolvedValue({ items: [], total: 0, page: 1, page_size: 20, pages: 0 });
+    const wrapper = mountView();
+    await flushPromises();
+    await wrapper
+      .findAll("button")
+      .find((button) => button.text().includes("admin.groups.createGroup"))!
+      .trigger("click");
+    const form = wrapper.get("#create-group-form");
+    expect(form.find(selector).exists()).toBe(false);
+    await form.get('input[type="text"]').setValue("new group");
+    form.findAllComponents({ name: "Select" })
+      .find((select) => (select.props("options") as { value: string }[] | undefined)?.some((option) => option.value === "openai"))!
+      .vm.$emit("update:modelValue", "openai");
+    await flushPromises();
+    expect((form.get(selector).element as HTMLInputElement).checked).toBe(false);
+    await form.get(selector).setValue(true);
+    await form.get(threshold).setValue("400000");
+    await form.trigger("submit");
+    await flushPromises();
+    expect(createGroup.mock.calls[0][0]).toMatchObject({
+      platform: "openai",
+      openai_sub_long_context_pricing: true,
+      openai_long_context_threshold: 400000,
+    });
+    wrapper.unmount();
+  });
+
+  it("is not offered for groups outside OpenAI", async () => {
+    const wrapper = await openEditDialog({
+      ...sourceGroup,
+      platform: "anthropic",
+      openai_sub_long_context_pricing: true,
+    } as AdminGroup);
+    expect(wrapper.find(selector).exists()).toBe(false);
+    expect(await submit(wrapper)).toMatchObject({
+      openai_sub_long_context_pricing: false,
+    });
     wrapper.unmount();
   });
 });

@@ -643,6 +643,7 @@ func (h *ChannelHandler) GetModelDefaultPricing(c *gin.Context) {
 		"reasoning_effort_multipliers": pricing.ReasoningEffortMultipliers,
 		"image_input_price":            pricing.ImageInputPricePerToken,
 		"image_output_price":           pricing.ImageOutputPricePerToken,
+		"long_context_threshold":       pricing.LongContextInputThreshold,
 	})
 }
 

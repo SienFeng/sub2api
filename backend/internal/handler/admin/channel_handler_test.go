@@ -683,3 +683,10 @@ func TestGetModelDefaultPricing_OmitsUnsupportedCache1hPrice(t *testing.T) {
 	require.True(t, body.Data.Found)
 	require.Nil(t, body.Data.CacheWrite1hPrice)
 }
+
+func TestGetModelDefaultPricing_ReturnsLongContextThreshold(t *testing.T) {
+	w := httptest.NewRecorder()
+	setupModelDefaultPricingRouter().ServeHTTP(w, httptest.NewRequest(http.MethodGet, "/channels/model-pricing?model=gpt-6.2-sol", nil))
+	require.Equal(t, http.StatusOK, w.Code)
+	require.Contains(t, w.Body.String(), `"long_context_threshold":272000`)
+}

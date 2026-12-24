@@ -2720,3 +2720,57 @@ func TestAdminService_UpdateGroup_ForceOpenAIUltrafast(t *testing.T) {
 		require.True(t, repo.updated.ForceOpenAIUltrafast)
 	})
 }
+
+func TestAdminService_GroupOpenAISubLongContextPricing(t *testing.T) {
+	for platform, want := range map[string]bool{PlatformOpenAI: true, PlatformComposite: true, PlatformAnthropic: false} {
+		group := &Group{Platform: platform, OpenAISubLongContextPricing: true}
+		sanitizeGroupCodexModeFilters(group)
+		require.Equal(t, want, group.OpenAISubLongContextPricing, platform)
+	}
+
+	repo := &groupRepoStubForAdmin{}
+	_, err := (&adminServiceImpl{groupRepo: repo}).CreateGroup(context.Background(), &CreateGroupInput{
+		Name: "g", RateMultiplier: 1, Platform: PlatformOpenAI, OpenAISubLongContextPricing: true})
+	require.NoError(t, err)
+	require.True(t, repo.created.OpenAISubLongContextPricing)
+
+	existing := &Group{ID: 1, Name: "g", Platform: PlatformOpenAI, Status: StatusActive, OpenAISubLongContextPricing: true}
+	repo = &groupRepoStubForAdmin{getByID: existing}
+	svc := &adminServiceImpl{groupRepo: repo}
+	_, err = svc.UpdateGroup(context.Background(), 1, &UpdateGroupInput{})
+	require.NoError(t, err)
+	require.True(t, repo.updated.OpenAISubLongContextPricing, "未提供的保持原值")
+	off := false
+	_, err = svc.UpdateGroup(context.Background(), 1, &UpdateGroupInput{OpenAISubLongContextPricing: &off})
+	require.NoError(t, err)
+	require.False(t, repo.updated.OpenAISubLongContextPricing)
+}
+
+func TestAdminService_GroupOpenAILongContextThreshold(t *testing.T) {
+	for threshold, ok := range map[int]bool{-1: false, 0: true, 400_000: true, maxOpenAILongContextThreshold: true, maxOpenAILongContextThreshold + 1: false} {
+		repo := &groupRepoStubForAdmin{}
+		_, err := (&adminServiceImpl{groupRepo: repo}).CreateGroup(context.Background(), &CreateGroupInput{
+			Name: "g", RateMultiplier: 1, Platform: PlatformOpenAI, OpenAILongContextThreshold: threshold})
+		updateRepo := &groupRepoStubForAdmin{getByID: &Group{ID: 1, Name: "g", Platform: PlatformOpenAI, Status: StatusActive}}
+		_, updateErr := (&adminServiceImpl{groupRepo: updateRepo}).UpdateGroup(context.Background(), 1, &UpdateGroupInput{OpenAILongContextThreshold: &threshold})
+		if !ok {
+			require.Equal(t, http.StatusBadRequest, infraerrors.Code(err), threshold)
+			require.Equal(t, http.StatusBadRequest, infraerrors.Code(updateErr), threshold)
+			require.Nil(t, updateRepo.updated)
+			continue
+		}
+		require.NoError(t, err)
+		require.NoError(t, updateErr)
+		require.Equal(t, threshold, repo.created.OpenAILongContextThreshold)
+		require.Equal(t, threshold, updateRepo.updated.OpenAILongContextThreshold)
+	}
+
+	repo := &groupRepoStubForAdmin{getByID: &Group{ID: 1, Name: "g", Platform: PlatformOpenAI, Status: StatusActive, OpenAILongContextThreshold: 400_000}}
+	_, err := (&adminServiceImpl{groupRepo: repo}).UpdateGroup(context.Background(), 1, &UpdateGroupInput{})
+	require.NoError(t, err)
+	require.Equal(t, 400_000, repo.updated.OpenAILongContextThreshold, "未提供的保持原值")
+
+	other := &Group{Platform: PlatformAnthropic, OpenAILongContextThreshold: 400_000}
+	sanitizeGroupCodexModeFilters(other)
+	require.Zero(t, other.OpenAILongContextThreshold)
+}

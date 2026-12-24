@@ -174,6 +174,8 @@ func cloneGroupForDuplicate(source *Group, operationID string) *Group {
 		CodexTurnLimitMinutes:       source.CodexTurnLimitMinutes,
 		CodexTurnLimitEffort:        source.CodexTurnLimitEffort,
 		CodexDisableComputerUse:     source.CodexDisableComputerUse,
+		OpenAISubLongContextPricing: source.OpenAISubLongContextPricing,
+		OpenAILongContextThreshold:  source.OpenAILongContextThreshold,
 		ReasoningEffortMappings:     append([]ReasoningEffortMapping(nil), source.ReasoningEffortMappings...),
 	}
 }

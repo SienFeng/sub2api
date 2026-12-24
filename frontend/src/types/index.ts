@@ -660,6 +660,10 @@ export interface AdminGroup extends Group {
   codex_turn_limit_minutes: number
   codex_turn_limit_effort: string
   codex_disable_computer_use: boolean
+  /** 订阅账号的 GPT-6.1/6.2/6.3 也按长上下文阶梯收费；需同时开启 long_context_pricing_enabled */
+  openai_sub_long_context_pricing: boolean
+  /** OpenAI 模型长上下文加收起点（token），0 表示跟随官方 */
+  openai_long_context_threshold: number
   model_pricing: import('@/api/admin/channels').ChannelModelPricing[]
   // 分组利润控制（openai/anthropic/gemini/grok/antigravity 分组可启用；margin/buffer 为小数存储）。
   // 仅管理员可见：与 rate_multiplier 相乘即可反推上游成本上限，不得下放到 Group。
@@ -851,6 +855,8 @@ export interface CreateGroupRequest {
   codex_turn_limit_minutes?: number
   codex_turn_limit_effort?: string
   codex_disable_computer_use?: boolean
+  openai_sub_long_context_pricing?: boolean
+  openai_long_context_threshold?: number
   model_pricing?: import('@/api/admin/channels').ChannelModelPricing[]
   allow_image_generation?: boolean
   allow_batch_image_generation?: boolean
@@ -932,6 +938,8 @@ export interface UpdateGroupRequest {
   codex_turn_limit_minutes?: number
   codex_turn_limit_effort?: string
   codex_disable_computer_use?: boolean
+  openai_sub_long_context_pricing?: boolean
+  openai_long_context_threshold?: number
   model_pricing?: import('@/api/admin/channels').ChannelModelPricing[]
   allow_image_generation?: boolean
   allow_batch_image_generation?: boolean

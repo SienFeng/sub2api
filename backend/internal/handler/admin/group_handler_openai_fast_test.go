@@ -98,3 +98,21 @@ func TestGroupRequestsDecodeCodexTurnLimit(t *testing.T) {
 	require.Nil(t, updateReq.CodexTurnLimitEffort, "没传的不改")
 	require.Nil(t, updateReq.CodexDisableComputerUse)
 }
+
+func TestGroupRequestsDecodeOpenAISubLongContextPricing(t *testing.T) {
+	var createReq CreateGroupRequest
+	require.NoError(t, json.Unmarshal([]byte(`{"name":"g","openai_sub_long_context_pricing":true}`), &createReq))
+	require.True(t, createReq.OpenAISubLongContextPricing)
+
+	var updateReq UpdateGroupRequest
+	require.NoError(t, json.Unmarshal([]byte(`{}`), &updateReq))
+	require.Nil(t, updateReq.OpenAISubLongContextPricing, "没传的不改")
+	require.NoError(t, json.Unmarshal([]byte(`{"openai_sub_long_context_pricing":false}`), &updateReq))
+	require.False(t, *updateReq.OpenAISubLongContextPricing)
+
+	require.Nil(t, updateReq.OpenAILongContextThreshold, "没传的不改")
+	require.NoError(t, json.Unmarshal([]byte(`{"openai_long_context_threshold":0}`), &updateReq))
+	require.Zero(t, *updateReq.OpenAILongContextThreshold, "传 0 表示恢复跟随官方")
+	require.NoError(t, json.Unmarshal([]byte(`{"openai_long_context_threshold":400000}`), &createReq))
+	require.Equal(t, 400_000, createReq.OpenAILongContextThreshold)
+}

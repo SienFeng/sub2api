@@ -400,6 +400,16 @@ func CodexDisableComputerUse(v bool) predicate.Group {
 	return predicate.Group(sql.FieldEQ(FieldCodexDisableComputerUse, v))
 }
 
+// OpenaiSubLongContextPricing applies equality check predicate on the "openai_sub_long_context_pricing" field. It's identical to OpenaiSubLongContextPricingEQ.
+func OpenaiSubLongContextPricing(v bool) predicate.Group {
+	return predicate.Group(sql.FieldEQ(FieldOpenaiSubLongContextPricing, v))
+}
+
+// OpenaiLongContextThreshold applies equality check predicate on the "openai_long_context_threshold" field. It's identical to OpenaiLongContextThresholdEQ.
+func OpenaiLongContextThreshold(v int) predicate.Group {
+	return predicate.Group(sql.FieldEQ(FieldOpenaiLongContextThreshold, v))
+}
+
 // ProfitControlEnabled applies equality check predicate on the "profit_control_enabled" field. It's identical to ProfitControlEnabledEQ.
 func ProfitControlEnabled(v bool) predicate.Group {
 	return predicate.Group(sql.FieldEQ(FieldProfitControlEnabled, v))
@@ -3018,6 +3028,56 @@ func CodexDisableComputerUseEQ(v bool) predicate.Group {
 // CodexDisableComputerUseNEQ applies the NEQ predicate on the "codex_disable_computer_use" field.
 func CodexDisableComputerUseNEQ(v bool) predicate.Group {
 	return predicate.Group(sql.FieldNEQ(FieldCodexDisableComputerUse, v))
+}
+
+// OpenaiSubLongContextPricingEQ applies the EQ predicate on the "openai_sub_long_context_pricing" field.
+func OpenaiSubLongContextPricingEQ(v bool) predicate.Group {
+	return predicate.Group(sql.FieldEQ(FieldOpenaiSubLongContextPricing, v))
+}
+
+// OpenaiSubLongContextPricingNEQ applies the NEQ predicate on the "openai_sub_long_context_pricing" field.
+func OpenaiSubLongContextPricingNEQ(v bool) predicate.Group {
+	return predicate.Group(sql.FieldNEQ(FieldOpenaiSubLongContextPricing, v))
+}
+
+// OpenaiLongContextThresholdEQ applies the EQ predicate on the "openai_long_context_threshold" field.
+func OpenaiLongContextThresholdEQ(v int) predicate.Group {
+	return predicate.Group(sql.FieldEQ(FieldOpenaiLongContextThreshold, v))
+}
+
+// OpenaiLongContextThresholdNEQ applies the NEQ predicate on the "openai_long_context_threshold" field.
+func OpenaiLongContextThresholdNEQ(v int) predicate.Group {
+	return predicate.Group(sql.FieldNEQ(FieldOpenaiLongContextThreshold, v))
+}
+
+// OpenaiLongContextThresholdIn applies the In predicate on the "openai_long_context_threshold" field.
+func OpenaiLongContextThresholdIn(vs ...int) predicate.Group {
+	return predicate.Group(sql.FieldIn(FieldOpenaiLongContextThreshold, vs...))
+}
+
+// OpenaiLongContextThresholdNotIn applies the NotIn predicate on the "openai_long_context_threshold" field.
+func OpenaiLongContextThresholdNotIn(vs ...int) predicate.Group {
+	return predicate.Group(sql.FieldNotIn(FieldOpenaiLongContextThreshold, vs...))
+}
+
+// OpenaiLongContextThresholdGT applies the GT predicate on the "openai_long_context_threshold" field.
+func OpenaiLongContextThresholdGT(v int) predicate.Group {
+	return predicate.Group(sql.FieldGT(FieldOpenaiLongContextThreshold, v))
+}
+
+// OpenaiLongContextThresholdGTE applies the GTE predicate on the "openai_long_context_threshold" field.
+func OpenaiLongContextThresholdGTE(v int) predicate.Group {
+	return predicate.Group(sql.FieldGTE(FieldOpenaiLongContextThreshold, v))
+}
+
+// OpenaiLongContextThresholdLT applies the LT predicate on the "openai_long_context_threshold" field.
+func OpenaiLongContextThresholdLT(v int) predicate.Group {
+	return predicate.Group(sql.FieldLT(FieldOpenaiLongContextThreshold, v))
+}
+
+// OpenaiLongContextThresholdLTE applies the LTE predicate on the "openai_long_context_threshold" field.
+func OpenaiLongContextThresholdLTE(v int) predicate.Group {
+	return predicate.Group(sql.FieldLTE(FieldOpenaiLongContextThreshold, v))
 }
 
 // ProfitControlEnabledEQ applies the EQ predicate on the "profit_control_enabled" field.

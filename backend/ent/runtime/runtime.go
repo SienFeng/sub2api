@@ -1289,20 +1289,28 @@ func init() {
 	groupDescCodexDisableComputerUse := groupFields[73].Descriptor()
 	// group.DefaultCodexDisableComputerUse holds the default value on creation for the codex_disable_computer_use field.
 	group.DefaultCodexDisableComputerUse = groupDescCodexDisableComputerUse.Default.(bool)
+	// groupDescOpenaiSubLongContextPricing is the schema descriptor for openai_sub_long_context_pricing field.
+	groupDescOpenaiSubLongContextPricing := groupFields[74].Descriptor()
+	// group.DefaultOpenaiSubLongContextPricing holds the default value on creation for the openai_sub_long_context_pricing field.
+	group.DefaultOpenaiSubLongContextPricing = groupDescOpenaiSubLongContextPricing.Default.(bool)
+	// groupDescOpenaiLongContextThreshold is the schema descriptor for openai_long_context_threshold field.
+	groupDescOpenaiLongContextThreshold := groupFields[75].Descriptor()
+	// group.DefaultOpenaiLongContextThreshold holds the default value on creation for the openai_long_context_threshold field.
+	group.DefaultOpenaiLongContextThreshold = groupDescOpenaiLongContextThreshold.Default.(int)
 	// groupDescReasoningEffortMappings is the schema descriptor for reasoning_effort_mappings field.
-	groupDescReasoningEffortMappings := groupFields[74].Descriptor()
+	groupDescReasoningEffortMappings := groupFields[76].Descriptor()
 	// group.DefaultReasoningEffortMappings holds the default value on creation for the reasoning_effort_mappings field.
 	group.DefaultReasoningEffortMappings = groupDescReasoningEffortMappings.Default.([]domain.ReasoningEffortMapping)
 	// groupDescProfitControlEnabled is the schema descriptor for profit_control_enabled field.
-	groupDescProfitControlEnabled := groupFields[75].Descriptor()
+	groupDescProfitControlEnabled := groupFields[77].Descriptor()
 	// group.DefaultProfitControlEnabled holds the default value on creation for the profit_control_enabled field.
 	group.DefaultProfitControlEnabled = groupDescProfitControlEnabled.Default.(bool)
 	// groupDescProfitMinMargin is the schema descriptor for profit_min_margin field.
-	groupDescProfitMinMargin := groupFields[76].Descriptor()
+	groupDescProfitMinMargin := groupFields[78].Descriptor()
 	// group.DefaultProfitMinMargin holds the default value on creation for the profit_min_margin field.
 	group.DefaultProfitMinMargin = groupDescProfitMinMargin.Default.(float64)
 	// groupDescProfitSafetyBuffer is the schema descriptor for profit_safety_buffer field.
-	groupDescProfitSafetyBuffer := groupFields[77].Descriptor()
+	groupDescProfitSafetyBuffer := groupFields[79].Descriptor()
 	// group.DefaultProfitSafetyBuffer holds the default value on creation for the profit_safety_buffer field.
 	group.DefaultProfitSafetyBuffer = groupDescProfitSafetyBuffer.Default.(float64)
 	idempotencyrecordMixin := schema.IdempotencyRecord{}.Mixin()

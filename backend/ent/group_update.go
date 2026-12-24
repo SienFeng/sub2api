@@ -1359,6 +1359,41 @@ func (_u *GroupUpdate) SetNillableCodexDisableComputerUse(v *bool) *GroupUpdate 
 	return _u
 }
 
+// SetOpenaiSubLongContextPricing sets the "openai_sub_long_context_pricing" field.
+func (_u *GroupUpdate) SetOpenaiSubLongContextPricing(v bool) *GroupUpdate {
+	_u.mutation.SetOpenaiSubLongContextPricing(v)
+	return _u
+}
+
+// SetNillableOpenaiSubLongContextPricing sets the "openai_sub_long_context_pricing" field if the given value is not nil.
+func (_u *GroupUpdate) SetNillableOpenaiSubLongContextPricing(v *bool) *GroupUpdate {
+	if v != nil {
+		_u.SetOpenaiSubLongContextPricing(*v)
+	}
+	return _u
+}
+
+// SetOpenaiLongContextThreshold sets the "openai_long_context_threshold" field.
+func (_u *GroupUpdate) SetOpenaiLongContextThreshold(v int) *GroupUpdate {
+	_u.mutation.ResetOpenaiLongContextThreshold()
+	_u.mutation.SetOpenaiLongContextThreshold(v)
+	return _u
+}
+
+// SetNillableOpenaiLongContextThreshold sets the "openai_long_context_threshold" field if the given value is not nil.
+func (_u *GroupUpdate) SetNillableOpenaiLongContextThreshold(v *int) *GroupUpdate {
+	if v != nil {
+		_u.SetOpenaiLongContextThreshold(*v)
+	}
+	return _u
+}
+
+// AddOpenaiLongContextThreshold adds value to the "openai_long_context_threshold" field.
+func (_u *GroupUpdate) AddOpenaiLongContextThreshold(v int) *GroupUpdate {
+	_u.mutation.AddOpenaiLongContextThreshold(v)
+	return _u
+}
+
 // SetReasoningEffortMappings sets the "reasoning_effort_mappings" field.
 func (_u *GroupUpdate) SetReasoningEffortMappings(v []domain.ReasoningEffortMapping) *GroupUpdate {
 	_u.mutation.SetReasoningEffortMappings(v)
@@ -2170,6 +2205,15 @@ func (_u *GroupUpdate) sqlSave(ctx context.Context) (_node int, err error) {
 	}
 	if value, ok := _u.mutation.CodexDisableComputerUse(); ok {
 		_spec.SetField(group.FieldCodexDisableComputerUse, field.TypeBool, value)
+	}
+	if value, ok := _u.mutation.OpenaiSubLongContextPricing(); ok {
+		_spec.SetField(group.FieldOpenaiSubLongContextPricing, field.TypeBool, value)
+	}
+	if value, ok := _u.mutation.OpenaiLongContextThreshold(); ok {
+		_spec.SetField(group.FieldOpenaiLongContextThreshold, field.TypeInt, value)
+	}
+	if value, ok := _u.mutation.AddedOpenaiLongContextThreshold(); ok {
+		_spec.AddField(group.FieldOpenaiLongContextThreshold, field.TypeInt, value)
 	}
 	if value, ok := _u.mutation.ReasoningEffortMappings(); ok {
 		_spec.SetField(group.FieldReasoningEffortMappings, field.TypeJSON, value)
@@ -3830,6 +3874,41 @@ func (_u *GroupUpdateOne) SetNillableCodexDisableComputerUse(v *bool) *GroupUpda
 	return _u
 }
 
+// SetOpenaiSubLongContextPricing sets the "openai_sub_long_context_pricing" field.
+func (_u *GroupUpdateOne) SetOpenaiSubLongContextPricing(v bool) *GroupUpdateOne {
+	_u.mutation.SetOpenaiSubLongContextPricing(v)
+	return _u
+}
+
+// SetNillableOpenaiSubLongContextPricing sets the "openai_sub_long_context_pricing" field if the given value is not nil.
+func (_u *GroupUpdateOne) SetNillableOpenaiSubLongContextPricing(v *bool) *GroupUpdateOne {
+	if v != nil {
+		_u.SetOpenaiSubLongContextPricing(*v)
+	}
+	return _u
+}
+
+// SetOpenaiLongContextThreshold sets the "openai_long_context_threshold" field.
+func (_u *GroupUpdateOne) SetOpenaiLongContextThreshold(v int) *GroupUpdateOne {
+	_u.mutation.ResetOpenaiLongContextThreshold()
+	_u.mutation.SetOpenaiLongContextThreshold(v)
+	return _u
+}
+
+// SetNillableOpenaiLongContextThreshold sets the "openai_long_context_threshold" field if the given value is not nil.
+func (_u *GroupUpdateOne) SetNillableOpenaiLongContextThreshold(v *int) *GroupUpdateOne {
+	if v != nil {
+		_u.SetOpenaiLongContextThreshold(*v)
+	}
+	return _u
+}
+
+// AddOpenaiLongContextThreshold adds value to the "openai_long_context_threshold" field.
+func (_u *GroupUpdateOne) AddOpenaiLongContextThreshold(v int) *GroupUpdateOne {
+	_u.mutation.AddOpenaiLongContextThreshold(v)
+	return _u
+}
+
 // SetReasoningEffortMappings sets the "reasoning_effort_mappings" field.
 func (_u *GroupUpdateOne) SetReasoningEffortMappings(v []domain.ReasoningEffortMapping) *GroupUpdateOne {
 	_u.mutation.SetReasoningEffortMappings(v)
@@ -4671,6 +4750,15 @@ func (_u *GroupUpdateOne) sqlSave(ctx context.Context) (_node *Group, err error)
 	}
 	if value, ok := _u.mutation.CodexDisableComputerUse(); ok {
 		_spec.SetField(group.FieldCodexDisableComputerUse, field.TypeBool, value)
+	}
+	if value, ok := _u.mutation.OpenaiSubLongContextPricing(); ok {
+		_spec.SetField(group.FieldOpenaiSubLongContextPricing, field.TypeBool, value)
+	}
+	if value, ok := _u.mutation.OpenaiLongContextThreshold(); ok {
+		_spec.SetField(group.FieldOpenaiLongContextThreshold, field.TypeInt, value)
+	}
+	if value, ok := _u.mutation.AddedOpenaiLongContextThreshold(); ok {
+		_spec.AddField(group.FieldOpenaiLongContextThreshold, field.TypeInt, value)
 	}
 	if value, ok := _u.mutation.ReasoningEffortMappings(); ok {
 		_spec.SetField(group.FieldReasoningEffortMappings, field.TypeJSON, value)

@@ -1060,6 +1060,34 @@ func (_c *GroupCreate) SetNillableCodexDisableComputerUse(v *bool) *GroupCreate 
 	return _c
 }
 
+// SetOpenaiSubLongContextPricing sets the "openai_sub_long_context_pricing" field.
+func (_c *GroupCreate) SetOpenaiSubLongContextPricing(v bool) *GroupCreate {
+	_c.mutation.SetOpenaiSubLongContextPricing(v)
+	return _c
+}
+
+// SetNillableOpenaiSubLongContextPricing sets the "openai_sub_long_context_pricing" field if the given value is not nil.
+func (_c *GroupCreate) SetNillableOpenaiSubLongContextPricing(v *bool) *GroupCreate {
+	if v != nil {
+		_c.SetOpenaiSubLongContextPricing(*v)
+	}
+	return _c
+}
+
+// SetOpenaiLongContextThreshold sets the "openai_long_context_threshold" field.
+func (_c *GroupCreate) SetOpenaiLongContextThreshold(v int) *GroupCreate {
+	_c.mutation.SetOpenaiLongContextThreshold(v)
+	return _c
+}
+
+// SetNillableOpenaiLongContextThreshold sets the "openai_long_context_threshold" field if the given value is not nil.
+func (_c *GroupCreate) SetNillableOpenaiLongContextThreshold(v *int) *GroupCreate {
+	if v != nil {
+		_c.SetOpenaiLongContextThreshold(*v)
+	}
+	return _c
+}
+
 // SetReasoningEffortMappings sets the "reasoning_effort_mappings" field.
 func (_c *GroupCreate) SetReasoningEffortMappings(v []domain.ReasoningEffortMapping) *GroupCreate {
 	_c.mutation.SetReasoningEffortMappings(v)
@@ -1457,6 +1485,14 @@ func (_c *GroupCreate) defaults() error {
 		v := group.DefaultCodexDisableComputerUse
 		_c.mutation.SetCodexDisableComputerUse(v)
 	}
+	if _, ok := _c.mutation.OpenaiSubLongContextPricing(); !ok {
+		v := group.DefaultOpenaiSubLongContextPricing
+		_c.mutation.SetOpenaiSubLongContextPricing(v)
+	}
+	if _, ok := _c.mutation.OpenaiLongContextThreshold(); !ok {
+		v := group.DefaultOpenaiLongContextThreshold
+		_c.mutation.SetOpenaiLongContextThreshold(v)
+	}
 	if _, ok := _c.mutation.ReasoningEffortMappings(); !ok {
 		v := group.DefaultReasoningEffortMappings
 		_c.mutation.SetReasoningEffortMappings(v)
@@ -1732,6 +1768,12 @@ func (_c *GroupCreate) check() error {
 	}
 	if _, ok := _c.mutation.CodexDisableComputerUse(); !ok {
 		return &ValidationError{Name: "codex_disable_computer_use", err: errors.New(`ent: missing required field "Group.codex_disable_computer_use"`)}
+	}
+	if _, ok := _c.mutation.OpenaiSubLongContextPricing(); !ok {
+		return &ValidationError{Name: "openai_sub_long_context_pricing", err: errors.New(`ent: missing required field "Group.openai_sub_long_context_pricing"`)}
+	}
+	if _, ok := _c.mutation.OpenaiLongContextThreshold(); !ok {
+		return &ValidationError{Name: "openai_long_context_threshold", err: errors.New(`ent: missing required field "Group.openai_long_context_threshold"`)}
 	}
 	if _, ok := _c.mutation.ReasoningEffortMappings(); !ok {
 		return &ValidationError{Name: "reasoning_effort_mappings", err: errors.New(`ent: missing required field "Group.reasoning_effort_mappings"`)}
@@ -2079,6 +2121,14 @@ func (_c *GroupCreate) createSpec() (*Group, *sqlgraph.CreateSpec) {
 	if value, ok := _c.mutation.CodexDisableComputerUse(); ok {
 		_spec.SetField(group.FieldCodexDisableComputerUse, field.TypeBool, value)
 		_node.CodexDisableComputerUse = value
+	}
+	if value, ok := _c.mutation.OpenaiSubLongContextPricing(); ok {
+		_spec.SetField(group.FieldOpenaiSubLongContextPricing, field.TypeBool, value)
+		_node.OpenaiSubLongContextPricing = value
+	}
+	if value, ok := _c.mutation.OpenaiLongContextThreshold(); ok {
+		_spec.SetField(group.FieldOpenaiLongContextThreshold, field.TypeInt, value)
+		_node.OpenaiLongContextThreshold = value
 	}
 	if value, ok := _c.mutation.ReasoningEffortMappings(); ok {
 		_spec.SetField(group.FieldReasoningEffortMappings, field.TypeJSON, value)
@@ -3431,6 +3481,36 @@ func (u *GroupUpsert) SetCodexDisableComputerUse(v bool) *GroupUpsert {
 // UpdateCodexDisableComputerUse sets the "codex_disable_computer_use" field to the value that was provided on create.
 func (u *GroupUpsert) UpdateCodexDisableComputerUse() *GroupUpsert {
 	u.SetExcluded(group.FieldCodexDisableComputerUse)
+	return u
+}
+
+// SetOpenaiSubLongContextPricing sets the "openai_sub_long_context_pricing" field.
+func (u *GroupUpsert) SetOpenaiSubLongContextPricing(v bool) *GroupUpsert {
+	u.Set(group.FieldOpenaiSubLongContextPricing, v)
+	return u
+}
+
+// UpdateOpenaiSubLongContextPricing sets the "openai_sub_long_context_pricing" field to the value that was provided on create.
+func (u *GroupUpsert) UpdateOpenaiSubLongContextPricing() *GroupUpsert {
+	u.SetExcluded(group.FieldOpenaiSubLongContextPricing)
+	return u
+}
+
+// SetOpenaiLongContextThreshold sets the "openai_long_context_threshold" field.
+func (u *GroupUpsert) SetOpenaiLongContextThreshold(v int) *GroupUpsert {
+	u.Set(group.FieldOpenaiLongContextThreshold, v)
+	return u
+}
+
+// UpdateOpenaiLongContextThreshold sets the "openai_long_context_threshold" field to the value that was provided on create.
+func (u *GroupUpsert) UpdateOpenaiLongContextThreshold() *GroupUpsert {
+	u.SetExcluded(group.FieldOpenaiLongContextThreshold)
+	return u
+}
+
+// AddOpenaiLongContextThreshold adds v to the "openai_long_context_threshold" field.
+func (u *GroupUpsert) AddOpenaiLongContextThreshold(v int) *GroupUpsert {
+	u.Add(group.FieldOpenaiLongContextThreshold, v)
 	return u
 }
 
@@ -4918,6 +4998,41 @@ func (u *GroupUpsertOne) SetCodexDisableComputerUse(v bool) *GroupUpsertOne {
 func (u *GroupUpsertOne) UpdateCodexDisableComputerUse() *GroupUpsertOne {
 	return u.Update(func(s *GroupUpsert) {
 		s.UpdateCodexDisableComputerUse()
+	})
+}
+
+// SetOpenaiSubLongContextPricing sets the "openai_sub_long_context_pricing" field.
+func (u *GroupUpsertOne) SetOpenaiSubLongContextPricing(v bool) *GroupUpsertOne {
+	return u.Update(func(s *GroupUpsert) {
+		s.SetOpenaiSubLongContextPricing(v)
+	})
+}
+
+// UpdateOpenaiSubLongContextPricing sets the "openai_sub_long_context_pricing" field to the value that was provided on create.
+func (u *GroupUpsertOne) UpdateOpenaiSubLongContextPricing() *GroupUpsertOne {
+	return u.Update(func(s *GroupUpsert) {
+		s.UpdateOpenaiSubLongContextPricing()
+	})
+}
+
+// SetOpenaiLongContextThreshold sets the "openai_long_context_threshold" field.
+func (u *GroupUpsertOne) SetOpenaiLongContextThreshold(v int) *GroupUpsertOne {
+	return u.Update(func(s *GroupUpsert) {
+		s.SetOpenaiLongContextThreshold(v)
+	})
+}
+
+// AddOpenaiLongContextThreshold adds v to the "openai_long_context_threshold" field.
+func (u *GroupUpsertOne) AddOpenaiLongContextThreshold(v int) *GroupUpsertOne {
+	return u.Update(func(s *GroupUpsert) {
+		s.AddOpenaiLongContextThreshold(v)
+	})
+}
+
+// UpdateOpenaiLongContextThreshold sets the "openai_long_context_threshold" field to the value that was provided on create.
+func (u *GroupUpsertOne) UpdateOpenaiLongContextThreshold() *GroupUpsertOne {
+	return u.Update(func(s *GroupUpsert) {
+		s.UpdateOpenaiLongContextThreshold()
 	})
 }
 
@@ -6581,6 +6696,41 @@ func (u *GroupUpsertBulk) SetCodexDisableComputerUse(v bool) *GroupUpsertBulk {
 func (u *GroupUpsertBulk) UpdateCodexDisableComputerUse() *GroupUpsertBulk {
 	return u.Update(func(s *GroupUpsert) {
 		s.UpdateCodexDisableComputerUse()
+	})
+}
+
+// SetOpenaiSubLongContextPricing sets the "openai_sub_long_context_pricing" field.
+func (u *GroupUpsertBulk) SetOpenaiSubLongContextPricing(v bool) *GroupUpsertBulk {
+	return u.Update(func(s *GroupUpsert) {
+		s.SetOpenaiSubLongContextPricing(v)
+	})
+}
+
+// UpdateOpenaiSubLongContextPricing sets the "openai_sub_long_context_pricing" field to the value that was provided on create.
+func (u *GroupUpsertBulk) UpdateOpenaiSubLongContextPricing() *GroupUpsertBulk {
+	return u.Update(func(s *GroupUpsert) {
+		s.UpdateOpenaiSubLongContextPricing()
+	})
+}
+
+// SetOpenaiLongContextThreshold sets the "openai_long_context_threshold" field.
+func (u *GroupUpsertBulk) SetOpenaiLongContextThreshold(v int) *GroupUpsertBulk {
+	return u.Update(func(s *GroupUpsert) {
+		s.SetOpenaiLongContextThreshold(v)
+	})
+}
+
+// AddOpenaiLongContextThreshold adds v to the "openai_long_context_threshold" field.
+func (u *GroupUpsertBulk) AddOpenaiLongContextThreshold(v int) *GroupUpsertBulk {
+	return u.Update(func(s *GroupUpsert) {
+		s.AddOpenaiLongContextThreshold(v)
+	})
+}
+
+// UpdateOpenaiLongContextThreshold sets the "openai_long_context_threshold" field to the value that was provided on create.
+func (u *GroupUpsertBulk) UpdateOpenaiLongContextThreshold() *GroupUpsertBulk {
+	return u.Update(func(s *GroupUpsert) {
+		s.UpdateOpenaiLongContextThreshold()
 	})
 }
 

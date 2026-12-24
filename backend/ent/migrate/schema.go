@@ -980,6 +980,8 @@ var (
 		{Name: "codex_turn_limit_minutes", Type: field.TypeInt, Default: 30},
 		{Name: "codex_turn_limit_effort", Type: field.TypeString, Size: 20, Default: ""},
 		{Name: "codex_disable_computer_use", Type: field.TypeBool, Default: false},
+		{Name: "openai_sub_long_context_pricing", Type: field.TypeBool, Default: false},
+		{Name: "openai_long_context_threshold", Type: field.TypeInt, Default: 0},
 		{Name: "reasoning_effort_mappings", Type: field.TypeJSON, SchemaType: map[string]string{"postgres": "jsonb"}},
 		{Name: "profit_control_enabled", Type: field.TypeBool, Default: false},
 		{Name: "profit_min_margin", Type: field.TypeFloat64, Default: 0, SchemaType: map[string]string{"postgres": "decimal(10,4)"}},

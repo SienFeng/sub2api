@@ -349,7 +349,9 @@ func (s *OpenAIGatewayService) RecordUsage(ctx context.Context, input *OpenAIRec
 		serviceTier = strings.TrimSpace(*result.ServiceTier)
 	}
 	longContextBillingGate := openAILongContextBillingGate(billingAccount)
-	modelLongContextExempt := openAISubscriptionLongContextExempt(billingAccount, result)
+	// 上游是否对这次请求豁免长上下文附加费（账号成本口径）；客户是否豁免还要看分组开关。
+	upstreamLongContextExempt := openAISubscriptionLongContextExempt(billingAccount, result)
+	modelLongContextExempt := upstreamLongContextExempt && !groupBillsOpenAISubLongContext(apiKey)
 	cost, err = s.calculateOpenAIRecordUsageCost(
 		ctx,
 		result,
@@ -608,8 +610,24 @@ func (s *OpenAIGatewayService) RecordUsage(ctx context.Context, input *OpenAIRec
 		applyAccountStatsCost(ctx, usageLog, s.channelService, s.billingService,
 			account.ID, *apiKey.GroupID, result.UpstreamModel, result.Model,
 			tokens, cost.TotalCost, pricingAt,
-			accountStatsLongContextPricingEnabled(longContextBillingGate) && !modelLongContextExempt, 1,
+			accountStatsLongContextPricingEnabled(longContextBillingGate) && !upstreamLongContextExempt, 1,
 		)
+		// 没有单独的账号成本时，统计会直接取客户价。分组的订阅加收开关和自定加收起点只针对客户，
+		// 这时按上游口径重算一次，有差额才补记账号成本，免得看起来像上游也调了价。
+		if usageLog.AccountStatsCost == nil && apiKey.Group != nil &&
+			(groupBillsOpenAISubLongContext(apiKey) || apiKey.Group.OpenAILongContextThreshold > 0) {
+			upstreamGroup := *apiKey.Group
+			upstreamGroup.OpenAILongContextThreshold = 0
+			upstreamKey := *apiKey
+			upstreamKey.Group = &upstreamGroup
+			upstreamCost, upstreamErr := s.calculateOpenAIRecordUsageCost(
+				ctx, result, &upstreamKey, billingModels, multiplier, imageMultiplier,
+				videoMultiplier, baseMultiplier, tokens, serviceTier, longContextBillingGate, upstreamLongContextExempt, pricingAt,
+			)
+			if upstreamErr == nil && upstreamCost != nil && upstreamCost.TotalCost != cost.TotalCost {
+				usageLog.AccountStatsCost = &upstreamCost.TotalCost
+			}
+		}
 	}
 
 	simpleModeKeyRateLimitOnly := simpleModeKeyRateLimitBillingEnabled(s.cfg, apiKey)
@@ -686,6 +704,13 @@ func openAISubscriptionLongContextExempt(account *Account, result *OpenAIForward
 		model = result.Model
 	}
 	return openai.GPT63ModelID(model) != "" || openai.GPT62ModelID(model) != "" || openai.IsGPT61SolModelSpelling(model) || openai.IsGPT61TerraModelSpelling(model)
+}
+
+// groupBillsOpenAISubLongContext 报告分组是否对订阅豁免的请求也按长上下文阶梯向客户收费。
+// 从属于分组的阶梯定价总开关：总开关关闭时，即使账号单独开启了长上下文计费也不加收。
+func groupBillsOpenAISubLongContext(apiKey *APIKey) bool {
+	return apiKey != nil && apiKey.Group != nil &&
+		apiKey.Group.LongContextPricingEnabled && apiKey.Group.OpenAISubLongContextPricing
 }
 
 func (s *OpenAIGatewayService) calculateOpenAIRecordUsageCost(

@@ -161,6 +161,8 @@ func createGroupRecord(ctx context.Context, client *dbent.Client, groupIn *servi
 		SetCodexTurnLimitMinutes(groupIn.CodexTurnLimitMinutes).
 		SetCodexTurnLimitEffort(groupIn.CodexTurnLimitEffort).
 		SetCodexDisableComputerUse(groupIn.CodexDisableComputerUse).
+		SetOpenaiSubLongContextPricing(groupIn.OpenAISubLongContextPricing).
+		SetOpenaiLongContextThreshold(groupIn.OpenAILongContextThreshold).
 		SetReasoningEffortMappings(groupIn.ReasoningEffortMappings).
 		SetPeakRateEnabled(groupIn.PeakRateEnabled).
 		SetPeakStart(groupIn.PeakStart).
@@ -359,6 +361,8 @@ func (r *groupRepository) Update(ctx context.Context, groupIn *service.Group) er
 		SetCodexTurnLimitMinutes(groupIn.CodexTurnLimitMinutes).
 		SetCodexTurnLimitEffort(groupIn.CodexTurnLimitEffort).
 		SetCodexDisableComputerUse(groupIn.CodexDisableComputerUse).
+		SetOpenaiSubLongContextPricing(groupIn.OpenAISubLongContextPricing).
+		SetOpenaiLongContextThreshold(groupIn.OpenAILongContextThreshold).
 		SetReasoningEffortMappings(groupIn.ReasoningEffortMappings).
 		SetPeakRateEnabled(groupIn.PeakRateEnabled).
 		SetPeakStart(groupIn.PeakStart).

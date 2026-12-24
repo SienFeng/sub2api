@@ -164,6 +164,8 @@ func GroupFromServiceAdmin(g *service.Group) *AdminGroup {
 		CodexTurnLimitMinutes:       g.CodexTurnLimitMinutes,
 		CodexTurnLimitEffort:        g.CodexTurnLimitEffort,
 		CodexDisableComputerUse:     g.CodexDisableComputerUse,
+		OpenAISubLongContextPricing: g.OpenAISubLongContextPricing,
+		OpenAILongContextThreshold:  g.OpenAILongContextThreshold,
 		ProfitControlEnabled:        g.ProfitControlEnabled,
 		ProfitMinMargin:             g.ProfitMinMargin,
 		ProfitSafetyBuffer:          g.ProfitSafetyBuffer,

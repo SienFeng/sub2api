@@ -174,6 +174,10 @@ type Group struct {
 	CodexTurnLimitEffort string `json:"codex_turn_limit_effort,omitempty"`
 	// 转发 Codex 请求前去掉电脑和浏览器控制工具
 	CodexDisableComputerUse bool `json:"codex_disable_computer_use,omitempty"`
+	// 订阅（OAuth）账号的 GPT-6.1/6.2/6.3 请求也按长上下文阶梯收费；需同时开启 long_context_pricing_enabled
+	OpenaiSubLongContextPricing bool `json:"openai_sub_long_context_pricing,omitempty"`
+	// OpenAI 模型长上下文加收起点（总输入 token，严格大于才加收）；0 表示跟随官方价格目录
+	OpenaiLongContextThreshold int `json:"openai_long_context_threshold,omitempty"`
 	// OpenAI reasoning effort 自定义映射；可按模型精确名、前缀或后缀限定，先映射再应用上限
 	ReasoningEffortMappings []domain.ReasoningEffortMapping `json:"reasoning_effort_mappings,omitempty"`
 	// 是否启用利润控制：调度时仅允许账号计费倍率满足毛利率要求的账号进入候选池
@@ -290,11 +294,11 @@ func (*Group) scanValues(columns []string) ([]any, error) {
 		switch columns[i] {
 		case group.FieldI18n, group.FieldVideoModelPrices, group.FieldModelPricing, group.FieldModelRouting, group.FieldSupportedModelScopes, group.FieldMessagesDispatchModelConfig, group.FieldModelAllowlist, group.FieldCodexModelsManifestConfig, group.FieldReasoningEffortMappings:
 			values[i] = new([]byte)
-		case group.FieldPeakRateEnabled, group.FieldIsExclusive, group.FieldAllowImageGeneration, group.FieldAllowBatchImageGeneration, group.FieldImageCountBilling, group.FieldImageRateIndependent, group.FieldVideoRateIndependent, group.FieldLongContextPricingEnabled, group.FieldClaudeCodeOnly, group.FieldModelRoutingEnabled, group.FieldMcpXMLInject, group.FieldAllowMessagesDispatch, group.FieldAllowLive, group.FieldForceOpenaiFast, group.FieldForceOpenaiUltrafast, group.FieldFreeOpenaiFast, group.FieldRequireOauthOnly, group.FieldRequirePrivacySet, group.FieldCodexFilterUltra, group.FieldCodexFilterPersistent, group.FieldCodexFilterGoal, group.FieldCodexExecSerial, group.FieldCodexSubagentSerial, group.FieldCodexTurnLimit, group.FieldCodexDisableComputerUse, group.FieldProfitControlEnabled:
+		case group.FieldPeakRateEnabled, group.FieldIsExclusive, group.FieldAllowImageGeneration, group.FieldAllowBatchImageGeneration, group.FieldImageCountBilling, group.FieldImageRateIndependent, group.FieldVideoRateIndependent, group.FieldLongContextPricingEnabled, group.FieldClaudeCodeOnly, group.FieldModelRoutingEnabled, group.FieldMcpXMLInject, group.FieldAllowMessagesDispatch, group.FieldAllowLive, group.FieldForceOpenaiFast, group.FieldForceOpenaiUltrafast, group.FieldFreeOpenaiFast, group.FieldRequireOauthOnly, group.FieldRequirePrivacySet, group.FieldCodexFilterUltra, group.FieldCodexFilterPersistent, group.FieldCodexFilterGoal, group.FieldCodexExecSerial, group.FieldCodexSubagentSerial, group.FieldCodexTurnLimit, group.FieldCodexDisableComputerUse, group.FieldOpenaiSubLongContextPricing, group.FieldProfitControlEnabled:
 			values[i] = new(sql.NullBool)
 		case group.FieldRateMultiplier, group.FieldPeakRateMultiplier, group.FieldDailyLimitUsd, group.FieldWeeklyLimitUsd, group.FieldMonthlyLimitUsd, group.FieldImageRateMultiplier, group.FieldImagePrice1k, group.FieldImagePrice2k, group.FieldImagePrice4k, group.FieldBatchImageDiscountMultiplier, group.FieldBatchImageHoldMultiplier, group.FieldVideoRateMultiplier, group.FieldVideoPrice480p, group.FieldVideoPrice720p, group.FieldVideoPrice1080p, group.FieldWebSearchPricePerCall, group.FieldSearchPricePer1k, group.FieldAudioRealtimePricePerMin, group.FieldAudioTtsPricePerMillionChars, group.FieldAudioSttPricePerHour, group.FieldProfitMinMargin, group.FieldProfitSafetyBuffer:
 			values[i] = new(sql.NullFloat64)
-		case group.FieldID, group.FieldDefaultValidityDays, group.FieldFallbackGroupID, group.FieldFallbackGroupIDOnInvalidRequest, group.FieldSortOrder, group.FieldRpmLimit, group.FieldCodexTurnLimitMinutes:
+		case group.FieldID, group.FieldDefaultValidityDays, group.FieldFallbackGroupID, group.FieldFallbackGroupIDOnInvalidRequest, group.FieldSortOrder, group.FieldRpmLimit, group.FieldCodexTurnLimitMinutes, group.FieldOpenaiLongContextThreshold:
 			values[i] = new(sql.NullInt64)
 		case group.FieldName, group.FieldDescription, group.FieldPeakStart, group.FieldPeakEnd, group.FieldStatus, group.FieldDuplicateOperationID, group.FieldPlatform, group.FieldSubscriptionType, group.FieldDefaultMappedModel, group.FieldMaxReasoningEffort, group.FieldMaxReasoningEffortOverLimit, group.FieldCodexFilterUltraEffort, group.FieldCodexFilterPersistentEffort, group.FieldCodexFilterGoalEffort, group.FieldCodexTurnLimitEffort:
 			values[i] = new(sql.NullString)
@@ -818,6 +822,18 @@ func (_m *Group) assignValues(columns []string, values []any) error {
 			} else if value.Valid {
 				_m.CodexDisableComputerUse = value.Bool
 			}
+		case group.FieldOpenaiSubLongContextPricing:
+			if value, ok := values[i].(*sql.NullBool); !ok {
+				return fmt.Errorf("unexpected type %T for field openai_sub_long_context_pricing", values[i])
+			} else if value.Valid {
+				_m.OpenaiSubLongContextPricing = value.Bool
+			}
+		case group.FieldOpenaiLongContextThreshold:
+			if value, ok := values[i].(*sql.NullInt64); !ok {
+				return fmt.Errorf("unexpected type %T for field openai_long_context_threshold", values[i])
+			} else if value.Valid {
+				_m.OpenaiLongContextThreshold = int(value.Int64)
+			}
 		case group.FieldReasoningEffortMappings:
 			if value, ok := values[i].(*[]byte); !ok {
 				return fmt.Errorf("unexpected type %T for field reasoning_effort_mappings", values[i])
@@ -1188,6 +1204,12 @@ func (_m *Group) String() string {
 	builder.WriteString(", ")
 	builder.WriteString("codex_disable_computer_use=")
 	builder.WriteString(fmt.Sprintf("%v", _m.CodexDisableComputerUse))
+	builder.WriteString(", ")
+	builder.WriteString("openai_sub_long_context_pricing=")
+	builder.WriteString(fmt.Sprintf("%v", _m.OpenaiSubLongContextPricing))
+	builder.WriteString(", ")
+	builder.WriteString("openai_long_context_threshold=")
+	builder.WriteString(fmt.Sprintf("%v", _m.OpenaiLongContextThreshold))
 	builder.WriteString(", ")
 	builder.WriteString("reasoning_effort_mappings=")
 	builder.WriteString(fmt.Sprintf("%v", _m.ReasoningEffortMappings))

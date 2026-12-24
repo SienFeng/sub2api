@@ -315,6 +315,8 @@ func TestAPIKeyService_SnapshotRoundTrip_PreservesReasoningEffortPolicy(t *testi
 			CodexTurnLimitMinutes:       45,
 			CodexTurnLimitEffort:        "medium",
 			CodexDisableComputerUse:     true,
+			OpenAISubLongContextPricing: true,
+			OpenAILongContextThreshold:  400000,
 			ReasoningEffortMappings: []ReasoningEffortMapping{
 				{From: "max", To: "xhigh"},
 			},
@@ -341,6 +343,8 @@ func TestAPIKeyService_SnapshotRoundTrip_PreservesReasoningEffortPolicy(t *testi
 	require.Equal(t, 45, roundTrip.Group.CodexTurnLimitMinutes)
 	require.Equal(t, "medium", roundTrip.Group.CodexTurnLimitEffort)
 	require.True(t, roundTrip.Group.CodexDisableComputerUse)
+	require.True(t, roundTrip.Group.OpenAISubLongContextPricing)
+	require.Equal(t, 400000, roundTrip.Group.OpenAILongContextThreshold)
 	require.Equal(t, apiKey.Group.ReasoningEffortMappings, roundTrip.Group.ReasoningEffortMappings)
 }
 

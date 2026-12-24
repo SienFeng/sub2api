@@ -329,6 +329,10 @@ type CreateGroupInput struct {
 	CodexTurnLimitMinutes   int
 	CodexTurnLimitEffort    string
 	CodexDisableComputerUse bool
+	// 订阅账号也按长上下文阶梯收费
+	OpenAISubLongContextPricing bool
+	// 长上下文加收起点（token），0 跟随官方
+	OpenAILongContextThreshold int
 	// ReasoningEffortMappings Anthropic/OpenAI 推理强度映射，可按模型精确名、前缀或后缀限定。
 	ReasoningEffortMappings []ReasoningEffortMapping
 	// 分组利润控制（五个 token 平台分组可启用；margin/buffer 为小数，nil 按 0 处理）
@@ -428,6 +432,10 @@ type UpdateGroupInput struct {
 	CodexTurnLimitMinutes   *int
 	CodexTurnLimitEffort    *string
 	CodexDisableComputerUse *bool
+	// 订阅账号也按长上下文阶梯收费
+	OpenAISubLongContextPricing *bool
+	// 长上下文加收起点（token），0 跟随官方
+	OpenAILongContextThreshold *int
 	// ReasoningEffortMappings nil 表示不修改，空数组表示清空，非空数组表示替换。
 	ReasoningEffortMappings *[]ReasoningEffortMapping
 	// 分组利润控制（nil 表示不修改；margin/buffer 为小数）

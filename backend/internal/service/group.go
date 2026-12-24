@@ -75,7 +75,13 @@ type Group struct {
 	// ModelPricing overrides channel and built-in prices for matching models.
 	// Token intervals are selected only when LongContextPricingEnabled is true.
 	LongContextPricingEnabled bool
-	ModelPricing              []ChannelModelPricing
+	// OpenAISubLongContextPricing：订阅账号跑 GPT-6.1 / 6.2 / 6.3 默认不收长上下文附加费，开启后也按阶梯收；
+	// 只在 LongContextPricingEnabled 同时开启时生效。
+	OpenAISubLongContextPricing bool
+	// OpenAILongContextThreshold：OpenAI 模型长上下文加收起点（总输入 token，严格大于才加收），0 表示跟随官方价格目录；
+	// 只改客户售价的起点，倍率仍按官方，渠道区间价不受影响。
+	OpenAILongContextThreshold int
+	ModelPricing               []ChannelModelPricing
 
 	// Claude Code 客户端限制
 	ClaudeCodeOnly  bool

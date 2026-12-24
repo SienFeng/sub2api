@@ -338,6 +338,12 @@ func (Group) Fields() []ent.Field {
 		field.Bool("codex_disable_computer_use").
 			Default(false).
 			Comment("转发 Codex 请求前去掉电脑和浏览器控制工具"),
+		field.Bool("openai_sub_long_context_pricing").
+			Default(false).
+			Comment("订阅（OAuth）账号的 GPT-6.1/6.2/6.3 请求也按长上下文阶梯收费；需同时开启 long_context_pricing_enabled"),
+		field.Int("openai_long_context_threshold").
+			Default(0).
+			Comment("OpenAI 模型长上下文加收起点（总输入 token，严格大于才加收）；0 表示跟随官方价格目录"),
 		field.JSON("reasoning_effort_mappings", []domain.ReasoningEffortMapping{}).
 			Default([]domain.ReasoningEffortMapping{}).
 			SchemaType(map[string]string{dialect.Postgres: "jsonb"}).

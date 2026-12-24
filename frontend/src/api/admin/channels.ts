@@ -185,6 +185,7 @@ export interface ModelDefaultPricing {
   image_input_price?: number
   image_output_price?: number
   reasoning_effort_multipliers?: Record<string, number> | null
+  long_context_threshold?: number // 官方长上下文阶梯起点（token），0 表示没有阶梯
 }
 
 export async function getModelDefaultPricing(model: string): Promise<ModelDefaultPricing> {

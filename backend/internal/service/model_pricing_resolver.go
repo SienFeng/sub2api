@@ -81,6 +81,7 @@ func (r *ModelPricingResolver) Resolve(ctx context.Context, input PricingInput) 
 		}
 		resolved := r.resolveConfiguredPricing(groupPricing, input.Model, PricingSourceGroup)
 		resolved.longContextPricingEnabled = longContextPricingEnabled
+		applyGroupLongContextThreshold(input.Group, input.Model, resolved)
 		return resolved
 	}
 
@@ -124,8 +125,23 @@ func (r *ModelPricingResolver) Resolve(ctx context.Context, input PricingInput) 
 	} else if input.GroupID != nil && r.channelService != nil {
 		r.applyChannelOverrides(ctx, *input.GroupID, input.Model, resolved)
 	}
+	applyGroupLongContextThreshold(input.Group, input.Model, resolved)
 
 	return resolved
+}
+
+// applyGroupLongContextThreshold 用分组自定的加收起点替换官方价卡的阈值；未设置时保留目录值，
+// 目录更新后自动跟随。只作用于 GPT 模型：分组里其它厂商的模型仍按各自官方阈值。
+func applyGroupLongContextThreshold(group *Group, model string, resolved *ResolvedPricing) {
+	if group == nil || !group.LongContextPricingEnabled || group.OpenAILongContextThreshold <= 0 ||
+		!groupSupportsOpenAIFast(group.Platform) || !isOpenAICodexGPTModel(model) ||
+		resolved.BasePricing == nil || resolved.BasePricing.LongContextInputThreshold <= 0 {
+		return
+	}
+	// 价卡可能是共享的兜底价格，先复制再改。
+	cloned := *resolved.BasePricing
+	cloned.LongContextInputThreshold = group.OpenAILongContextThreshold
+	resolved.BasePricing = &cloned
 }
 
 func (r *ModelPricingResolver) resolveConfiguredPricing(config *ChannelModelPricing, model, source string) *ResolvedPricing {

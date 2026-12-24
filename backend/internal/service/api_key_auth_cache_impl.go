@@ -14,7 +14,7 @@ import (
 	"github.com/dgraph-io/ristretto"
 )
 
-const apiKeyAuthSnapshotVersion = 32 // v32: group codex_turn_limit (minutes, effort) and codex_disable_computer_use; v31: group codex_filter_goal and its forward effort, codex exec / subagent serial lanes; user-group max_reasoning_effort cap
+const apiKeyAuthSnapshotVersion = 33 // v33: group openai_sub_long_context_pricing and openai_long_context_threshold; v32: group codex_turn_limit (minutes, effort) and codex_disable_computer_use; v31: group codex_filter_goal and its forward effort, codex exec / subagent serial lanes; user-group max_reasoning_effort cap
 
 type apiKeyAuthCacheConfig struct {
 	l1Size        int
@@ -454,6 +454,8 @@ func (s *APIKeyService) snapshotFromAPIKey(ctx context.Context, apiKey *APIKey) 
 			CodexTurnLimitMinutes:           apiKey.Group.CodexTurnLimitMinutes,
 			CodexTurnLimitEffort:            apiKey.Group.CodexTurnLimitEffort,
 			CodexDisableComputerUse:         apiKey.Group.CodexDisableComputerUse,
+			OpenAISubLongContextPricing:     apiKey.Group.OpenAISubLongContextPricing,
+			OpenAILongContextThreshold:      apiKey.Group.OpenAILongContextThreshold,
 			ReasoningEffortMappings:         apiKey.Group.ReasoningEffortMappings,
 			PeakRateEnabled:                 apiKey.Group.PeakRateEnabled,
 			PeakStart:                       apiKey.Group.PeakStart,
@@ -576,6 +578,8 @@ func (s *APIKeyService) snapshotToAPIKey(key string, snapshot *APIKeyAuthSnapsho
 			CodexTurnLimitMinutes:           snapshot.Group.CodexTurnLimitMinutes,
 			CodexTurnLimitEffort:            snapshot.Group.CodexTurnLimitEffort,
 			CodexDisableComputerUse:         snapshot.Group.CodexDisableComputerUse,
+			OpenAISubLongContextPricing:     snapshot.Group.OpenAISubLongContextPricing,
+			OpenAILongContextThreshold:      snapshot.Group.OpenAILongContextThreshold,
 			ReasoningEffortMappings:         snapshot.Group.ReasoningEffortMappings,
 			PeakRateEnabled:                 snapshot.Group.PeakRateEnabled,
 			PeakStart:                       snapshot.Group.PeakStart,

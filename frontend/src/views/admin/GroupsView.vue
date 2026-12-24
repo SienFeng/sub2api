@@ -1461,6 +1461,11 @@
             <input v-model="createForm.long_context_pricing_enabled" type="checkbox" class="mt-0.5" />
             <span><span class="block text-sm text-gray-700 dark:text-gray-300">{{ t("admin.groups.modelPricing.longContext") }}</span><span class="block text-xs text-gray-500">{{ t("admin.groups.modelPricing.longContextHint") }}</span></span>
           </label>
+          <GroupOpenAILongContextFields
+            v-if="createForm.long_context_pricing_enabled && supportsGroupOpenAIFast(createForm.platform)"
+            v-model:charge-subscription="createForm.openai_sub_long_context_pricing"
+            v-model:threshold="createForm.openai_long_context_threshold"
+          />
           <div class="mt-3 space-y-2">
             <PricingEntryCard v-for="(entry, index) in createForm.model_pricing" :key="index" :entry="entry" :platform="createForm.platform" hide-token-intervals @update="createForm.model_pricing[index] = $event" @remove="createForm.model_pricing.splice(index, 1)" />
           </div>
@@ -3302,6 +3307,11 @@
             <input v-model="editForm.long_context_pricing_enabled" type="checkbox" class="mt-0.5" />
             <span><span class="block text-sm text-gray-700 dark:text-gray-300">{{ t("admin.groups.modelPricing.longContext") }}</span><span class="block text-xs text-gray-500">{{ t("admin.groups.modelPricing.longContextHint") }}</span></span>
           </label>
+          <GroupOpenAILongContextFields
+            v-if="editForm.long_context_pricing_enabled && supportsGroupOpenAIFast(editForm.platform)"
+            v-model:charge-subscription="editForm.openai_sub_long_context_pricing"
+            v-model:threshold="editForm.openai_long_context_threshold"
+          />
           <div class="mt-3 space-y-2">
             <PricingEntryCard v-for="(entry, index) in editForm.model_pricing" :key="index" :entry="entry" :platform="editForm.platform" hide-token-intervals @update="editForm.model_pricing[index] = $event" @remove="editForm.model_pricing.splice(index, 1)" />
           </div>
@@ -4726,6 +4736,7 @@ import GroupRateMultipliersModal from "@/components/admin/group/GroupRateMultipl
 import GroupRPMOverridesModal from "@/components/admin/group/GroupRPMOverridesModal.vue";
 import GroupReasoningEffortOverridesModal from "@/components/admin/group/GroupReasoningEffortOverridesModal.vue";
 import GroupCapacityBadge from "@/components/common/GroupCapacityBadge.vue";
+import GroupOpenAILongContextFields from "@/components/admin/group/GroupOpenAILongContextFields.vue";
 import ReasoningEffortPolicyFields from "@/components/admin/group/ReasoningEffortPolicyFields.vue";
 import CodexManifestAccountsField from "@/components/admin/group/CodexManifestAccountsField.vue";
 import PricingEntryCard from "@/components/admin/channel/PricingEntryCard.vue";
@@ -5399,6 +5410,8 @@ const createForm = reactive({
   weekly_limit_usd: null as number | null,
   monthly_limit_usd: null as number | null,
   long_context_pricing_enabled: true,
+  openai_sub_long_context_pricing: false,
+  openai_long_context_threshold: null as number | string | null,
   force_openai_fast: false,
   force_openai_ultrafast: false,
   free_openai_fast: false,
@@ -5772,6 +5785,8 @@ const editForm = reactive({
   weekly_limit_usd: null as number | null,
   monthly_limit_usd: null as number | null,
   long_context_pricing_enabled: true,
+  openai_sub_long_context_pricing: false,
+  openai_long_context_threshold: null as number | string | null,
   force_openai_fast: false,
   force_openai_ultrafast: false,
   free_openai_fast: false,
@@ -6270,6 +6285,8 @@ const closeCreateModal = () => {
   createForm.video_price_1080p = null;
   createForm.video_model_prices = createVideoModelPricesForm();
   createForm.long_context_pricing_enabled = true;
+  createForm.openai_sub_long_context_pricing = false;
+  createForm.openai_long_context_threshold = null;
   createForm.force_openai_fast = false;
   createForm.force_openai_ultrafast = false;
   createForm.free_openai_fast = false;
@@ -6399,6 +6416,17 @@ const handleCreateGroup = async () => {
     // 构建请求数据，包含模型路由配置
     const requestData = {
       ...createGroupForm,
+      // 从属于阶梯定价总开关：总开关关闭时一并清掉，免得以后重新打开时意外加收。
+      openai_sub_long_context_pricing: normalizeGroupOpenAIFast(
+        createForm.platform,
+        createForm.long_context_pricing_enabled &&
+          createForm.openai_sub_long_context_pricing,
+      ),
+      openai_long_context_threshold:
+        createForm.long_context_pricing_enabled &&
+        supportsGroupOpenAIFast(createForm.platform)
+          ? normalizeOptionalLimit(createForm.openai_long_context_threshold) ?? 0
+          : 0,
       force_openai_fast: normalizeGroupOpenAIFast(
         createForm.platform,
         createForm.force_openai_fast,
@@ -6578,6 +6606,10 @@ const handleEdit = async (group: AdminGroup) => {
   editForm.monthly_limit_usd = group.monthly_limit_usd;
   editForm.long_context_pricing_enabled =
     group.long_context_pricing_enabled ?? true;
+  editForm.openai_sub_long_context_pricing =
+    group.openai_sub_long_context_pricing ?? false;
+  editForm.openai_long_context_threshold =
+    group.openai_long_context_threshold || null;
   editForm.force_openai_fast = group.force_openai_fast ?? false;
   editForm.force_openai_ultrafast = group.force_openai_ultrafast ?? false;
   editForm.free_openai_fast = group.free_openai_fast ?? false;
@@ -6726,6 +6758,8 @@ const closeEditModal = () => {
   editForm.video_price_1080p = null;
   editForm.video_model_prices = createVideoModelPricesForm();
   editForm.long_context_pricing_enabled = true;
+  editForm.openai_sub_long_context_pricing = false;
+  editForm.openai_long_context_threshold = null;
   editForm.force_openai_fast = false;
   editForm.force_openai_ultrafast = false;
   editForm.free_openai_fast = false;
@@ -6789,6 +6823,17 @@ const handleUpdateGroup = async () => {
     // 转换 fallback_group_id: null -> 0 (后端使用 0 表示清除)
     const payload = {
       ...editForm,
+      // 从属于阶梯定价总开关：总开关关闭时一并清掉，免得以后重新打开时意外加收。
+      openai_sub_long_context_pricing: normalizeGroupOpenAIFast(
+        editForm.platform,
+        editForm.long_context_pricing_enabled &&
+          editForm.openai_sub_long_context_pricing,
+      ),
+      openai_long_context_threshold:
+        editForm.long_context_pricing_enabled &&
+        supportsGroupOpenAIFast(editForm.platform)
+          ? normalizeOptionalLimit(editForm.openai_long_context_threshold) ?? 0
+          : 0,
       force_openai_fast: normalizeGroupOpenAIFast(
         editForm.platform,
         editForm.force_openai_fast,
