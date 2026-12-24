@@ -2426,6 +2426,14 @@ func codexSelectedUIReasoningEffort(body []byte) string {
 	switch effort := strings.ToLower(strings.TrimSpace(gjson.Get(turnMetadata.Str, "reasoning_effort").String())); effort {
 	case codexReasoningEffortUltra, codexReasoningEffortPersistent:
 		return effort
+	case "":
+		// 压缩上下文的请求不带所选档位（codex-rs 0.180 session.rs compaction_responses_metadata）。客户端只在选 Ultra 时
+		// 写主动派子代理的说明，据此认出 Ultra；其它档位仍以请求体里的 effort 为准。
+		if gjson.Get(turnMetadata.Str, "request_kind").Str == openAIWSRequestKindCompaction &&
+			codexInputMultiAgentMode(parseRawJSONView(body).Get("input")) == codexMultiAgentModeProactive {
+			return codexReasoningEffortUltra
+		}
+		return ""
 	default:
 		return normalizeReasoningEffortMappingSource(effort)
 	}

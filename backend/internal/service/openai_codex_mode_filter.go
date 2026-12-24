@@ -538,6 +538,51 @@ const (
 	codexMultiAgentModeProactive
 )
 
+// codexMultiAgentModeOfPart 返回一段消息内容是哪种多代理模式说明，不是说明时返回 Unknown。
+// aligned 表示 kind 标记和内容一一对应；没有标记的客户端只认 developer 消息。
+func codexMultiAgentModeOfPart(kind string, aligned, developer bool, text gjson.Result) codexMultiAgentMode {
+	if kind != codexContentKindMultiAgentMode &&
+		(aligned || !developer || text.Type != gjson.String || !strings.Contains(text.Str, codexMultiAgentModeTag)) {
+		return codexMultiAgentModeUnknown
+	}
+	if strings.Contains(text.Str, codexProactiveMultiAgentModeMarker) {
+		return codexMultiAgentModeProactive
+	}
+	return codexMultiAgentModeExplicit
+}
+
+// codexInputMultiAgentMode 返回 input 里最近一段多代理模式说明的种类。
+func codexInputMultiAgentMode(input gjson.Result) codexMultiAgentMode {
+	mode := codexMultiAgentModeUnknown
+	if !input.IsArray() {
+		return mode
+	}
+	input.ForEach(func(_, item gjson.Result) bool {
+		if itemType := item.Get("type").Str; itemType != "" && itemType != "message" {
+			return true
+		}
+		content := item.Get("content")
+		if !content.IsArray() {
+			return true
+		}
+		parts := content.Array()
+		kinds := item.Get("internal_chat_message_metadata_passthrough.content_item_kinds").Array()
+		aligned := len(kinds) == len(parts)
+		developer := item.Get("role").Str == "developer"
+		for i, part := range parts {
+			kind := ""
+			if aligned {
+				kind = kinds[i].Str
+			}
+			if next := codexMultiAgentModeOfPart(kind, aligned, developer, part.Get("text")); next != codexMultiAgentModeUnknown {
+				mode = next
+			}
+		}
+		return true
+	})
+	return mode
+}
+
 // codexModeFilterState 是扫描到某个位置时的档位状态。WebSocket 增量帧从同一连接上一帧结束时的状态接着算。
 type codexModeFilterState struct {
 	// known：起点可信。带完整历史的请求从顶层档位算起；接不上上一帧的增量帧只能拿本帧顶层档位估计。
@@ -922,13 +967,9 @@ func (p *codexModeFilterPass) filterMessage(item gjson.Result) (string, bool, bo
 		}
 		text := part.Get("text")
 		// 按改写前的原文记下这段多代理说明的种类，后面的换档记录据此判断是否属于 Ultra。
-		if kind == codexContentKindMultiAgentMode ||
-			(!aligned && developer && text.Type == gjson.String && strings.Contains(text.Str, codexMultiAgentModeTag)) {
+		if mode := codexMultiAgentModeOfPart(kind, aligned, developer, text); mode != codexMultiAgentModeUnknown {
 			p.sawMultiAgentMode = true
-			p.state.mode = codexMultiAgentModeExplicit
-			if strings.Contains(text.Str, codexProactiveMultiAgentModeMarker) {
-				p.state.mode = codexMultiAgentModeProactive
-			}
+			p.state.mode = mode
 		}
 		if p.filter.Persistent && p.isPersistentModePart(kind, developer, text) {
 			dropped[j], anyDropped, changed = true, true, true

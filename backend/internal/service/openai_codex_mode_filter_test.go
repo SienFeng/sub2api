@@ -418,6 +418,45 @@ func TestOpenAIWSReasoningEffortPolicy_UltraFrameUnderLowerDenyCeiling(t *testin
 	require.Error(t, err, "用户真选 xhigh 时照旧拒绝")
 }
 
+// 压缩上下文的请求（codex-rs 0.180 compaction_responses_metadata）回合信息里不带 reasoning_effort，顶层是 Ultra
+// 换算后的档位。使用记录要按历史里最近一段多代理说明认出 Ultra：客户端只在选 Ultra 时写主动派子代理的说明。
+func TestCanonicalRequestedReasoningEffortReadsUltraForCompaction(t *testing.T) {
+	const trigger = `{"type":"compaction_trigger"}`
+	compaction := `{"request_kind":"compaction"}`
+	body := func(turnMetadata string, items ...string) []byte {
+		return []byte(`{"model":"gpt-6.3-astra","reasoning":{"effort":"max"},"input":[` + strings.Join(append(items, trigger), ",") +
+			`],"client_metadata":{"x-codex-turn-metadata":` + string(appendCodexJSONString(nil, turnMetadata)) + `}}`)
+	}
+	proactiveText := codexModeText(codexProactiveMultiAgentModeText)
+	for _, tc := range []struct {
+		name string
+		body []byte
+		want string
+	}{
+		{"ultra", body(compaction, codexFilterBase, codexFilterProactive, codexFilterUser), "ultra"},
+		{"ultra_with_update", body(compaction, codexFilterProactive, codexFilterUser, codexFilterUpdate("max")), "ultra"},
+		{"ultra_without_kinds", body(compaction, `{"type":"message","role":"developer","content":[{"type":"input_text","text":`+
+			string(appendCodexJSONString(nil, proactiveText))+`}]}`, codexFilterUser), "ultra"},
+		{"switched_to_ultra", body(compaction, codexFilterExplicit, codexFilterUser, codexFilterProactive, codexFilterUser), "ultra"},
+		{"switched_from_ultra", body(compaction, codexFilterProactive, codexFilterUser, codexFilterExplicit, codexFilterUser), "max"},
+		{"ordinary_max", body(compaction, codexFilterBase, codexFilterExplicit, codexFilterUser), "max"},
+		{"no_mode_message", body(compaction, codexFilterUser), "max"},
+		{"user_quotes_mode_text", body(compaction, codexFilterMessage("user", codexFilterPart("user.text", proactiveText))), "max"},
+		{"own_selection_wins", body(`{"request_kind":"compaction","reasoning_effort":"max"}`, codexFilterProactive, codexFilterUser), "max"},
+		{"not_compaction", body(`{"request_kind":"turn"}`, codexFilterProactive, codexFilterUser), "max"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			for name, got := range map[string]*string{
+				"body":   CanonicalRequestedReasoningEffort(tc.body, "gpt-6.3-astra"),
+				"fields": CanonicalRequestedReasoningEffortWithFields(tc.body, "max", "", "", "gpt-6.3-astra"),
+			} {
+				require.NotNil(t, got, name)
+				require.Equal(t, tc.want, *got, name)
+			}
+		})
+	}
+}
+
 func codexFilterWithEfforts(ultra, persistent, ceiling string) CodexModeFilter {
 	return CodexModeFilterForGroup(&Group{
 		Platform: PlatformOpenAI, CodexFilterUltra: true, CodexFilterPersistent: true,
