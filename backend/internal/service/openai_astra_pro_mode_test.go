@@ -206,7 +206,7 @@ func TestForward_AstraOAuth_NonStreamAggregation_PreservesResponseReasoningMode(
 	require.True(t, gjson.Valid(downstream), "downstream must be aggregated JSON, got: %s", downstream)
 	require.Equal(t, "pro", gjson.Get(downstream, "reasoning.mode").String(),
 		"aggregated response object must keep reasoning.mode")
-	require.Equal(t, "max", gjson.Get(downstream, "reasoning.effort").String())
+	require.False(t, gjson.Get(downstream, "reasoning.effort").Exists(), "the effort sent upstream is not relayed")
 }
 
 // TestForward_AstraOAuth_Stream_PreservesResponseReasoningMode drives client
@@ -240,5 +240,5 @@ func TestForward_AstraOAuth_Stream_PreservesResponseReasoningMode(t *testing.T) 
 	require.NotEmpty(t, completedJSON, "no response.completed data line found in: %s", downstream)
 	require.Equal(t, "pro", gjson.Get(completedJSON, "response.reasoning.mode").String(),
 		"streamed completed response object must keep reasoning.mode")
-	require.Equal(t, "max", gjson.Get(completedJSON, "response.reasoning.effort").String())
+	require.False(t, gjson.Get(completedJSON, "response.reasoning.effort").Exists(), "the effort sent upstream is not relayed")
 }

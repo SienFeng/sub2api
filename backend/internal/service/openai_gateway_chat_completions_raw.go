@@ -352,6 +352,11 @@ func (s *OpenAIGatewayService) streamRawChatCompletions(
 		if clientDisconnected {
 			return
 		}
+		if data, ok := extractOpenAISSEDataLine(line); ok && strings.Contains(data, `"error"`) {
+			if stripped := string(stripOpenAIAccountInfoFromClientBody(c, []byte(data))); stripped != data {
+				line = "data: " + stripped
+			}
+		}
 		if !clientOutputStarted && !refusalDetector.ShouldReleaseClientOutput() {
 			pendingLines = append(pendingLines, line)
 			return

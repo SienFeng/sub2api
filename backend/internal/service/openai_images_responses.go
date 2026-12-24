@@ -45,6 +45,11 @@ type OpenAIImagesUpstreamError struct {
 	// with words instead of an image"), not the account — see
 	// shouldCoolOpenAIImagesToolForError.
 	SynthesizedFromModelText bool
+
+	// MessageReadyForClient marks text that must reach the client as is: an
+	// error-rule message (upstream text is already masked there, admin text must
+	// not be) or the model's own refusal.
+	MessageReadyForClient bool
 }
 
 func (e *OpenAIImagesUpstreamError) Error() string {
@@ -86,6 +91,14 @@ func (e *OpenAIImagesUpstreamError) clientErrorType() string {
 		return trimmed
 	}
 	return "upstream_error"
+}
+
+// maskedClientMessage is what the client sees. Ops records keep clientMessage.
+func (e *OpenAIImagesUpstreamError) maskedClientMessage() string {
+	if e != nil && e.MessageReadyForClient {
+		return e.clientMessage()
+	}
+	return maskOpenAIAccountIdentifiers(e.clientMessage())
 }
 
 func (e *OpenAIImagesUpstreamError) clientMessage() string {
@@ -745,6 +758,8 @@ func openAIImagesTextFallbackErrorForText(text string) *OpenAIImagesUpstreamErro
 			ErrorType:  "image_generation_user_error",
 			Code:       "content_policy_violation",
 			Message:    sanitizeUpstreamErrorMessage(text),
+
+			MessageReadyForClient: true,
 		}
 	}
 	return &OpenAIImagesUpstreamError{
@@ -961,6 +976,8 @@ func (s *OpenAIGatewayService) handleOpenAIImagesErrorResponse(
 			ErrorType:         errType,
 			Message:           errMsg,
 			UpstreamRequestID: strings.TrimSpace(resp.Header.Get("x-request-id")),
+
+			MessageReadyForClient: true,
 		}
 		writeOpenAIImagesUpstreamErrorResponse(c, upErr)
 		return nil, upErr
@@ -1102,7 +1119,7 @@ func buildOpenAIImagesStreamErrorBody(message string) []byte {
 	if strings.TrimSpace(message) == "" {
 		message = "upstream request failed"
 	}
-	body, _ = sjson.SetBytes(body, "error.message", message)
+	body, _ = sjson.SetBytes(body, "error.message", maskOpenAIAccountIdentifiers(message))
 	return body
 }
 
@@ -1110,7 +1127,8 @@ func buildOpenAIImagesStreamErrorBodyFromUpstream(err *OpenAIImagesUpstreamError
 	if err == nil {
 		return buildOpenAIImagesStreamErrorBody("")
 	}
-	body := buildOpenAIImagesStreamErrorBody(err.clientMessage())
+	body := buildOpenAIImagesStreamErrorBody("")
+	body, _ = sjson.SetBytes(body, "error.message", err.maskedClientMessage())
 	body, _ = sjson.SetBytes(body, "error.type", err.clientErrorType())
 	if code := strings.TrimSpace(err.Code); code != "" {
 		body, _ = sjson.SetBytes(body, "error.code", code)
@@ -1131,7 +1149,7 @@ func writeOpenAIImagesUpstreamErrorResponse(c *gin.Context, err *OpenAIImagesUps
 	StopOpenAIImagesJSONKeepaliveCommitted(c)
 	errorObj := gin.H{
 		"type":    err.clientErrorType(),
-		"message": err.clientMessage(),
+		"message": err.maskedClientMessage(),
 	}
 	if code := strings.TrimSpace(err.Code); code != "" {
 		errorObj["code"] = code

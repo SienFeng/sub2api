@@ -2192,7 +2192,8 @@ func (h *GatewayHandler) handleFailoverExhausted(c *gin.Context, failoverErr *se
 			}
 
 			// 确定响应消息
-			msg := service.ExtractUpstreamErrorMessage(responseBody)
+			// 组合分组会把 /v1/messages 换到 OpenAI 账号。
+			msg := service.MaskOpenAIAccountIdentifiersForClient(c, service.ExtractUpstreamErrorMessage(responseBody))
 			if !rule.PassthroughBody && rule.CustomMessage != nil {
 				msg = *rule.CustomMessage
 			}

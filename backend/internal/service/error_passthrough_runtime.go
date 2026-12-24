@@ -109,6 +109,9 @@ func applyErrorPassthroughRuleDetailed(
 	}
 
 	errMsg = extractMessage(responseBody)
+	if platform == PlatformOpenAI {
+		errMsg = MaskOpenAIAccountIdentifiersForClient(c, errMsg)
+	}
 	if !rule.PassthroughBody && rule.CustomMessage != nil {
 		errMsg = *rule.CustomMessage
 	}

@@ -157,6 +157,9 @@ func (s *OpenAIGatewayService) WriteAlphaSearchResponse(c *gin.Context, status i
 	if contentType == "" {
 		contentType = "application/json"
 	}
+	if status < http.StatusOK || status >= http.StatusMultipleChoices {
+		body = stripOpenAIAccountInfoFromClientErrorBody(body)
+	}
 	c.Data(status, contentType, body)
 }
 
@@ -222,7 +225,7 @@ func (s *OpenAIGatewayService) forwardAlphaSearchViaResponsesWebSearch(
 		if contentType == "" {
 			contentType = "application/json"
 		}
-		c.Data(resp.StatusCode, contentType, respBody)
+		c.Data(resp.StatusCode, contentType, stripOpenAIAccountInfoFromClientErrorBody(respBody))
 		return nil, nil
 	}
 

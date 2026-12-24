@@ -2162,7 +2162,8 @@ func (s *OpenAIGatewayService) fetchOpenAIModelsUpstream(ctx context.Context, re
 	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
 		body, _ := io.ReadAll(io.LimitReader(resp.Body, 2048))
 		body = s.redactAgentIdentitySensitiveBody(reqCtx, request.credentialAccount, body)
-		message := strings.TrimSpace(string(body))
+		// message 会原样返回给用户；下面的 body 保留原文供账号状态判断。
+		message := strings.TrimSpace(string(stripOpenAIAccountInfoFromClientErrorBody(body)))
 		if message == "" {
 			message = resp.Status
 		}

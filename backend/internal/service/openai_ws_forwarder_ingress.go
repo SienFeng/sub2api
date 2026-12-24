@@ -543,11 +543,7 @@ func (s *OpenAIGatewayService) ProxyResponsesWebSocketFromClient(
 	}
 
 	writeClientMessage := func(message []byte) error {
-		writeCtx, cancel := newOpenAIWSDownstreamWriteContext(ctx, hooks, s.openAIWSWriteTimeout())
-		defer cancel()
-		message = restoreCodexToolNamesFromContext(c, message)
-		message = rewriteCodexResponseMetadataModelsETag(getOpenAIGroupIDFromContext(c), c.GetHeader("User-Agent"), message)
-		return clientConn.Write(writeCtx, coderws.MessageText, message)
+		return writeOpenAIWSClientMessage(ctx, c, clientConn, hooks, s.openAIWSWriteTimeout(), message)
 	}
 
 	readClientMessage := func() ([]byte, error) {

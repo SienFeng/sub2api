@@ -60,7 +60,7 @@ func writeOpenAIUpstreamClientError(c *gin.Context, statusCode int, body []byte,
 	if param := strings.TrimSpace(gjson.GetBytes(body, "error.param").String()); param != "" {
 		errorPayload["param"] = param
 	}
-	message := strings.TrimSpace(upstreamMsg)
+	message := MaskOpenAIAccountIdentifiersForClient(c, strings.TrimSpace(upstreamMsg))
 	if message == "" {
 		message = openAIUpstreamClientErrorFallbackMessage
 	}

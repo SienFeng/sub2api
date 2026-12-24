@@ -540,6 +540,10 @@ func (s *OpenAIGatewayService) forwardOpenAIWSV2(
 		if stripped, ok := stripOpenAISafetyReviewDetailsForClient(message); ok {
 			message = stripped
 		}
+		message, keep := stripOpenAIAccountInfoFromClientEvent(c, message, "")
+		if !keep {
+			return
+		}
 		frame := make([]byte, 0, len(message)+8)
 		frame = append(frame, "data: "...)
 		frame = append(frame, message...)
@@ -810,7 +814,7 @@ readLoop:
 				c.JSON(statusCode, gin.H{
 					"error": gin.H{
 						"type":    "upstream_error",
-						"message": errMsg,
+						"message": MaskOpenAIAccountIdentifiersForClient(c, errMsg),
 					},
 				})
 			}
@@ -892,7 +896,7 @@ readLoop:
 			responseID = strings.TrimSpace(gjson.GetBytes(finalResponse, "id").String())
 		}
 
-		c.Data(http.StatusOK, "application/json", stripOpenAISafetyReviewDetailsFromFailedResponseForClient(finalResponse))
+		c.Data(http.StatusOK, "application/json", stripOpenAIAccountInfoFromClientBody(c, stripOpenAISafetyReviewDetailsFromFailedResponseForClient(finalResponse)))
 	} else {
 		flushStreamWriter(true)
 	}

@@ -1252,6 +1252,7 @@ func (s *OpenAIGatewayService) handleOpenAIImagesStreamingResponse(
 			}
 		}
 		if !clientDisconnected {
+			dataBytes = stripOpenAIAccountInfoFromImageStreamData(dataBytes)
 			if err := s.writeOpenAIImagesStreamEvent(c, flusher, eventType, dataBytes); err != nil {
 				clientDisconnected = true
 			} else {
@@ -1276,7 +1277,13 @@ func (s *OpenAIGatewayService) handleOpenAIImagesStreamingResponse(
 		rawLine := string(line)
 		trimmedLine := strings.TrimRight(rawLine, "\r\n")
 		if !clientDisconnected && direct == nil {
-			pendingRawLines = append(pendingRawLines, rawLine)
+			clientLine := rawLine
+			if data, ok := extractOpenAISSEDataLine(trimmedLine); ok {
+				if stripped := string(stripOpenAIAccountInfoFromImageStreamData([]byte(data))); stripped != data {
+					clientLine = "data: " + stripped + rawLine[len(trimmedLine):]
+				}
+			}
+			pendingRawLines = append(pendingRawLines, clientLine)
 			if trimmedLine == "" {
 				flushRawEvent()
 			}

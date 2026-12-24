@@ -664,6 +664,11 @@ func (c *openAIWSClientFrameConn) WriteFrame(ctx context.Context, msgType coderw
 		if rewritten, changed := sanitizeOpenAICapacityShedErrorCodeForClient(payload); changed {
 			payload = rewritten
 		}
+		stripped, keep := stripOpenAIAccountInfoFromClientEvent(nil, payload, "")
+		if !keep {
+			return nil
+		}
+		payload = stripped
 	}
 	return c.conn.Write(ctx, msgType, payload)
 }

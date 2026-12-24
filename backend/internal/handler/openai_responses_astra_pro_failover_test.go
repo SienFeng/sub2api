@@ -154,7 +154,7 @@ func TestOpenAIGatewayHandlerResponses_AstraProFirst403SecondSucceeds(t *testing
 	require.Equal(t, http.StatusOK, rec.Code, "winning account must yield a 200 to the client")
 	require.Equal(t, "completed", gjson.GetBytes(rec.Body.Bytes(), "status").String())
 	require.Equal(t, "pro", gjson.GetBytes(rec.Body.Bytes(), "reasoning.mode").String(), "client must keep the winning response's mode=pro")
-	require.Equal(t, "max", gjson.GetBytes(rec.Body.Bytes(), "reasoning.effort").String())
+	require.False(t, gjson.GetBytes(rec.Body.Bytes(), "reasoning.effort").Exists(), "the effort sent upstream is not relayed")
 }
 
 // both OAuth accounts 403: exhausted keeps every wire body pro+max/model, is not 200,

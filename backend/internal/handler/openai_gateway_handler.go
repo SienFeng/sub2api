@@ -4336,7 +4336,7 @@ func (h *OpenAIGatewayHandler) applyOpenAIFailoverPassthroughRule(
 		respCode = *rule.ResponseCode
 	}
 
-	msg := service.ExtractUpstreamErrorMessage(responseBody)
+	msg := service.MaskOpenAIAccountIdentifiersForClient(c, service.ExtractUpstreamErrorMessage(responseBody))
 	if !rule.PassthroughBody && rule.CustomMessage != nil {
 		msg = *rule.CustomMessage
 	}

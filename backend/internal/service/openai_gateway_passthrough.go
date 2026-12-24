@@ -901,6 +901,12 @@ func writeOpenAIPassthroughErrorEnvelope(c *gin.Context, downstreamStatus int, u
 	if c == nil {
 		return
 	}
+	// 心跳已提交 200 时直接写最终文案；通用桥接会按上游原文再打码一次，误伤管理员自定义文案。
+	if message != "" && (downstreamStatus < 200 || downstreamStatus >= 300) &&
+		openAICompactClientWantsStream(c) && StopOpenAICompactSSEKeepaliveCommitted(c) {
+		writeOpenAICompactSSEFailureMessage(c, downstreamStatus, "upstream_error", sanitizeUpstreamErrorMessage(message))
+		return
+	}
 	body, _ := json.Marshal(gin.H{
 		"error": gin.H{
 			"type":    "upstream_error",
@@ -938,6 +944,9 @@ func isOpenAIInvalidEncryptedContentError(statusCode int, upstreamMsg string, bo
 // 避免上游错误文案泄露真实上游地址或账号凭据。
 func sanitizeOpenAIPassthroughClientErrorText(account *Account, text string) string {
 	sanitized := sanitizeUpstreamErrorMessage(strings.TrimSpace(text))
+	if account == nil || account.Platform == PlatformOpenAI {
+		sanitized = maskOpenAIAccountIdentifiers(sanitized)
+	}
 	if sanitized == "" || account == nil {
 		return sanitized
 	}
@@ -2395,7 +2404,7 @@ func (s *OpenAIGatewayService) handleStreamingResponsePassthrough(
 		if clientDisconnected || !writePendingLines() {
 			return
 		}
-		if _, err := fmt.Fprint(w, buildOpenAIResponseFailedSSE(responseID, originalModel, createdAtTracker.Value(), bareErrorPayload, failedMessage)); err != nil {
+		if _, err := fmt.Fprint(w, buildOpenAIResponseFailedSSE(c, responseID, originalModel, createdAtTracker.Value(), bareErrorPayload, failedMessage)); err != nil {
 			clientDisconnected = true
 			return
 		}
@@ -2432,7 +2441,8 @@ func (s *OpenAIGatewayService) handleStreamingResponsePassthrough(
 		if eventType, ok := extractOpenAISSEEventLine(line); ok {
 			pendingSSEEventType = eventType
 			eventType = strings.TrimSpace(eventType)
-			suppressCurrentEvent = codexFailureTerminal && (eventType == "error" || (sawBareError && !sawResponseFailed && eventType != "response.failed"))
+			suppressCurrentEvent = (eventType == codexRateLimitsEventType && !isNonOpenAIAccountResponse(c)) ||
+				(codexFailureTerminal && (eventType == "error" || (sawBareError && !sawResponseFailed && eventType != "response.failed")))
 		}
 		lineStartsClientOutput := false
 		forceFlushFailedEvent := false
@@ -2594,6 +2604,13 @@ func (s *OpenAIGatewayService) handleStreamingResponsePassthrough(
 				dataBytes = sanitizedData
 				trimmedData = strings.TrimSpace(string(sanitizedData))
 				line = "data: " + string(sanitizedData)
+			}
+			if clientData, keep := stripOpenAIAccountInfoFromClientEvent(c, dataBytes, eventType); !keep {
+				suppressCurrentEvent = true
+			} else if !bytes.Equal(clientData, dataBytes) {
+				dataBytes = clientData
+				trimmedData = strings.TrimSpace(string(clientData))
+				line = "data: " + string(clientData)
 			}
 			lineStartsClientOutput = forceFlushFailedEvent || openAIStreamDataStartsClientOutput(trimmedData, eventType)
 			if lineStartsClientOutput && trimmedData != "[DONE]" && !openAIStreamEventTypeIsTerminal(eventType) {
@@ -2813,6 +2830,7 @@ func (s *OpenAIGatewayService) handleNonStreamingResponsePassthrough(
 	if err != nil {
 		return nil, fmt.Errorf("restore OpenAI Responses client tools: %w", err)
 	}
+	body = stripOpenAIAccountInfoFromClientBody(c, body)
 	if !writeOpenAICompactSSEBridge(c, resp.StatusCode, body) {
 		c.Data(resp.StatusCode, contentType, body)
 	}
@@ -2876,13 +2894,13 @@ func (s *OpenAIGatewayService) handlePassthroughSSEToJSON(resp *http.Response, c
 			return nil, fmt.Errorf("restore OpenAI passthrough namespace response: %w", restoreErr)
 		}
 		restoredBody = restoreCodexToolNamesFromContext(c, restoredBody)
-		body = restoreOpenAIResponsesInstructionsEchoInResponse(c, restoredBody)
+		body = stripOpenAIAccountInfoFromClientBody(c, restoreOpenAIResponsesInstructionsEchoInResponse(c, restoredBody))
 	} else {
 		if originalModel != "" && mappedModel != "" && originalModel != mappedModel {
 			bodyText = s.replaceModelInSSEBody(bodyText, mappedModel, originalModel)
 		}
 		bodyText = restoreOpenAIResponsesInstructionsEchoInSSEBody(c, bodyText)
-		body = []byte(bodyText)
+		body = []byte(stripOpenAIAccountInfoFromClientSSEBody(c, bodyText))
 	}
 
 	writeOpenAIPassthroughResponseHeaders(c.Writer.Header(), resp.Header, s.responseHeaderFilter)
@@ -2923,7 +2941,6 @@ func writeOpenAIPassthroughResponseHeaders(dst http.Header, src http.Header, fil
 			dst.Set("Content-Type", v)
 		}
 	}
-	// 透传模式强制放行 x-codex-* 响应头（若上游返回）。
 	// 注意：真实 http.Response.Header 的 key 一般会被 canonicalize；但为了兼容测试/自建响应，
 	// 这里用 EqualFold 做一次大小写不敏感的查找。
 	getCaseInsensitiveValues := func(h http.Header, want string) []string {
@@ -2938,28 +2955,8 @@ func writeOpenAIPassthroughResponseHeaders(dst http.Header, src http.Header, fil
 		return nil
 	}
 
-	for _, rawKey := range []string{
-		"x-codex-primary-used-percent",
-		"x-codex-primary-reset-after-seconds",
-		"x-codex-primary-window-minutes",
-		"x-codex-secondary-used-percent",
-		"x-codex-secondary-reset-after-seconds",
-		"x-codex-secondary-window-minutes",
-		"x-codex-primary-over-secondary-limit-percent",
-	} {
-		vals := getCaseInsensitiveValues(src, rawKey)
-		if len(vals) == 0 {
-			continue
-		}
-		key := http.CanonicalHeaderKey(rawKey)
-		dst.Del(key)
-		for _, v := range vals {
-			dst.Add(key, v)
-		}
-	}
-
 	// x-codex-turn-state：Codex 回合状态头，客户端会在同回合后续请求回带。
-	// 与上面的用量头不同，这里在上游缺失时也主动清除——failover 换号后残留
+	// x-codex-* 用量头属于上游账号，不下发。这个头在上游缺失时也主动清除——failover 换号后残留
 	// 上一账号的 blob 会构成跨账号矛盾（openai_codex_turn_state.go）。
 	turnStateKey := http.CanonicalHeaderKey(openAICodexTurnStateHeader)
 	dst.Del(turnStateKey)

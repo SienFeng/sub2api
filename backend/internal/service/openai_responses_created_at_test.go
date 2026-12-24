@@ -112,7 +112,7 @@ func TestEnsureOpenAIResponseObjectCreatedAt(t *testing.T) {
 }
 
 func TestBuildOpenAIResponseFailedSSE_CarriesCreatedAtAndSequenceNumber(t *testing.T) {
-	frame := buildOpenAIResponseFailedSSE("resp_1", "gpt-5.5", 1700000000,
+	frame := buildOpenAIResponseFailedSSE(nil, "resp_1", "gpt-5.5", 1700000000,
 		[]byte(`{"type":"error","sequence_number":7,"error":{"code":"server_is_overloaded","message":"busy"}}`), "")
 	payloads := sseDataPayloads(frame)
 	require.Len(t, payloads, 1)
@@ -123,7 +123,7 @@ func TestBuildOpenAIResponseFailedSSE_CarriesCreatedAtAndSequenceNumber(t *testi
 	require.Equal(t, "resp_1", gjson.Get(event, "response.id").String())
 	require.Equal(t, "failed", gjson.Get(event, "response.status").String())
 
-	frame = buildOpenAIResponseFailedSSE("", "", 0, []byte(`{"type":"error","error":{"message":"boom"}}`), "")
+	frame = buildOpenAIResponseFailedSSE(nil, "", "", 0, []byte(`{"type":"error","error":{"message":"boom"}}`), "")
 	event = sseDataPayloads(frame)[0]
 	require.True(t, gjson.Get(event, "sequence_number").Exists(), "sequence_number 未知时也必须写出")
 	require.EqualValues(t, 0, gjson.Get(event, "sequence_number").Int())
