@@ -1,7 +1,9 @@
 name: CI
 
 on:
+  # 只在推送分支时运行；推送版本标签时不重复检查，发版前须先等 main 通过
   push:
+    branches: ['**']
   pull_request:
 
 permissions:
