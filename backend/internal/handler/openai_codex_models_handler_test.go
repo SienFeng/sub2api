@@ -1030,3 +1030,75 @@ func TestCodexModelsDiscoveryProjectsWildcardMappingWithoutAllowlist(t *testing.
 		})
 	}
 }
+
+// codexModelsMergeFailureAccountRepo 在上游清单取回之后，让合并步骤的账号查询失败；
+// onMergeQuery 用来模拟客户端恰好在此时断开。
+type codexModelsMergeFailureAccountRepo struct {
+	codexModelsFailoverAccountRepo
+	upstream     *codexModelsPinnedHTTPUpstream
+	onMergeQuery func()
+	err          error
+}
+
+func (r codexModelsMergeFailureAccountRepo) ListSchedulableByGroupID(ctx context.Context, groupID int64) ([]service.Account, error) {
+	if len(r.upstream.accountIDs()) == 0 {
+		return r.codexModelsFailoverAccountRepo.ListSchedulableByGroupID(ctx, groupID)
+	}
+	if r.onMergeQuery != nil {
+		r.onMergeQuery()
+	}
+	return nil, r.err
+}
+
+func TestCodexModelsMergeFailureOnlyReportsErrorWhileClientIsConnected(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	for _, pinned := range []bool{false, true} {
+		for _, disconnected := range []bool{false, true} {
+			t.Run(fmt.Sprintf("pinned=%t/disconnected=%t", pinned, disconnected), func(t *testing.T) {
+				ctx, cancel := context.WithCancel(context.Background())
+				defer cancel()
+				upstream := &codexModelsPinnedHTTPUpstream{
+					bodies: map[int64]string{1: `{"models":[{"slug":"gpt-merge-failure"}]}`},
+				}
+				repo := codexModelsMergeFailureAccountRepo{
+					codexModelsFailoverAccountRepo: codexModelsFailoverAccountRepo{
+						accounts: []service.Account{newPinnedCodexAccount(1, service.StatusActive, true, false)},
+					},
+					upstream: upstream,
+					err:      errors.New("database unavailable"),
+				}
+				if disconnected {
+					repo.onMergeQuery = cancel
+					repo.err = context.Canceled
+				}
+				handler := &OpenAIGatewayHandler{
+					gatewayService: service.NewOpenAIGatewayService(
+						repo,
+						nil, nil, nil, nil, nil, nil, &config.Config{RunMode: config.RunModeSimple}, nil, nil, nil, nil, nil,
+						upstream,
+						nil, nil, nil, nil, nil, nil, nil, nil,
+					),
+					maxAccountSwitches: 3,
+				}
+				group := &service.Group{ID: 93, Platform: service.PlatformOpenAI}
+				if pinned {
+					group.CodexModelsManifestConfig = service.GroupCodexModelsManifestConfig{Enabled: true, AccountIDs: []int64{1}}
+				}
+
+				recorder := httptest.NewRecorder()
+				c, _ := gin.CreateTestContext(recorder)
+				c.Request = httptest.NewRequest(http.MethodGet, "/backend-api/codex/models?client_version=0.179.0", nil).WithContext(ctx)
+				c.Set(string(middleware2.ContextKeyAPIKey), &service.APIKey{GroupID: &group.ID, Group: group})
+				handler.CodexModels(c)
+
+				require.Equal(t, []int64{1}, upstream.accountIDs(), "upstream manifest must be fetched before the merge fails")
+				if disconnected {
+					require.False(t, c.Writer.Written(), "a disconnected client must not be recorded as a 500: %s", recorder.Body.String())
+					return
+				}
+				require.Equal(t, http.StatusInternalServerError, recorder.Code)
+				require.Contains(t, recorder.Body.String(), "Failed to build Codex models manifest")
+			})
+		}
+	}
+}

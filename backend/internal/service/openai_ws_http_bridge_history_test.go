@@ -303,7 +303,9 @@ func TestOpenAIWSHTTPBridgeSharedItemsCountedOnceForLargeFrame(t *testing.T) {
 	}))
 	defer wsServer.Close()
 
-	ctx, cancel := context.WithTimeout(t.Context(), 30*time.Second)
+	// 约 40 MiB 的帧在 -race 下要处理近一分钟；提前超时还会让后台处理继续分配内存，
+	// 连累后面按进程总量统计分配的测试。
+	ctx, cancel := context.WithTimeout(t.Context(), 3*time.Minute)
 	defer cancel()
 	client, _, err := coderws.Dial(ctx, "ws"+strings.TrimPrefix(wsServer.URL, "http"), nil)
 	require.NoError(t, err)
